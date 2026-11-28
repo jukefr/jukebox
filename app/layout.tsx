@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from 'next';
 import { IBM_Plex_Sans, JetBrains_Mono } from 'next/font/google';
 
-import 'bulma/css/bulma.min.css';
+// Bulma supplies the reset, forms and columns. This house style uses none of
+// its helper classes, and the full build ships 200KB of them.
+import 'bulma/css/versions/bulma-no-helpers.min.css';
 import '@/styles/tokens.css';
 import '@/styles/bulma-theme.css';
 import '@/styles/app.css';
