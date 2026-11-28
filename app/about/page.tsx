@@ -6,7 +6,7 @@ import { Hero } from '@/components/hero';
 
 export const metadata = pageMetadata({
   title: `About · ${site.name}`,
-  description: 'Why the template exists, what it deliberately leaves out, and the stack choices behind it.',
+  description: 'A shared YouTube and SoundCloud queue with server-backed rooms, no accounts, and playback in each browser.',
   path: '/about',
 });
 
@@ -17,57 +17,62 @@ export default function AboutPage() {
         eyebrow="About"
         title={
           <>
-            A base for sites that <em>pay their rent</em>.
+            A queue for a room full of <em>different devices</em>.
           </>
         }
-        lede="Groundwork is the starting point for small, ad-supported tools. It exists so that every new project begins with the same type, the same forms, the same metadata and the same deploy."
+        lede="Jukebox keeps one queue and one playback position on the server. Every browser runs its own YouTube or SoundCloud player, so the group stays together without a shared audio stream."
       />
 
       <section className="section">
         <div className="wrap--prose prose">
-          <h2>Why it exists</h2>
+          <h2>What it does</h2>
           <p>
-            Starting from an empty Next app means relearning the same decisions: where the tokens
-            live, how the canonical URL is built, which pages AdSense expects, how the deploy script
-            should behave when a release fails. Those decisions are not interesting. Making them
-            twice is how projects end up looking like ten different people built them.
+            One person starts a room and shares a six character code or a link. Anyone with the link
+            can add public YouTube videos and individual SoundCloud tracks. The queue, the current
+            item and the playback anchor are stored on the server and pushed to every connected
+            client over Socket.IO.
           </p>
           <p>
-            This template locks the boring decisions in place and leaves the interesting ones, which
-            are the tool itself and the writing, to each project.
-          </p>
-
-          <h2>Stack choices</h2>
-          <p>
-            <strong>Bun</strong> because installs are fast and the scripts run without a second
-            runtime. <strong>Next.js</strong> because server rendering, metadata, sitemaps and image
-            generation are already solved. <strong>Bulma</strong> because it is a stylesheet, not a
-            component library: forms, columns and a reset, no build step and no runtime.
-          </p>
-          <p>
-            The theme layer is around 200 lines. If you cannot read it in one sitting, it is too
-            clever.
+            The host's player is the clock. It reports play, pause, seek and the end of a track.
+            Guests follow that anchor and correct drift. Each guest still has their own volume and
+            has to tap once before the browser allows sound.
           </p>
 
-          <h2>What is deliberately missing</h2>
+          <h2>Why playback is not streamed</h2>
+          <p>
+            A shared stream would mean downloading or re-encoding provider media on the server and
+            sending it to every listener. That adds bandwidth, licensing questions and a single point
+            of failure. It also breaks the providers' own players. Jukebox takes the smaller path:
+            the server keeps state, the browser keeps the media.
+          </p>
+
+          <h2>What is stored</h2>
+          <p>
+            Rooms live in a JSON file on the server, written atomically so a crash does not leave a
+            half file. There is no database and no account table. Display names and the links you add
+            are part of the room and are visible to anyone with the room code. A room is removed
+            after 48 hours without activity.
+          </p>
+
+          <h2>What it deliberately leaves out</h2>
           <ul>
-            <li>No database. Most tools in this family store nothing.</li>
-            <li>No auth. Accounts add support work and a privacy policy you have to honour.</li>
-            <li>No CMS. Content is TSX in the repo, reviewed like code.</li>
-            <li>No component library on top of Bulma. Two systems fighting is worse than one.</li>
-            <li>No analytics by default. Add it when a decision depends on the number.</li>
+            <li>No accounts, passwords or profiles.</li>
+            <li>No server-side media downloads or re-hosting.</li>
+            <li>No playlists or sets. One track per link.</li>
+            <li>No moderation beyond the host role. The link is the invite.</li>
+            <li>No analytics or advertising while the site is being built.</li>
           </ul>
 
-          <h2>Who it is for</h2>
+          <h2>Where it came from</h2>
           <p>
-            One person shipping several small sites. The template assumes you will rename it, delete
-            the demo page and write the real copy. It also assumes you will keep the header, the
-            footer and the tokens, because that is where the coherence comes from.
+            Jukebox is a first-party rebuild of the listening-room parts of Katebox. The room server,
+            queue rules and browser player were ported with the rights holder's permission. The
+            notice file records the revision and the two vendored MIT libraries.
           </p>
 
           <p>
-            <Link href="/guides/deploy-to-a-vps">Start with the deploy guide</Link> or{' '}
-            <Link href="/styleguide">look at the components</Link>.
+            Read <Link href="/guides/start-a-listening-room">how to start a room</Link> or{' '}
+            <Link href="/contact">send a note</Link>.
           </p>
         </div>
       </section>

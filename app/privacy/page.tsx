@@ -4,7 +4,7 @@ import { Hero } from '@/components/hero';
 
 export const metadata = pageMetadata({
   title: `Privacy · ${site.name}`,
-  description: 'What this site stores, what advertising does when it is enabled, and how to remove local preferences.',
+  description: 'What a room stores, what stays in your browser, and what YouTube, SoundCloud and the host see.',
   path: '/privacy',
 });
 
@@ -15,7 +15,7 @@ export default function PrivacyPage() {
         eyebrow="Privacy"
         title={
           <>
-            Short, because the site <em>stores almost nothing</em>.
+            A room stores the <em>queue, not a profile</em>.
           </>
         }
         lede="Last updated 28 November 2026."
@@ -23,65 +23,83 @@ export default function PrivacyPage() {
 
       <section className="section">
         <div className="wrap--prose prose">
-          <h2>What this site collects</h2>
+          <h2>What the server stores</h2>
           <p>
-            Nothing you type into a tool is sent to a server. Interactive tools run in your browser,
-            and the values stay on the page until you reload it.
+            When you create or join a room, the server writes the room code, room name, your display
+            name, a random user id for this browser, the links in the queue, who added each link, and
+            the current playback position. It also records when the room was created and last
+            updated.
+          </p>
+          <p>
+            That data lives in a JSON file on the server. It is visible to anyone who has the room
+            code or link. There is no separate account record and no email address attached to a
+            room.
           </p>
 
-          <h2>What is stored on your device</h2>
+          <h2>How long it lasts</h2>
           <p>
-            The site may save interface preferences in <code>localStorage</code>, for example the
-            last theme or the state of a form control. Advertising consent is stored under{' '}
-            <code>consent.ads.v1</code> so the banner does not reappear on every page.
-          </p>
-          <p>
-            You can clear both through your browser's site-data settings. Nothing is synced to an
-            account, because there are no accounts.
+            A room is removed after 48 hours without activity. A server restart reloads the file, so
+            the room can survive a deploy. Removing a queue item deletes it from the file on the next
+            write.
           </p>
 
-          <h2>Advertising</h2>
+          <h2>What stays in your browser</h2>
+          <p>The room page uses local storage for four things:</p>
+          <ul>
+            <li>
+              <code>jukebox:user-id</code>, a random id so a reconnect is still you.
+            </li>
+            <li>
+              <code>jukebox:name</code>, the display name you typed.
+            </li>
+            <li>
+              <code>jukebox:volume</code>, your per-device volume level.
+            </li>
+            <li>
+              <code>consent.ads.v1</code>, only if an advertising consent banner is shown.
+            </li>
+          </ul>
           <p>
-            If ads are enabled, Google AdSense is loaded only after you accept the consent banner.
-            Google and its partners may set cookies or use device identifiers to measure and
-            personalise advertising. Declining means the script is not loaded.
-          </p>
-          <p>
-            Google describes its handling of partner data in the{' '}
-            <a href="https://policies.google.com/technologies/partner-sites" rel="noopener">
-              Google privacy and terms
-            </a>
-            . Personalised advertising can be controlled at{' '}
-            <a href="https://adssettings.google.com" rel="noopener">
-              adssettings.google.com
-            </a>
-            .
+            You can clear these through your browser's site-data settings. Clearing the user id means
+            the room sees you as a new guest.
           </p>
 
-          <h2>Analytics</h2>
+          <h2>YouTube and SoundCloud</h2>
           <p>
-            If an analytics script is configured, it is listed in <code>site.config.ts</code>. The
-            template defaults to none. Any analytics added later should sit behind the same consent
-            gate as advertising.
+            Playback uses the providers' official embedded players. When a player loads, YouTube or
+            SoundCloud may receive your IP address, user agent and the track you opened, and may set
+            its own cookies or local storage. Jukebox does not control those players. Their privacy
+            policies apply.
+          </p>
+          <p>
+            The server also asks the providers' public oEmbed endpoints for a title, author and
+            artwork when a link is added. That request contains the track URL, not your identity.
+          </p>
+
+          <h2>Advertising and analytics</h2>
+          <p>
+            Advertising is off in this build. If it is enabled later, Google AdSense loads only after
+            you accept the consent banner. Google and its partners may set cookies or use device
+            identifiers to measure and personalise ads. Declining means the script is not loaded.
+          </p>
+          <p>
+            No analytics script is configured. If one is added, it will be listed in{' '}
+            <code>site.config.ts</code> and should sit behind the same consent choice.
           </p>
 
           <h2>Server logs</h2>
           <p>
             The hosting provider records standard request data: IP address, user agent, requested URL
-            and time. The logs are used for security and uptime, not for profiles.
-          </p>
-
-          <h2>Third parties</h2>
-          <p>
-            Fonts are served from this domain through Next.js font optimisation. Depending on the
-            configuration, the only third parties are Google AdSense and the analytics provider you
-            choose.
+            and time. The logs are used for security and uptime. They are not joined to room data to
+            build a profile.
           </p>
 
           <h2>Your rights</h2>
           <p>
-            Because the server stores nothing about you, there is usually nothing to export or
-            delete. For questions, write to <a href={`mailto:${site.email}`}>{site.email}</a>.
+            Because rooms are keyed by a random id and expire, there is usually nothing to export.
+            For a deletion or access question, write to <a href={`mailto:${site.email}`}>{site.email}</a>{' '}
+            with the room code and the display name. If the room is still active, the operator can
+            remove it.
           </p>
 
           <h2>Children</h2>

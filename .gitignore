@@ -9,6 +9,10 @@ out/
 next-env.d.ts
 *.tsbuildinfo
 
+# Room state. Never commit a room file; tests use a temp path.
+data/
+.playwright/rooms-*.json
+
 test-results/
 playwright-report/
 blob-report/

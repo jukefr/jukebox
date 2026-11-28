@@ -11,7 +11,7 @@ export function SiteFooter() {
           <div>
             <Link href="/" className="brand" style={{ marginBottom: '0.5rem' }}>
               <span className="brand__mark" aria-hidden="true">
-                G
+                JB
               </span>
               {site.name}
             </Link>

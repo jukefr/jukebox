@@ -55,16 +55,29 @@ write the new content. Shared structure comes from the template, not from the la
 app/                 routes, one folder per URL
   layout.tsx         fonts, metadata defaults, header, footer, ads, analytics
   page.tsx           home
+  r/[code]/          listening room (noindex, client script owns the DOM)
   guides/            guide index and individual guides
   og/route.tsx       generated social images
   sitemap.ts         sitemap from routes + lib/guides.ts
   robots.ts          crawl rules
 components/          shared UI, server-first
+  jukebox-room.tsx   room markup and the DOM hooks used by public/js/room.js
+  vanilla-script.tsx loads a browser module after hydration
+server/              loopback room service, Express + Socket.IO
+  index.js           API, socket events, presence, host transfer
+  rooms.js           room state, queue rules, atomic JSON writes
+  media.js           provider metadata lookup
+  youtube.js         YouTube URL parsing and oEmbed
+  soundcloud.js      SoundCloud URL parsing and oEmbed
+  fixtures.js        deterministic provider metadata for tests
+public/js/           landing.js, room.js and lib.js (vanilla ES modules)
+public/vendor/       SortableJS and qrcode-generator plus their licences
 lib/                 seo.ts, guides.ts, colocated *.test.ts
-styles/              tokens.css, bulma-theme.css, app.css
+scripts/run-local.mjs  starts Next and the room service together
+styles/              tokens.css, bulma-theme.css, app.css, jukebox.css
 e2e/                 Playwright specs, named *.e2e.ts
 site.config.ts       name, domain, nav, footer, ads, analytics
-scripts/             init, deploy, smoke, copy-lint
+scripts/             init, deploy, smoke, copy-lint, run-local
 deploy/              Caddyfile and systemd examples
 public/              static files served from /
 playwright.config.ts e2e runner, production build, desktop + mobile
@@ -76,6 +89,23 @@ Rules:
 - Pages import `pageMetadata` from `lib/seo.ts`. Do not hand-write `<meta>` tags.
 - Guide metadata lives in `lib/guides.ts`; the list, sitemap and home page all read it.
 - Do not import from `app/` into `components/`. The dependency points the other way.
+
+### Jukebox specifics
+
+Jukebox is Tier B: room state is shared, playback runs in each browser. The room service is the only
+process that touches room data, and it binds to loopback. `scripts/run-local.mjs` starts Next and the
+room service, proxies `/api/rooms`, `/healthz` and `/socket.io` (including the WebSocket upgrade), and
+reads `ROOM_PORT`, `ROOMS_FILE`, `ROOM_HOST` and `ROOM_HOST_GRACE_MS`.
+
+- `data/rooms.json` is runtime state. It is gitignored. Never commit it and never point two
+  processes at the same file.
+- Tests set `ROOMS_FILE` to a temp path and `JUKEBOX_MEDIA_FIXTURES=1`, so they never call YouTube or
+  SoundCloud. `playwright.config.ts` uses one worker for the same reason.
+- The browser modules preserve the DOM ids in `components/jukebox-room.tsx`: `entry-form`,
+  `add-form`, `queue-list`, `name-modal` and the rest. Renaming an id means editing both files.
+- The room page is `noindex`. Do not add it to the sitemap.
+- Katebox's arcade, beatmaps, model weights and server-side media downloads are out of scope. Do not
+  add them back.
 
 ---
 

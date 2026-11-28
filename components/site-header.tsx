@@ -17,7 +17,7 @@ export function SiteHeader() {
       <div className="wrap site-head__inner">
         <Link href="/" className="brand">
           <span className="brand__mark" aria-hidden="true">
-            G
+            JB
           </span>
           {site.name}
         </Link>

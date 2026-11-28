@@ -3,12 +3,13 @@ import { expect, test } from '@playwright/test';
 import { site } from '../site.config';
 
 test.describe('site shell', () => {
-  test('home renders the hero and navigation', async ({ page }) => {
+  test('home renders the room form and navigation', async ({ page }) => {
     await page.goto('/');
 
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('Small sites');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('One queue');
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Read the deploy guide' })).toBeVisible();
+    await expect(page.getByLabel('Your name')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start a room' })).toBeVisible();
   });
 
   test('navigation reaches a guide', async ({ page }) => {
@@ -17,22 +18,22 @@ test.describe('site shell', () => {
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Guides' }).click();
     await expect(page).toHaveURL(/\/guides$/);
 
-    await page.getByRole('link', { name: /Deploy to a VPS/ }).click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Deploy to a VPS');
+    await page.getByRole('link', { name: /Start a listening room/ }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Start a listening room');
   });
 
   test('page metadata is complete', async ({ page }) => {
-    await page.goto('/guides/deploy-to-a-vps');
+    await page.goto('/guides/fix-embedded-playback');
 
     const title = await page.title();
     expect(title.length).toBeGreaterThan(15);
-    expect(title).toContain('Deploy to a VPS');
+    expect(title).toContain('Fix embedded playback');
 
     const description = await page.locator('meta[name="description"]').getAttribute('content');
     expect(description?.length ?? 0).toBeGreaterThan(60);
 
     const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
-    expect(canonical).toBe(new URL('/guides/deploy-to-a-vps', site.domain).toString());
+    expect(canonical).toBe(new URL('/guides/fix-embedded-playback', site.domain).toString());
 
     const ogImage = await page.locator('meta[property="og:image"]').getAttribute('content');
     expect(ogImage).toContain('/og?title=');
@@ -41,10 +42,21 @@ test.describe('site shell', () => {
     expect(ogType).toBe('article');
   });
 
+  test('a room page is noindex and renders the room shell', async ({ page }) => {
+    const response = await page.goto('/r/ABC234');
+
+    expect(response?.status()).toBe(200);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+    await expect(page.locator('#notfound')).toBeVisible();
+  });
+
   test('sitemap and robots respond', async ({ request }) => {
     const sitemap = await request.get('/sitemap.xml');
     expect(sitemap.ok()).toBeTruthy();
-    expect(await sitemap.text()).toContain('<urlset');
+    const sitemapText = await sitemap.text();
+    expect(sitemapText).toContain('<urlset');
+    expect(sitemapText).toContain('/guides/start-a-listening-room');
+    expect(sitemapText).not.toContain('/r/');
 
     const robots = await request.get('/robots.txt');
     expect(robots.ok()).toBeTruthy();
@@ -73,10 +85,10 @@ test.describe('site shell', () => {
   test('the faq opens and closes', async ({ page }) => {
     await page.goto('/faq');
 
-    const question = page.getByText('Why Bun instead of npm?');
+    const question = page.getByText('Do I need an account?');
     await question.click();
 
-    await expect(page.getByText(/Bun installs faster/).first()).toBeVisible();
+    await expect(page.getByText(/Type a display name/).first()).toBeVisible();
   });
 
   test('no horizontal overflow', async ({ page }) => {

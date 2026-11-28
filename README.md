@@ -1,8 +1,27 @@
 # Jukebox
 
-A planned Katebox rebuild for shared YouTube and SoundCloud queues, with browser playback and server-backed room state.
+A shared YouTube and SoundCloud queue with server-backed rooms. Start a room, send one link, and
+everyone adds to the same queue. The host starts playback; each browser runs its own player, so each
+person controls their own volume.
 
-Built from the GrindApp web bootstrap. Read `AGENTS.md` before changing anything.
+This is the v7 listening-room build. It supersedes the v6 pause notes. The QR Studio pageview gate
+is waived for this project, and Jukebox search demand is still unverified.
+
+## What it is
+
+Jukebox is a **Tier B** app. Room state has to be shared, so a small server owns the queue and the
+playback anchor. Playback does not run on the server: each browser runs the official YouTube IFrame
+player or SoundCloud Widget and corrects drift against the host. There is no server-side media
+download, no re-streaming, and no account system.
+
+- Room codes are six characters. Invite links and QR codes point at `/r/<CODE>`.
+- Anyone with the link can add a YouTube video or one SoundCloud track, reorder, and shuffle.
+- The host controls play, pause, seek, skip and "play now". A guest can remove their own items.
+- The room file is atomic JSON on disk and survives a restart. Rooms expire after 48 hours idle.
+- Presence, host transfer, playback anchors and the queue rules are pushed over Socket.IO.
+
+The port is limited to listening rooms. Katebox's arcade, beatmaps, model weights and server-side
+media downloads are out of scope.
 
 ## Develop
 
@@ -11,13 +30,54 @@ bun install
 bun run dev
 ```
 
-Open <http://localhost:3000>. The site config is `site.config.ts`; design tokens are in
-`styles/tokens.css`.
+Open <http://localhost:3000>. `bun run dev` starts the launcher: Next on port 3000 and the loopback
+room service on port 3101. The site loads from Next; the launcher proxies `/api/rooms`, `/healthz` and
+`/socket.io` to the room service, including the WebSocket upgrade. `next.config.ts` declares the same
+mapping as rewrites for a plain `next start` behind the default port.
+
+```bash
+bun run build      # production build
+bun run start      # launcher against the production build
+bun run smoke      # page checks plus the room contract on both transports
+bun run test:e2e   # Playwright, desktop and mobile
+bun run verify     # typecheck, copy-lint, unit, build, smoke, e2e
+```
+
+The launcher accepts `--port`, `--room-port`, `--hostname` and `--dev`. Environment variables are in
+`.env.example`:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `3000` | Public site port |
+| `ROOM_PORT` | `3101` | Loopback room service port |
+| `ROOM_HOST` | `127.0.0.1` | Room service bind address |
+| `ROOMS_FILE` | `data/rooms.json` | Room persistence file |
+| `ROOM_HOST_GRACE_MS` | `30000` | Delay before an absent host is replaced |
+| `JUKEBOX_MEDIA_FIXTURES` | unset | Test only: deterministic provider metadata |
+
+## Room storage
+
+The room service writes `data/rooms.json` (or `ROOMS_FILE`) with a temporary file and a rename, so a
+crash cannot leave a partial JSON document. The file contains room codes, display names, random
+user ids, queue items and the playback anchor. It is ignored by git and must not be committed.
+
+Tests use a temporary file under `.playwright/` or the system temp directory. Two processes must not
+point at the same room file at once; the launcher owns the file and the queue serialises work per
+room.
+
+A production backup only needs `shared/.env` and the room file. There is no database.
+
+## Provenance
+
+The listening-room code was ported from Katebox at commit
+`dc12a3f49e8b60dd3498591c419a1e9952a3e152`. Katebox is first-party code; reuse and adaptation for
+Jukebox are authorised by the rights holder. See `THIRD_PARTY_NOTICES.md` for the record, the two
+vendored MIT libraries and their licences.
 
 ## Before launch
 
-- Replace the demo home page in `app/page.tsx` with the real tool.
-- Replace the demo guides in `lib/guides.ts` with pages for this product.
-- Edit `app/about`, `app/contact` and the legal pages.
-- Delete `app/styleguide` when it is no longer useful.
+- Replace `https://jukebox.example` in `site.config.ts` with the real domain.
+- Set a real contact address.
 - Run `bun run verify`.
+- Decide whether ads stay off. They are off in `site.config.ts` until AdSense approves the site.
+- Deploy needs the boss: this branch has not been pushed, tagged or deployed.
