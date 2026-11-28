@@ -68,7 +68,10 @@
   --c-text: #e9e8e1;
   --c-text-strong: #fbfaf4;
   --c-muted: #9a9cab;
-  --c-faint: #717485;
+  /* 5.2:1 on the page, 4.8:1 on a surface. The old #717485 was 3.6:1 on a
+     surface, which failed WCAG AA for the mono eyebrows, the fine print and
+     the footer. */
+  --c-faint: #868a9c;
 
   --c-accent: #c8f56a;
   --c-accent-ink: #161a0b;
@@ -103,7 +106,8 @@
   --c-text: #1c1b17;
   --c-text-strong: #0f0f0c;
   --c-muted: #5f5d55;
-  --c-faint: #85827a;
+  /* 4.7:1 on the deepest paper. The old #85827a was 3.2:1 there. */
+  --c-faint: #6a675f;
 
   --c-accent: #3f6b00;
   --c-accent-ink: #f8ffe9;

@@ -100,7 +100,7 @@ export function JukeboxRoom() {
       ) : null}
 
       <header className="room-header">
-        <a className="brand" href="/" aria-label="Jukebox home">
+        <a className="brand" href="/">
           <span className="brand__mark" aria-hidden="true">
             JB
           </span>
@@ -108,9 +108,11 @@ export function JukeboxRoom() {
         </a>
 
         <div className="room-identity">
-          <span className="room-name" id="room-name">
+          {/* The room name is the page's subject, so it is the h1. It stays inside
+              the header bar rather than becoming a title line of its own. */}
+          <h1 className="room-name" id="room-name">
             Listening room
-          </span>
+          </h1>
           <button className="code-chip" id="code-chip" type="button" title="Copy room code">
             <span id="room-code">······</span>
             <Icon name="copy" size={13} />
@@ -122,11 +124,13 @@ export function JukeboxRoom() {
         </div>
 
         <div className="room-header-right">
-          <div className="presence" id="presence" aria-label="People in this room" />
+          <div className="presence" id="presence" role="group" aria-label="People in this room" />
         </div>
       </header>
 
-      <main className="room-main" id="room-main">
+      {/* A div, not a second <main>: the root layout already provides the main
+          landmark and this page renders inside it. */}
+      <div className="room-main" id="room-main">
         <section className="stage">
           <div className="host-banner" id="host-banner" hidden>
             <span className="host-banner-icon" aria-hidden="true">
@@ -260,19 +264,19 @@ export function JukeboxRoom() {
             className="qr-invite"
             id="qr-invite"
             type="button"
-            aria-label="Show a larger QR code to join this room"
           >
             <span className="qr-frame" aria-hidden="true">
               <span className="qr-inner" id="qr-code" />
             </span>
             <span className="qr-copy">
               <strong>Scan to join</strong>
-              <span>Point a phone camera at the code</span>
-              <span className="qr-hint" id="qr-hint">
+              <span aria-hidden="true">Point a phone camera at the code</span>
+              <span className="qr-hint" id="qr-hint" aria-hidden="true">
                 Tap to enlarge
               </span>
             </span>
             <Icon name="expand" size={16} />
+            <span className="visually-hidden">Show a larger QR code</span>
           </button>
 
           <form className="add-form" id="add-form" noValidate>
@@ -321,7 +325,7 @@ export function JukeboxRoom() {
             </p>
           </div>
         </aside>
-      </main>
+      </div>
 
       <footer className="room-footer">
         <span>Jukebox. Rooms expire after 48 hours.</span>
@@ -344,7 +348,8 @@ export function JukeboxRoom() {
       </div>
 
       <div className="modal-backdrop" id="name-modal" hidden>
-        <form className="modal-card" id="name-form" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        {/* role=dialog lives on the wrapper, because it is not allowed on a form. */}
+        <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
           <button className="modal-close" id="modal-close" type="button" aria-label="Close">
             <Icon name="close" size={16} />
           </button>
@@ -355,23 +360,25 @@ export function JukeboxRoom() {
           <p className="modal-sub" id="modal-sub">
             You are joining <strong id="modal-room">this room</strong>.
           </p>
-          <label className="field-label" htmlFor="name-input">
-            Your name
-          </label>
-          <input
-            className="input"
-            id="name-input"
-            maxLength={24}
-            autoComplete="nickname"
-            spellCheck={false}
-            required
-            placeholder="What should we call you?"
-          />
-          <p className="form-error" id="modal-error" role="alert" hidden />
-          <button className="button is-primary" id="modal-submit" type="submit">
-            Join room
-          </button>
-        </form>
+          <form className="modal-fields" id="name-form" noValidate>
+            <label className="field-label" htmlFor="name-input">
+              Your name
+            </label>
+            <input
+              className="input"
+              id="name-input"
+              maxLength={24}
+              autoComplete="nickname"
+              spellCheck={false}
+              required
+              placeholder="What should we call you?"
+            />
+            <p className="form-error" id="modal-error" role="alert" hidden />
+            <button className="button is-primary" id="modal-submit" type="submit">
+              Join room
+            </button>
+          </form>
+        </div>
       </div>
 
       <div className="modal-backdrop" id="qr-modal" hidden>

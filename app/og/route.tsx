@@ -6,6 +6,10 @@ export const runtime = 'nodejs';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
+// The same two letters the header mark uses, so a shared card is recognisably
+// from the site it links to and not from whatever the template demo was called.
+const mark = 'JB';
+
 export function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const title = (searchParams.get('title') ?? site.tagline).slice(0, 110);
@@ -34,12 +38,14 @@ export function GET(request: Request) {
               justifyContent: 'center',
               background: '#c8f56a',
               color: '#161a0b',
-              fontSize: 24,
+              fontSize: 20,
+              fontFamily: 'monospace',
               fontWeight: 700,
+              letterSpacing: -1,
               borderRadius: 6,
             }}
           >
-            G
+            {mark}
           </div>
           <div style={{ fontSize: 26, letterSpacing: -0.5 }}>{site.name}</div>
         </div>

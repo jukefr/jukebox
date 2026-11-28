@@ -166,8 +166,13 @@ body:has(.jb-room) .site-foot {
 }
 
 .room-name {
+  /* An h1 that has to look like the chip row it sits in. */
+  margin: 0;
+  font-family: var(--font-sans);
   font-size: 0.95rem;
   font-weight: 500;
+  line-height: inherit;
+  letter-spacing: normal;
   color: var(--c-text-strong);
   white-space: nowrap;
   overflow: hidden;
@@ -200,7 +205,7 @@ body:has(.jb-room) .site-foot {
   align-items: center;
   gap: 0.4rem;
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.75rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--c-faint);
@@ -253,7 +258,7 @@ body:has(.jb-room) .site-foot {
   color: var(--avatar-fg, var(--c-text));
   border: 1px solid var(--c-bg);
   font-family: var(--font-mono);
-  font-size: 0.62rem;
+  font-size: 0.75rem;
   font-weight: 600;
   margin-left: -7px;
   position: relative;
@@ -424,7 +429,7 @@ body:has(.jb-room) .site-foot {
   color: var(--c-accent-ink);
   border-radius: 999px;
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   padding: 0.42rem 0.8rem;
   cursor: pointer;
   z-index: 5;
@@ -501,7 +506,7 @@ body:has(.jb-room) .site-foot {
   background: color-mix(in srgb, var(--c-bg) 80%, transparent);
   color: var(--c-muted);
   font-family: var(--font-mono);
-  font-size: 0.64rem;
+  font-size: 0.75rem;
   padding: 0.28rem 0.55rem;
   text-decoration: none;
 }
@@ -534,7 +539,7 @@ body:has(.jb-room) .site-foot {
   align-items: center;
   gap: 0.4rem;
   font-family: var(--font-mono);
-  font-size: 0.64rem;
+  font-size: 0.75rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--c-faint);
@@ -625,7 +630,7 @@ body:has(.jb-room) .site-foot {
   gap: 0.55rem;
   padding: 0 0.9rem 0.7rem;
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.75rem;
   color: var(--c-faint);
 }
 
@@ -686,7 +691,7 @@ body:has(.jb-room) .site-foot {
   margin: 0.1rem 0 0;
   color: var(--c-faint);
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.75rem;
 }
 
 .shuffle-btn {
@@ -698,7 +703,7 @@ body:has(.jb-room) .site-foot {
   background: transparent;
   color: var(--c-muted);
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.75rem;
   padding: 0.32rem 0.5rem;
   cursor: pointer;
 }
@@ -760,7 +765,7 @@ body:has(.jb-room) .site-foot {
 }
 
 .qr-copy > span {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   color: var(--c-faint);
 }
 
@@ -845,7 +850,7 @@ body:has(.jb-room) .site-foot {
 
 .q-index {
   font-family: var(--font-mono);
-  font-size: 0.62rem;
+  font-size: 0.75rem;
   color: var(--c-faint);
 }
 
@@ -907,7 +912,7 @@ body:has(.jb-room) .site-foot {
 
 .q-meta {
   margin: 0.1rem 0 0;
-  font-size: 0.64rem;
+  font-size: 0.75rem;
   color: var(--c-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -960,7 +965,7 @@ body:has(.jb-room) .site-foot {
   margin: 0;
   max-width: 28ch;
   color: var(--c-faint);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
 }
 
 .empty-art {
@@ -1002,7 +1007,7 @@ body:has(.jb-room) .site-foot {
   border-top: var(--border);
   padding: 0.55rem 0.9rem;
   color: var(--c-faint);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
 }
 
 .queue-foot p {
@@ -1027,7 +1032,7 @@ body:has(.jb-room) .site-foot {
   justify-content: space-between;
   gap: 1rem;
   font-family: var(--font-mono);
-  font-size: 0.64rem;
+  font-size: 0.75rem;
   color: var(--c-faint);
 }
 
@@ -1132,6 +1137,12 @@ body:has(.jb-room) .site-foot {
   width: 100%;
 }
 
+/* The join form sits inside the dialog card, so it carries the card's rhythm. */
+.modal-fields {
+  display: grid;
+  gap: var(--sp-3);
+}
+
 .qr-modal-card {
   width: min(100%, 460px);
 }
@@ -1159,7 +1170,7 @@ body:has(.jb-room) .site-foot {
   align-items: center;
   gap: 0.6rem;
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   color: var(--c-muted);
   min-width: 0;
 }
@@ -1174,7 +1185,7 @@ body:has(.jb-room) .site-foot {
 .qr-local-note {
   margin: 0;
   color: var(--c-warn);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
 }
 
 /* ------------------------------------------------------------------ toasts */
