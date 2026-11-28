@@ -10,11 +10,18 @@ const joinBtn = $('#join-btn');
 const savedName = loadName();
 if (savedName) nameInput.value = savedName;
 
-if (!savedName) {
-  nameInput.focus();
-} else if (!matchRoomLink(location.search)) {
-  codeInput.focus();
+// Do not focus a field on load: it steals the first tab stop from the skip
+// link and pops the on-screen keyboard on phones before anyone has tapped.
+// Focus only after the visitor taps the entry card itself, never a control.
+function preferredField() {
+  if (!savedName) return nameInput;
+  return matchRoomLink(location.search) ? nameInput : codeInput;
 }
+
+form.addEventListener('pointerdown', (event) => {
+  if (event.target.closest('input, button, a, label, select, textarea, summary')) return;
+  preferredField().focus();
+});
 
 function showError(message) {
   errorEl.textContent = message;

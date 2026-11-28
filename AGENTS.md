@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Shared rules for every site built from **grindset-web-bootstrap**. Read this before touching a
+Shared rules for every site built from the **website template** (`~/Projects/Grindset/templates/website`). Read this before touching a
 project. The visual system is in `DESIGN.md`; this file covers process, delivery and the things that
 are expensive to fix later.
 
@@ -12,8 +12,8 @@ no CMS.
 ## 0. Starting a new site
 
 ```bash
-git clone <this repo> ~/Projects/<slug>
-cd ~/Projects/<slug>
+git clone <this repo> ~/Projects/Grindset/apps/<slug>
+cd ~/Projects/Grindset/apps/<slug>
 rm -rf .git && git init
 bun install
 bun run init --name "My Site" --domain my-site.example --email hi@my-site.example

@@ -69,6 +69,17 @@ const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
 pkg.name = slug;
 await writeFile(packagePath, `${JSON.stringify(pkg, null, 2)}\n`);
 
+// bun.lock records the workspace name too. Leaving the template name there
+// makes a finished project still look like the template it came from.
+const lockPath = path.join(ROOT, 'bun.lock');
+try {
+  const lock = await readFile(lockPath, 'utf8');
+  const next = lock.replace(/("workspaces"\s*:\s*\{\s*""\s*:\s*\{\s*"name"\s*:\s*)"[^"]*"/, `$1"${slug}"`);
+  if (next !== lock) await writeFile(lockPath, next);
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
+
 // The template README describes the template. A new project must not ship it.
 const readme = `# ${name}
 
