@@ -81,10 +81,10 @@
      the footer. */
   --c-faint: #868a9c;
 
-  --c-accent: #c8f56a;
-  --c-accent-ink: #161a0b;
-  --c-accent-soft: rgba(200, 245, 106, 0.12);
-  --c-accent-line: rgba(200, 245, 106, 0.38);
+  --c-accent: #b98cf5;
+  --c-accent-ink: #16121f;
+  --c-accent-soft: rgba(185, 140, 245, 0.14);
+  --c-accent-line: rgba(185, 140, 245, 0.42);
 
   --c-pink: #f0a3c8;
   --c-warn: #f2c14e;
@@ -92,7 +92,7 @@
   --c-ok: #7ee0a8;
 
   --shadow-pop: 0 24px 48px -28px rgba(0, 0, 0, 0.75);
-  --selection: rgba(200, 245, 106, 0.28);
+  --selection: rgba(185, 140, 245, 0.3);
   --grid-line: rgba(255, 255, 255, 0.045);
 
   color-scheme: dark;
@@ -117,10 +117,10 @@
   /* 4.7:1 on the deepest paper. The old #85827a was 3.2:1 there. */
   --c-faint: #6a675f;
 
-  --c-accent: #3f6b00;
-  --c-accent-ink: #f8ffe9;
-  --c-accent-soft: rgba(63, 107, 0, 0.1);
-  --c-accent-line: rgba(63, 107, 0, 0.35);
+  --c-accent: #6d28d9;
+  --c-accent-ink: #fbf5ff;
+  --c-accent-soft: rgba(109, 40, 217, 0.1);
+  --c-accent-line: rgba(109, 40, 217, 0.34);
 
   --c-pink: #a83270;
   --c-warn: #8a5a00;
@@ -128,7 +128,7 @@
   --c-ok: #1f6b3d;
 
   --shadow-pop: 0 24px 48px -30px rgba(40, 34, 20, 0.35);
-  --selection: rgba(63, 107, 0, 0.2);
+  --selection: rgba(109, 40, 217, 0.18);
   --grid-line: rgba(30, 26, 18, 0.05);
 
   color-scheme: light;

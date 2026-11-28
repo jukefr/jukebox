@@ -36,8 +36,8 @@ export function GET(request: Request) {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: '#c8f56a',
-              color: '#161a0b',
+              background: '#b98cf5',
+              color: '#16121f',
               fontSize: 20,
               fontFamily: 'monospace',
               fontWeight: 700,
@@ -64,7 +64,7 @@ export function GET(request: Request) {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: 24, color: '#9a9cab' }}>
-          <div style={{ width: 56, height: 4, background: '#c8f56a' }} />
+          <div style={{ width: 56, height: 4, background: '#b98cf5' }} />
           <div>{new URL(site.domain).host}</div>
         </div>
       </div>

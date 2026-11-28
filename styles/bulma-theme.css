@@ -23,11 +23,11 @@
   --bulma-text-strong-l: 97%;
   --bulma-text-weak-l: 61%;
 
-  --bulma-link-h: 84;
+  --bulma-link-h: 266;
   --bulma-link-s: 87%;
   --bulma-link-l: 69%;
 
-  --bulma-primary-h: 84;
+  --bulma-primary-h: 266;
   --bulma-primary-s: 87%;
   --bulma-primary-l: 69%;
 
@@ -35,7 +35,7 @@
   --bulma-danger-s: 79%;
   --bulma-danger-l: 68%;
 
-  --bulma-focus-h: 84;
+  --bulma-focus-h: 266;
   --bulma-focus-s: 87%;
   --bulma-focus-l: 69%;
 }
@@ -58,17 +58,17 @@
   --bulma-text-strong-l: 7%;
   --bulma-text-weak-l: 42%;
 
-  --bulma-link-h: 84;
-  --bulma-link-s: 100%;
-  --bulma-link-l: 21%;
+  --bulma-link-h: 264;
+  --bulma-link-s: 70%;
+  --bulma-link-l: 50%;
 
-  --bulma-primary-h: 84;
-  --bulma-primary-s: 100%;
-  --bulma-primary-l: 21%;
+  --bulma-primary-h: 264;
+  --bulma-primary-s: 70%;
+  --bulma-primary-l: 50%;
 
-  --bulma-focus-h: 84;
-  --bulma-focus-s: 100%;
-  --bulma-focus-l: 21%;
+  --bulma-focus-h: 264;
+  --bulma-focus-s: 70%;
+  --bulma-focus-l: 50%;
 }
 
 /* Both themes ------------------------------------------------------------ */
