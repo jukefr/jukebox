@@ -7,7 +7,7 @@ import { GuideList } from '@/components/guide-list';
 
 export const metadata = pageMetadata({
   title: `Guides · ${site.name}`,
-  description: 'Deploy a Next site to a VPS, add a page without breaking the sitemap, and turn on AdSense without wrecking Core Web Vitals.',
+  description: 'Start a room, share a YouTube and SoundCloud queue, and fix the common embedded playback problems.',
   path: '/guides',
 });
 
@@ -18,13 +18,13 @@ export default function GuidesPage() {
         eyebrow="Guides"
         title={
           <>
-            The parts that are <em>easy to get wrong</em>.
+            The room, <em>step by step</em>.
           </>
         }
-        lede="Three notes on shipping this stack: the deploy, the page template, and the ad switch. Each one assumes you have already copied the repo."
+        lede="Three notes on running a listening room: how to start one, how the shared queue behaves, and why a track sometimes stays silent."
         actions={
-          <Link href="/styleguide" className="button">
-            Style guide
+          <Link href="/guides/start-a-listening-room" className="button is-primary">
+            Start with a room
           </Link>
         }
       />

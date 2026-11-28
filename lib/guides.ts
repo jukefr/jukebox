@@ -8,23 +8,23 @@ export type Guide = {
 
 export const guides: Guide[] = [
   {
-    slug: 'deploy-to-a-vps',
-    title: 'Deploy to a VPS',
-    description: 'Caddy for TLS, systemd for the process, and one rsync command per release.',
-    minutes: 7,
+    slug: 'start-a-listening-room',
+    title: 'Start a listening room',
+    description: 'Pick a name, create the room, send the link, and know who controls playback.',
+    minutes: 4,
     date: '2026-11-28',
   },
   {
-    slug: 'add-a-page',
-    title: 'Add a page',
-    description: 'Routes, metadata, navigation and the sitemap, in the order that keeps them in sync.',
+    slug: 'share-a-music-queue',
+    title: 'Share a music queue',
+    description: 'Add YouTube and SoundCloud links, reorder by drag or keyboard, and use shuffle without losing the order.',
     minutes: 5,
     date: '2026-11-28',
   },
   {
-    slug: 'turn-on-adsense',
-    title: 'Turn on AdSense',
-    description: 'What approval needs, where the slots go, and the settings that keep Core Web Vitals green.',
+    slug: 'fix-embedded-playback',
+    title: 'Fix embedded playback',
+    description: 'Why a track stays silent, why a video refuses to embed, and what to try before skipping it.',
     minutes: 6,
     date: '2026-11-28',
   },

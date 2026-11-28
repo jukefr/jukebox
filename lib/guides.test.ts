@@ -16,6 +16,14 @@ function routeFile(href: string) {
 }
 
 describe('guides registry', () => {
+  test('lists the three listening-room guides', () => {
+    expect(guides.map((guide) => guide.slug)).toEqual([
+      'start-a-listening-room',
+      'share-a-music-queue',
+      'fix-embedded-playback',
+    ]);
+  });
+
   test('slugs are unique', () => {
     const slugs = guides.map((guide) => guide.slug);
     expect(new Set(slugs).size).toBe(slugs.length);
@@ -87,6 +95,10 @@ describe('sitemap', () => {
 
   test('excludes the style guide', () => {
     expect(urls.some((url) => url.includes('/styleguide'))).toBe(false);
+  });
+
+  test('excludes temporary rooms', () => {
+    expect(urls.some((url) => new URL(url).pathname.startsWith('/r/'))).toBe(false);
   });
 
   test('has no duplicate urls', () => {

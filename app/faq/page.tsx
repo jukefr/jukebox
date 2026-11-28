@@ -7,42 +7,50 @@ import { JsonLd } from '@/components/json-ld';
 
 const faqs = [
   {
-    q: 'How do I rename the site?',
-    a: 'Run bun run init with a name, domain and email. It rewrites site.config.ts and package.json. Then replace the home page copy and the about page.',
+    q: 'Do I need an account?',
+    a: 'No. Type a display name, start a room or open a room link, and you are in. The name and a random user id stay in this browser.',
   },
   {
-    q: 'Why Bun instead of npm?',
-    a: 'Bun installs faster and runs the scripts without a separate tool. Next itself does not care. If you prefer npm, delete bun.lock and run npm install.',
+    q: 'What can I add to a room?',
+    a: 'Public YouTube videos and individual SoundCloud tracks. SoundCloud sets, playlists and private tracks are rejected. YouTube videos that do not allow embedding will fail in the player.',
   },
   {
-    q: 'Why Bulma instead of Tailwind?',
-    a: 'Bulma gives forms, columns and a reset that can be themed with CSS variables. The bridge file is small, and there are no utility classes to memorise.',
+    q: 'Why does every browser start muted?',
+    a: 'Browsers block audio until the page has had a real click or tap. Each player starts muted and shows a tap-for-sound button. Press it once per device, then playback follows the room.',
   },
   {
-    q: 'Will every site look the same?',
-    a: 'They share type, spacing, borders and form behaviour. Accent colour, illustrations and the home page change per project. Consistent is not identical.',
+    q: 'Who controls playback?',
+    a: 'The host. They can play, pause, seek, skip and play a queued item now. Guests can add, reorder, shuffle and remove their own items. If the host leaves, a guest can take over.',
   },
   {
-    q: 'Does the template work without JavaScript?',
-    a: 'Pages render on the server, so the content, links and forms are there without JavaScript. The demo counter and the ad consent gate need it. Core content never does.',
+    q: 'How long does a room last?',
+    a: 'The room file is written to disk, so a restart does not empty the queue. A room is removed after 48 hours without activity.',
   },
   {
-    q: 'Can I deploy to Vercel instead of a VPS?',
-    a: 'Yes. Remove output: standalone from next.config.ts, connect the repo, and Vercel will build it. The deploy script is only for SSH targets.',
+    q: 'How many items can a room hold?',
+    a: '100 items including the current one, and 15 adds per person per minute per room. The limits are per room, not per account.',
   },
   {
-    q: 'What about analytics?',
-    a: 'Set site.analytics.scriptSrc to a Plausible or Umami script. Nothing loads while it is empty. Put it behind the same consent gate as ads if you use cookies.',
+    q: 'Can I use it on my phone?',
+    a: 'Yes. Open the invite link, type a name and join. The QR code in the room is the quickest way in. Each device has its own volume and its own tap-to-play prompt.',
   },
   {
-    q: 'How do I add a second language?',
-    a: 'Add a [locale] segment under app/ and move the pages inside it. Keep the canonical URLs and sitemap in sync. Do not ship a language switcher until the second language has real content.',
+    q: 'Why does the QR code not work from my phone?',
+    a: 'A QR code that points at localhost only works on the machine running the server. Use your network address on the same Wi-Fi, or the public HTTPS address. The QR modal warns when the address is local.',
+  },
+  {
+    q: 'Does it work without JavaScript?',
+    a: 'The guides and legal pages render on the server and are readable without JavaScript. A room needs JavaScript for the socket connection, the queue and the players.',
+  },
+  {
+    q: 'Are there ads?',
+    a: 'Not in this build. If advertising is enabled later, it loads only after you accept the consent banner. Declining keeps the script off the page.',
   },
 ];
 
 export const metadata = pageMetadata({
   title: `FAQ · ${site.name}`,
-  description: 'Renaming, Bun, Bulma, ads, analytics and deployment questions about the starter.',
+  description: 'Accounts, supported links, muted players, host controls, room limits and QR codes.',
   path: '/faq',
 });
 
@@ -65,10 +73,10 @@ export default function FaqPage() {
         eyebrow="FAQ"
         title={
           <>
-            Questions before you <em>copy it</em>.
+            Questions before you <em>send the link</em>.
           </>
         }
-        lede="If an answer does not fit the project, fork the template. It is small enough to change."
+        lede="The short answers. Each guide goes one level deeper."
       />
 
       <section className="section">
@@ -83,7 +91,8 @@ export default function FaqPage() {
           </div>
 
           <p style={{ marginTop: '2rem' }}>
-            Something missing? <Link href="/contact">Send a note</Link>.
+            Something missing? <Link href="/contact">Send a note</Link>, or read{' '}
+            <Link href="/guides/fix-embedded-playback">the playback guide</Link>.
           </p>
         </div>
       </section>

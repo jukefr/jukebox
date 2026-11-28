@@ -5,6 +5,7 @@ import 'bulma/css/bulma.min.css';
 import '@/styles/tokens.css';
 import '@/styles/bulma-theme.css';
 import '@/styles/app.css';
+import '@/styles/jukebox.css';
 
 import { site } from '@/site.config';
 import { SiteHeader } from '@/components/site-header';

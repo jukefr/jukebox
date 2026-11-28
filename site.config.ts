@@ -1,17 +1,14 @@
 /**
- * Everything a new site needs to describe itself lives here. Edit this file
- * first when you copy the template.
- *
- * Demo content: "Fieldnote" is a made-up product. Replace the name, domain,
- * description and nav items with the real thing.
+ * Everything the site needs to describe itself lives here. Edit this file first
+ * when the domain or navigation changes.
  */
 export const site = {
   name: 'Jukebox',
   domain: 'https://jukebox.example',
-  tagline: 'A planned Katebox rebuild for shared YouTube and SoundCloud queues, with browser playback and server-backed room state.',
+  tagline: 'A shared YouTube and SoundCloud queue with server-backed rooms and playback in every browser.',
   description:
-    'A planned Katebox rebuild for shared YouTube and SoundCloud queues, with browser playback and server-backed room state.',
-  author: 'Your Name',
+    'Start a room, share one link, and build a shared YouTube and SoundCloud queue. Every guest plays the same track in their own browser, and rooms survive a restart.',
+  author: 'Jukebox',
   email: 'hello@jukebox.example',
   locale: 'en',
 
