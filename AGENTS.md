@@ -197,7 +197,7 @@ git push --tags
 gh release create v1.0.0 --generate-notes
 ```
 
-Secrets for CI go through `gh secret set NAME`; never in the repo. Public values such as the
+Secrets for Commands live in the HQ org environment; never in the repo. Public values such as the
 AdSense client id are not secrets.
 
 ### Housekeeping
@@ -450,11 +450,10 @@ Automated tests do not replace these:
 - Both themes, if the project uses both.
 - Lighthouse mobile: performance 90+, accessibility 95+, SEO 100.
 
-### CI
+### No GitHub Actions
 
-`.github/workflows/ci.yml` installs Bun, runs typecheck, copy-lint and unit tests, builds, runs the
-smoke test, installs Chromium and runs the e2e suite. A red CI job blocks the merge; do not deploy
-from a laptop to get around it.
+This project stays off GitHub Actions. Do not add `.github/workflows`, Dependabot, or any hosted
+CI. The free account minutes are finite and every check runs locally with `bun run verify`.
 
 ## 10. Security and environment
 

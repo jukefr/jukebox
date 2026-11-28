@@ -14,6 +14,8 @@ playback anchor. Playback does not run on the server: each browser runs the offi
 player or SoundCloud Widget and corrects drift against the host. There is no server-side media
 download, no re-streaming, and no account system.
 
+There is no GitHub Actions or hosted CI. Every check runs locally.
+
 - Room codes are six characters. Invite links and QR codes point at `/r/<CODE>`.
 - Anyone with the link can add a YouTube video or one SoundCloud track, reorder, and shuffle.
 - The host controls play, pause, seek, skip and "play now". A guest can remove their own items.
