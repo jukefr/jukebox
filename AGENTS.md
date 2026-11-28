@@ -52,16 +52,23 @@ write the new content. Shared structure comes from the template, not from the la
 ## 2. Structure
 
 ```
-app/                 routes, one folder per URL
-  layout.tsx         fonts, metadata defaults, header, footer, ads, analytics
-  page.tsx           home
-  r/[code]/          listening room (noindex, client script owns the DOM)
-  guides/            guide index and individual guides
+app/                 the two root layouts and the files that are neither
+  (en)/              every page, English, unprefixed URLs
+  [locale]/          the same pages for the other eleven languages
+  layout.tsx         no longer exists; see components/site-shell.tsx
+  (en)/r/[code]/     listening room (noindex, client script owns the DOM)
+  (en)/guides/       guide index; [slug]/ renders any guide from messages
+  global-not-found.tsx  the 404 for a URL that matches no route at all
   og/route.tsx       generated social images
-  sitemap.ts         sitemap from routes + lib/guides.ts
+  sitemap.ts         sitemap from routes + lib/guides.ts, per locale
   robots.ts          crawl rules
+messages/            en.json is the source of truth; eleven copies for now
 components/          shared UI, server-first
+  site-shell.tsx     the body both root layouts share
   jukebox-room.tsx   room markup and the DOM hooks used by public/js/room.js
+  pages/*.tsx        one body component per page, taking { locale, t }
+  language-switcher.tsx  footer, one link per available locale
+  browser-messages.tsx   hands a JSON namespace to a browser module
   vanilla-script.tsx loads a browser module after hydration
 server/              loopback room service, Express + Socket.IO
   index.js           API, socket events, presence, host transfer
@@ -70,7 +77,7 @@ server/              loopback room service, Express + Socket.IO
   youtube.js         YouTube URL parsing and oEmbed
   soundcloud.js      SoundCloud URL parsing and oEmbed
   fixtures.js        deterministic provider metadata for tests
-public/js/           landing.js, room.js and lib.js (vanilla ES modules)
+public/js/           landing.js, room.js, lib.js, i18n.js (vanilla ES modules)
 public/vendor/       SortableJS and qrcode-generator plus their licences
 lib/                 seo.ts, guides.ts, colocated *.test.ts
 scripts/run-local.mjs  starts Next and the room service together
@@ -87,8 +94,38 @@ Rules:
 
 - Server components by default. Add `'use client'` only to the leaf that needs state or effects.
 - Pages import `pageMetadata` from `lib/seo.ts`. Do not hand-write `<meta>` tags.
-- Guide metadata lives in `lib/guides.ts`; the list, sitemap and home page all read it.
+- A page file is a thin route: it resolves the locale, reads the messages, and renders the body
+  from `components/pages/`. No copy in a route file.
+- Guide slug, date and read time live in `lib/guides.ts`; the prose lives in `messages/en.json` as
+  markdown for `<Markdown>`. The list, sitemap and home page all read both.
 - Do not import from `app/` into `components/`. The dependency points the other way.
+
+### Internationalisation
+
+Twelve locales, `en zh hi es ar fr bn pt id ur ru de`. English is the default and has no prefix;
+everything else lives under `/<code>`. `lib/i18n/` holds the whole mechanism and is shared with the
+website template, so keep the four contract files identical across repos: `locales.ts`, `messages.ts`,
+`format.ts`, `markdown.tsx` (plus `fill.ts` for `{name}` placeholders and `route.ts` for
+`localeContext`).
+
+- `messages/en.json` is the source of truth for every user-visible string. A string that is not in
+  there is a bug, including modal copy, toast messages and `aria-label`s.
+- The two root layouts exist because `<html lang dir>` varies per locale. Both render
+  `components/site-shell.tsx`; neither holds copy.
+- A new page is two route files (`app/(en)/x/page.tsx`, `app/[locale]/x/page.tsx`) over one body
+  component in `components/pages/`. Add the path to `app/sitemap.ts` too, or it will not be indexed
+  in any language.
+- Metadata carries `alternates.languages` for every available locale, `og:locale` from
+  `LOCALE_INFO`, and `inLanguage` in JSON-LD. Rooms are `noindex` in every locale, always.
+- Arabic and Urdu are `rtl`. Write logical CSS properties (`padding-inline-start`, `inset-inline-end`)
+  rather than physical ones; the two exceptions are a `translateX` centring, which needs a
+  `[dir='rtl']` override, and nothing else.
+- Only latin webfonts are loaded. `--font-sans` in `styles/tokens.css` falls through to system faces
+  for Chinese, Devanagari, Bengali and Arabic, so do not add a font per script.
+- `messages/<code>.json` are byte copies of English until a translation pass replaces them, which is
+  why `bun run i18n:check` fails today. It is a pre-deploy gate, not part of `verify`: it fails on a
+  missing file, a missing or extra key (nested paths and array lengths included) and a file that is
+  still identical to English.
 
 ### Jukebox specifics
 
@@ -411,6 +448,7 @@ bun test                 # unit
 bun run test:watch       # unit, watch mode
 bun run test:e2e         # Playwright, desktop + mobile
 bun run test:e2e:ui      # Playwright UI mode, local only
+bun run i18n:check       # translation gate, not yet in verify
 bun run verify           # everything below
 ```
 

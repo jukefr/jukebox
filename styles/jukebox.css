@@ -85,7 +85,7 @@
 .rule-table th,
 .rule-table td {
   padding: 0.65rem 0.85rem;
-  text-align: left;
+  text-align: start;
   border-bottom: 1px solid var(--c-line-soft);
 }
 
@@ -260,7 +260,7 @@ body:has(.jb-room) .site-foot {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   font-weight: 600;
-  margin-left: -7px;
+  margin-inline-start: -7px;
   position: relative;
   padding: 0;
   cursor: default;
@@ -272,7 +272,7 @@ body:has(.jb-room) .site-foot {
 
 .avatar .crown {
   position: absolute;
-  right: -3px;
+  inset-inline-end: -3px;
   bottom: -3px;
   color: var(--c-accent);
   background: var(--c-bg);
@@ -418,7 +418,7 @@ body:has(.jb-room) .site-foot {
 
 .sound-pill {
   position: absolute;
-  left: 50%;
+  inset-inline-start: 50%;
   bottom: 0.8rem;
   transform: translateX(-50%);
   display: inline-flex;
@@ -496,7 +496,7 @@ body:has(.jb-room) .site-foot {
 
 .audio-source {
   position: absolute;
-  right: 0.7rem;
+  inset-inline-end: 0.7rem;
   bottom: 0.7rem;
   display: inline-flex;
   align-items: center;
@@ -515,7 +515,7 @@ body:has(.jb-room) .site-foot {
   position: absolute;
   width: 1px;
   height: 1px;
-  left: -9999px;
+  inset-inline-start: -9999px;
   overflow: hidden;
 }
 
@@ -725,7 +725,7 @@ body:has(.jb-room) .site-foot {
   border-radius: var(--radius);
   background: var(--c-bg);
   color: var(--c-text);
-  text-align: left;
+  text-align: start;
   padding: 0.55rem;
   cursor: pointer;
 }
@@ -890,7 +890,7 @@ body:has(.jb-room) .site-foot {
 }
 
 .q-source {
-  right: 1px;
+  inset-inline-end: 1px;
   bottom: 1px;
   width: 14px;
   height: 14px;
@@ -1111,7 +1111,7 @@ body:has(.jb-room) .site-foot {
 .modal-close {
   position: absolute;
   top: 0.6rem;
-  right: 0.6rem;
+  inset-inline-end: 0.6rem;
   display: grid;
   place-items: center;
   width: 30px;
@@ -1192,7 +1192,7 @@ body:has(.jb-room) .site-foot {
 
 .toast-stack {
   position: fixed;
-  right: 1rem;
+  inset-inline-end: 1rem;
   bottom: 1rem;
   z-index: 90;
   display: grid;
@@ -1254,7 +1254,7 @@ body:has(.jb-room) .site-foot {
   }
 
   .room-header-right {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   .player-frame {
@@ -1283,4 +1283,15 @@ body:has(.jb-room) .site-foot {
     flex-direction: column;
     gap: 0.3rem;
   }
+}
+
+/* ------------------------------------------------------------------ rtl */
+
+/*
+ * The room's two columns (now playing, queue) and the avatar row use logical
+ * properties and grid order, so RTL mirrors them for free. The one exception is
+ * a percentage inset plus translateX(-50%), which only centres from the left.
+ */
+[dir='rtl'] .sound-pill {
+  transform: translateX(50%);
 }

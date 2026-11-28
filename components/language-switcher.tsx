@@ -1,0 +1,60 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+
+import {
+  DEFAULT_LOCALE,
+  LOCALE_INFO,
+  localePath,
+  type Locale,
+} from '@/lib/i18n/locales';
+
+/**
+ * Every locale is a link to the page you are already reading, in that language.
+ * The path is taken from `usePathname` and its locale prefix stripped, so the
+ * switcher works on the home page, a guide and a room alike.
+ */
+function currentPath(pathname: string, locale: Locale): string {
+  if (locale === DEFAULT_LOCALE) return pathname || '/';
+  const prefix = `/${locale}`;
+  if (pathname === prefix) return '/';
+  if (pathname.startsWith(`${prefix}/`)) return pathname.slice(prefix.length);
+  return pathname || '/';
+}
+
+export function LanguageSwitcher({
+  locale,
+  locales,
+  label,
+}: {
+  locale: Locale;
+  locales: Locale[];
+  label: string;
+}) {
+  const pathname = usePathname();
+  const path = currentPath(pathname, locale);
+
+  return (
+    <nav className="lang-switch" aria-label={label}>
+      <ul>
+        {locales.map((available) => {
+          const info = LOCALE_INFO[available];
+          return (
+            <li key={available}>
+              <Link
+                href={localePath(available, path)}
+                hrefLang={available}
+                lang={available}
+                dir={info.dir}
+                aria-current={available === locale ? 'page' : undefined}
+              >
+                {info.label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}

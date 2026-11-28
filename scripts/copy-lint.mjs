@@ -12,7 +12,10 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const TARGETS = ['app', 'components', 'lib', 'site.config.ts'];
+// The room and landing copy lives in messages/*.json now, and the two browser
+// modules still hold comments and a placeholder glyph. Both are checked: a word
+// the lint bans is banned wherever a reader can meet it.
+const TARGETS = ['app', 'components', 'lib', 'messages', 'public/js', 'site.config.ts'];
 
 const RULES = [
   { label: 'em dash', pattern: /—/ },
@@ -55,7 +58,7 @@ async function* walk(dir) {
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) yield* walk(full);
-    else if (/\.(tsx?|mdx?)$/.test(entry.name)) yield full;
+    else if (/\.(tsx?|mdx?|json|js)$/.test(entry.name)) yield full;
   }
 }
 

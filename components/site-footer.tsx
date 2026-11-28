@@ -1,51 +1,83 @@
 import Link from 'next/link';
+
 import { site } from '@/site.config';
+import { fill } from '@/lib/i18n/fill';
+import { localePath, type Locale } from '@/lib/i18n/locales';
+import type { Messages } from '@/lib/i18n/messages';
+import { LanguageSwitcher } from '@/components/language-switcher';
 
-const year = new Date().getFullYear();
+export function SiteFooter({
+  locale,
+  locales,
+  t,
+}: {
+  locale: Locale;
+  locales: Locale[];
+  t: Messages;
+}) {
+  const year = new Date().getFullYear();
 
-export function SiteFooter() {
+  const product = [
+    { href: '/', label: t.common.nav.home },
+    { href: '/guides', label: t.common.nav.guides },
+    { href: '/faq', label: t.common.nav.faq },
+    // The style guide documents this build in English only, so it is not
+    // linked from a locale where the page does not exist.
+    ...(locale === 'en' ? [{ href: '/styleguide', label: t.common.nav.styleguide }] : []),
+  ];
+
+  const legal = [
+    { href: '/privacy', label: t.common.nav.privacy },
+    { href: '/terms', label: t.common.nav.terms },
+    { href: '/contact', label: t.common.nav.contact },
+    { href: '/about', label: t.common.nav.about },
+  ];
+
   return (
     <footer className="site-foot">
       <div className="wrap">
         <div className="site-foot__grid">
           <div>
-            <Link href="/" className="brand" style={{ marginBottom: '0.5rem' }}>
+            <Link href={localePath(locale, '/')} className="brand" style={{ marginBottom: '0.5rem' }}>
               <span className="brand__mark" aria-hidden="true">
                 JB
               </span>
               {site.name}
             </Link>
-            <p className="footer-note">{site.tagline}</p>
+            <p className="footer-note">{t.common.tagline}</p>
           </div>
 
           <div>
-            <h2>Product</h2>
+            <h2>{t.common.footer.product}</h2>
             <ul>
-              {site.footer.product.map((item) => (
+              {product.map((item) => (
                 <li key={item.href}>
-                  <Link href={item.href}>{item.label}</Link>
+                  <Link href={localePath(locale, item.href)}>{item.label}</Link>
                 </li>
               ))}
             </ul>
           </div>
 
           <div>
-            <h2>Site</h2>
+            <h2>{t.common.footer.site}</h2>
             <ul>
-              {site.footer.legal.map((item) => (
+              {legal.map((item) => (
                 <li key={item.href}>
-                  <Link href={item.href}>{item.label}</Link>
+                  <Link href={localePath(locale, item.href)}>{item.label}</Link>
                 </li>
               ))}
             </ul>
+          </div>
+
+          <div>
+            <h2>{t.common.nav.language}</h2>
+            <LanguageSwitcher locale={locale} locales={locales} label={t.common.nav.language} />
           </div>
         </div>
 
         <div className="site-foot__bottom">
-          <span>
-            © {year} {site.name}
-          </span>
-          <span>Built with Bun, Next.js and Bulma</span>
+          <span>{fill(t.common.footer.copyright, { year, name: site.name })}</span>
+          <span>{t.common.footer.builtWith}</span>
         </div>
       </div>
     </footer>

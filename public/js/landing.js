@@ -1,4 +1,10 @@
 import { $, loadName, saveName, userId } from './lib.js';
+import { t } from './i18n.js';
+
+// The landing form posts to the API and then redirects; the redirect has to
+// land in the same language the visitor is reading.
+const lang = document.documentElement.lang || 'en';
+const localePrefix = lang === 'en' ? '' : `/${lang}`;
 
 const form = $('#entry-form');
 const nameInput = $('#display-name');
@@ -66,7 +72,7 @@ form.addEventListener('submit', async (event) => {
 
   const name = nameInput.value.replace(/\s+/g, ' ').trim().slice(0, 24);
   if (!name) {
-    showError('Please tell us your name first.');
+    showError(t('nameRequired'));
     nameInput.focus();
     return;
   }
@@ -77,11 +83,11 @@ form.addEventListener('submit', async (event) => {
   if (intent === 'join') {
     const code = normalizeCode(codeInput.value);
     if (code.length !== 6) {
-      showError('Room codes are six characters long. Check the link and try again.');
+      showError(t('badCode'));
       codeInput.focus();
       return;
     }
-    location.href = `/r/${code}`;
+    location.href = `${localePrefix}/r/${code}`;
     return;
   }
 
@@ -96,12 +102,12 @@ form.addEventListener('submit', async (event) => {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.code) {
-      throw new Error(data.error || 'Could not create the room. Please try again.');
+      throw new Error(data.error || t('createFailed'));
     }
-    location.href = `/r/${data.code}`;
+    location.href = `${localePrefix}/r/${data.code}`;
   } catch (error) {
     createBtn.classList.remove('is-loading');
     joinBtn.disabled = false;
-    showError(error.message || 'Could not reach the server. Please try again.');
+    showError(error.message || t('serverUnreachable'));
   }
 });

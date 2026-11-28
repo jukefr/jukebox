@@ -13,8 +13,13 @@ import {
   toast,
   userId,
 } from './lib.js';
+import { fill, formatNumber, plural, t } from './i18n.js';
 
-const code = (location.pathname.match(/^\/r\/([A-Za-z0-9]{4,8})\/?$/) || [])[1]?.toUpperCase() || '';
+// A room is /r/CODE in English and /<locale>/r/CODE everywhere else, so the
+// code and the locale prefix come out of the same match.
+const roomPath = location.pathname.match(/^\/(?:([a-z]{2})\/)?r\/([A-Za-z0-9]{4,8})\/?$/);
+const localePrefix = roomPath?.[1] ? `/${roomPath[1]}` : '';
+const code = (roomPath?.[2] || '').toUpperCase();
 const identity = { id: userId(), name: loadName() };
 const TEST_MODE = Boolean(window.__JUKEBOX_TEST__);
 
@@ -158,7 +163,7 @@ function cleanName(value) {
 
 function roomInviteUrl() {
   const value = (room?.code || code || '').toUpperCase();
-  return value ? `${location.origin}/r/${value}` : location.href;
+  return value ? `${location.origin}${localePrefix}/r/${value}` : location.href;
 }
 
 function isLocalHost() {
@@ -195,7 +200,7 @@ function renderInviteQr() {
     const local = isLocalHost();
     if (els.qrLocalNote) els.qrLocalNote.hidden = !local;
     if (els.qrHint) {
-      els.qrHint.textContent = local ? 'Use a network or public address' : 'Tap to enlarge';
+      els.qrHint.textContent = local ? t('useNetworkAddress') : t('tapToEnlarge');
       els.qrHint.classList.toggle('is-warning', local);
     }
   } catch {
@@ -206,9 +211,9 @@ function renderInviteQr() {
 function applyRoomInfo(info) {
   if (!info) return;
   roomInfo = { ...roomInfo, ...info };
-  els.roomName.textContent = info.name || 'Watch party';
+  els.roomName.textContent = info.name || t('watchParty');
   els.roomCode.textContent = info.code || code;
-  document.title = `${info.name || 'Watch party'} · Jukebox`;
+  document.title = `${info.name || t('watchParty')} · ${t('brand')}`;
 }
 
 function showNotFound() {
@@ -218,7 +223,7 @@ function showNotFound() {
   els.modal.hidden = true;
   if (els.roomIdentity) els.roomIdentity.hidden = true;
   if (els.headerRight) els.headerRight.hidden = true;
-  document.title = 'Room not found · Jukebox';
+  document.title = `${t('closedTitle')} · ${t('brand')}`;
   if (socketStarted) socket.disconnect();
   if (els.qrModal) els.qrModal.hidden = true;
 }
@@ -229,12 +234,12 @@ function setConnection(state) {
   els.conn.classList.toggle('is-live', live);
   els.conn.classList.toggle('is-reconnecting', !live);
   els.conn.title = live
-    ? 'Connected — updates are live'
+    ? t('connectedLive')
     : state === 'connecting'
-      ? 'Connecting to the room…'
-      : 'Reconnecting to the room…';
+      ? t('connectingToRoom')
+      : t('reconnectingToRoom');
   const label = els.conn.querySelector('.conn-label');
-  if (label) label.textContent = live ? 'Live' : state === 'connecting' ? 'Connecting' : 'Reconnecting';
+  if (label) label.textContent = live ? t('live') : state === 'connecting' ? t('connecting') : t('reconnecting');
   els.addBtn.disabled = !live;
   els.addInput.disabled = !live;
   els.claimBtn.disabled = !live;
@@ -524,7 +529,7 @@ function showAudioStage(item) {
   const artwork = item.thumbnail || '';
   els.audioArtWrap.classList.toggle('is-missing', !artwork);
   els.audioBackdrop.hidden = !artwork;
-  els.audioArt.alt = artwork ? `${item.title || 'Track'} artwork` : '';
+  els.audioArt.alt = artwork ? `${item.title || t('soundCloudTrack')} · ${t('artwork')}` : '';
 
   if (artwork) {
     if (els.audioArt.getAttribute('src') !== artwork) els.audioArt.src = artwork;
@@ -545,7 +550,7 @@ function showAudioStage(item) {
 
 async function boot() {
   if (!code) return;
-  applyRoomInfo({ code, name: 'Watch party' });
+  applyRoomInfo({ code, name: t('watchParty') });
   setConnection('connecting');
 
   let info = null;
@@ -578,9 +583,9 @@ function openNameModal(mode) {
   nameModalMode = mode;
   els.modal.hidden = false;
   els.modalError.hidden = true;
-  els.modalTitle.textContent = mode === 'edit' ? 'Change your name' : 'Join the party';
-  els.modalRoom.textContent = roomInfo?.name || room?.name || 'this room';
-  els.modalSubmit.textContent = mode === 'edit' ? 'Save name' : 'Join room';
+  els.modalTitle.textContent = mode === 'edit' ? t('changeNameTitle') : t('joinTitle');
+  els.modalRoom.textContent = roomInfo?.name || room?.name || t('thisRoom');
+  els.modalSubmit.textContent = mode === 'edit' ? t('saveName') : t('joinRoom');
   els.nameInput.value = identity.name || '';
   setTimeout(() => {
     els.nameInput.focus();
@@ -592,7 +597,7 @@ els.nameForm.addEventListener('submit', (event) => {
   event.preventDefault();
   const name = cleanName(els.nameInput.value);
   if (!name) {
-    els.modalError.textContent = 'Please enter a name.';
+    els.modalError.textContent = t('enterName');
     els.modalError.hidden = false;
     els.nameInput.focus();
     return;
@@ -605,8 +610,8 @@ els.nameForm.addEventListener('submit', (event) => {
   if (nameModalMode === 'edit') {
     if (joined) {
       socket.timeout(8000).emit('user:rename', { name }, (error, response) => {
-        if (error) toast('Could not save your name. Try again.', { error: true });
-        else if (!response?.ok) toast(response?.error || 'Could not save your name.', { error: true });
+        if (error) toast(t('saveNameFailedRetry'), { error: true });
+        else if (!response?.ok) toast(response?.error || t('saveNameFailed'), { error: true });
       });
     } else {
       startSocket();
@@ -623,7 +628,7 @@ els.nameInput.addEventListener('input', () => {
 
 function closeNameModal() {
   if (nameModalMode === 'join' && !joined) {
-    location.href = '/';
+    location.href = `${localePrefix}/`;
     return;
   }
   els.modal.hidden = true;
@@ -747,9 +752,7 @@ function render() {
     if (takeover && !item) resumeAfterTakeover = false;
     rebuildPlayer();
     if (roleChanged && isHost()) {
-      toast(takeover
-        ? 'You are the host now — playback is back on.'
-        : 'You are the host now — press play to keep the party going.');
+      toast(takeover ? t('youAreHostPaused') : t('youAreHost'));
     }
   } else if (!item) {
     clearPlayer();
@@ -771,7 +774,9 @@ function renderPresence() {
   const visible = ordered.slice(0, max);
 
   els.presence.replaceChildren();
-  els.presence.title = ordered.map((p) => `${p.name}${p.isHost ? ' (host)' : ''}`).join(', ');
+  els.presence.title = ordered
+    .map((p) => (p.isHost ? fill(t('hostTitle'), { name: p.name }) : p.name))
+    .join(', ');
 
   for (const person of visible) {
     const self = person.id === identity.id;
@@ -782,7 +787,8 @@ function renderPresence() {
     node.style.setProperty('--avatar-bg', colors.bg);
     node.style.setProperty('--avatar-fg', colors.fg);
     node.textContent = initials(person.name);
-    node.title = `${person.name}${person.isHost ? ' · host' : ''}${self ? ' (you) — click to change your name' : ''}`;
+    node.title = (person.isHost ? fill(t('hostTitle'), { name: person.name }) : person.name)
+      + (self ? t('avatarSelf') : '');
 
     if (person.isHost) {
       const crown = document.createElement('span');
@@ -813,24 +819,24 @@ function renderNow() {
   const host = isHost();
 
   if (!item) {
-    els.nowTitle.textContent = 'Nothing playing yet';
-    els.nowSub.textContent = 'Add a link to get the party started.';
+    els.nowTitle.textContent = t('nothingPlaying');
+    els.nowSub.textContent = t('addToStart');
     els.nowEyebrow.classList.remove('is-live');
     els.progressRow.hidden = true;
     setVolumeControlVisible(false);
     els.playBtn.hidden = true;
     els.soundBtn.hidden = true;
     els.playerPlaceholder.classList.remove('is-hidden');
-    document.title = `${room.name} · Jukebox`;
+    document.title = `${room.name} · ${t('brand')}`;
     return;
   }
 
-  els.nowTitle.textContent = item.title || (item.provider === 'soundcloud' ? 'SoundCloud track' : 'YouTube video');
+  els.nowTitle.textContent = item.title || (item.provider === 'soundcloud' ? t('soundCloudTrack') : t('youtubeVideo'));
   els.nowEyebrow.classList.add('is-live');
   const meta = [];
-  if (item.provider === 'soundcloud') meta.push('SoundCloud');
+  if (item.provider === 'soundcloud') meta.push(t('soundCloud'));
   if (item.author) meta.push(item.author);
-  meta.push(`added by ${item.addedByName || 'someone'}`);
+  meta.push(fill(t('addedBy'), { name: item.addedByName || t('someone') }));
   if (!host && !room.participants.some((p) => p.isHost)) meta.push('host offline');
   els.nowSub.textContent = meta.join(' · ');
   els.progressRow.hidden = false;
@@ -843,19 +849,19 @@ function renderShuffle() {
   const enabled = Boolean(room?.shuffle);
   els.shuffleBtn.classList.toggle('is-active', enabled);
   els.shuffleBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-  els.shuffleBtn.title = enabled ? 'Turn off shuffle' : 'Shuffle the queue';
+  els.shuffleBtn.title = enabled ? t('shuffleOff') : t('shuffleQueue');
   const label = els.shuffleBtn.querySelector('span');
-  if (label) label.textContent = enabled ? 'Shuffled' : 'Shuffle';
+  if (label) label.textContent = enabled ? t('shuffled') : t('shuffle');
 }
 
 function renderHostUi() {
   const host = isHost();
   els.skipBtn.hidden = !host || !room.nowPlaying;
   els.hostHint.textContent = host
-    ? 'You control playback.'
+    ? t('youControl')
     : room.participants.some((p) => p.isHost)
-      ? 'The host controls playback.'
-      : 'Waiting for a host to take over.';
+      ? t('hostControls')
+      : t('waitingForHost');
 }
 
 function renderBanner() {
@@ -863,7 +869,7 @@ function renderBanner() {
   const show = joined && !hostOnline;
   els.hostBanner.hidden = !show;
   if (show) {
-    els.hostBannerName.textContent = room.hostName || 'The host';
+    els.hostBannerName.textContent = room.hostName || t('host');
     els.claimBtn.hidden = isHost();
   }
 }
@@ -885,8 +891,8 @@ function renderQueue() {
   els.queueList.hidden = items.length === 0;
   els.queueEmpty.hidden = items.length > 0;
   els.queueCount.textContent = items.length === 0
-    ? (room.nowPlaying ? 'Nothing queued yet' : 'No videos yet')
-    : `${items.length} waiting`;
+    ? (room.nowPlaying ? t('queueCountEmpty') : t('queueCountNone'))
+    : fill(plural('queueWaiting', items.length), { count: formatNumber(items.length) });
   els.queueBody.scrollTop = scroll;
 
   previousQueueIds = new Set(items.map((item) => item.id));
@@ -911,7 +917,7 @@ function buildQueueItem(item, index, isNew, host) {
   const drag = document.createElement('button');
   drag.className = 'q-drag';
   drag.type = 'button';
-  drag.title = 'Drag to reorder';
+  drag.title = t('dragToReorder');
   drag.setAttribute('aria-label', `Reorder ${item.title || 'queue item'}. Use the up and down arrow keys to move it.`);
   drag.innerHTML = icon('grip', 14);
 
@@ -921,7 +927,7 @@ function buildQueueItem(item, index, isNew, host) {
 
   const thumb = document.createElement('div');
   thumb.className = 'q-thumb';
-  thumb.title = 'Drag to reorder';
+  thumb.title = t('dragToReorder');
   const fallbackThumb = item.provider === 'youtube' && item.sourceId
     ? `https://i.ytimg.com/vi/${encodeURIComponent(item.sourceId)}/mqdefault.jpg`
     : '';
@@ -943,7 +949,7 @@ function buildQueueItem(item, index, isNew, host) {
   if (item.provider === 'soundcloud') {
     const source = document.createElement('span');
     source.className = 'q-source';
-    source.title = 'SoundCloud';
+    source.title = t('soundCloud');
     source.innerHTML = icon('cloud', 9);
     thumb.append(source);
   }
@@ -952,12 +958,13 @@ function buildQueueItem(item, index, isNew, host) {
   text.className = 'q-text';
   const title = document.createElement('p');
   title.className = 'q-title';
-  title.textContent = item.title || (item.provider === 'soundcloud' ? 'SoundCloud track' : 'YouTube video');
+  title.textContent = item.title || (item.provider === 'soundcloud' ? t('soundCloudTrack') : t('youtubeVideo'));
   title.title = item.title || '';
   const meta = document.createElement('p');
   meta.className = 'q-meta';
-  const sourceLabel = item.provider === 'soundcloud' ? 'SoundCloud · ' : '';
-  meta.textContent = `${sourceLabel}${item.author ? `${item.author} · ` : ''}added by ${item.addedByName || 'someone'}`;
+  const sourceLabel = item.provider === 'soundcloud' ? `${t('soundCloud')} · ` : '';
+  const addedBy = fill(t('addedBy'), { name: item.addedByName || t('someone') });
+  meta.textContent = `${sourceLabel}${item.author ? `${item.author} · ` : ''}${addedBy}`;
   text.append(title, meta);
 
   const actions = document.createElement('div');
@@ -968,7 +975,7 @@ function buildQueueItem(item, index, isNew, host) {
     play.className = 'q-action';
     play.type = 'button';
     play.dataset.action = 'play';
-    play.title = 'Play this now';
+    play.title = t('playNow');
     play.setAttribute('aria-label', `Play ${item.title || 'video'} now`);
     play.innerHTML = icon('play', 13);
     actions.append(play);
@@ -979,7 +986,7 @@ function buildQueueItem(item, index, isNew, host) {
     remove.className = 'q-action q-action--remove';
     remove.type = 'button';
     remove.dataset.action = 'remove';
-    remove.title = 'Remove from queue';
+    remove.title = t('removeFromQueue');
     remove.setAttribute('aria-label', `Remove ${item.title || 'video'} from queue`);
     remove.innerHTML = icon('close', 13);
     actions.append(remove);
@@ -997,13 +1004,13 @@ els.queueList.addEventListener('click', (event) => {
 
   if (button.dataset.action === 'play') {
     socket.timeout(8000).emit('queue:play', { itemId }, (error, response) => {
-      if (error) toast('The server did not answer. Try again.', { error: true });
-      else if (!response?.ok) toast(response?.error || 'Could not play that item.', { error: true });
+      if (error) toast(t('serverSilent'), { error: true });
+      else if (!response?.ok) toast(response?.error || t('playbackFailed'), { error: true });
     });
   } else if (button.dataset.action === 'remove') {
     socket.timeout(8000).emit('queue:remove', { itemId }, (error, response) => {
-      if (error) toast('The server did not answer. Try again.', { error: true });
-      else if (!response?.ok) toast(response?.error || 'Could not remove that item.', { error: true });
+      if (error) toast(t('serverSilent'), { error: true });
+      else if (!response?.ok) toast(response?.error || t('removeFailed'), { error: true });
     });
   }
 });
@@ -1028,8 +1035,8 @@ function commitQueueOrder(order, { focusId = '' } = {}) {
     if (focusId) pendingQueueFocus = focusId;
     renderQueue();
     toast(error
-      ? 'The server did not answer. Try again.'
-      : (response?.error || 'Could not reorder the queue.'), { error: true });
+      ? t('serverSilent')
+      : (response?.error || t('reorderFailed')), { error: true });
   });
 }
 
@@ -1057,8 +1064,8 @@ els.shuffleBtn.addEventListener('click', () => {
   socket.timeout(8000).emit('queue:shuffle', { enabled: !room.shuffle }, (error, response) => {
     shufflePending = false;
     els.shuffleBtn.disabled = !connected;
-    if (error) toast('The server did not answer. Try again.', { error: true });
-    else if (!response?.ok) toast(response?.error || 'Could not shuffle the queue.', { error: true });
+    if (error) toast(t('serverSilent'), { error: true });
+    else if (!response?.ok) toast(response?.error || t('shuffleFailed'), { error: true });
   });
 });
 
@@ -1114,7 +1121,7 @@ els.addForm.addEventListener('submit', (event) => {
   event.preventDefault();
   if (pendingAdd) return;
   if (!joined || !connected) {
-    showAddError('Still reconnecting. Give it a second…');
+    showAddError(t('reconnectingLong'));
     return;
   }
 
@@ -1133,18 +1140,18 @@ els.addForm.addEventListener('submit', (event) => {
     els.addBtn.classList.remove('is-loading');
 
     if (error) {
-      showAddError('The server took too long. Check your connection and try again.');
+      showAddError(t('serverSlow'));
       return;
     }
     if (!response?.ok) {
-      showAddError(response?.error || 'Could not add that link.');
+      showAddError(response?.error || t('addFailed'));
       els.addInput.focus();
       return;
     }
 
     els.addInput.value = '';
     els.addInput.focus();
-    toast('Added to the queue.');
+    toast(t('added'));
   });
 });
 
@@ -1155,7 +1162,7 @@ function showAddError(message) {
 
 els.codeChip.addEventListener('click', async () => {
   const ok = await copyText(room?.code || code);
-  toast(ok ? 'Room code copied.' : 'Could not copy the room code.', { error: !ok });
+  toast(ok ? t('codeCopied') : t('codeCopyFailed'), { error: !ok });
 });
 
 let qrPreviousFocus = null;
@@ -1184,7 +1191,7 @@ els.qrModal.addEventListener('click', (event) => {
 
 els.qrCopy.addEventListener('click', async () => {
   const ok = await copyText(roomInviteUrl());
-  toast(ok ? 'Invite link copied.' : 'Could not copy — the link is in your address bar.', { error: !ok });
+  toast(ok ? t('inviteCopied') : t('inviteCopyFailed'), { error: !ok });
 });
 
 document.addEventListener('keydown', (event) => {
@@ -1193,8 +1200,8 @@ document.addEventListener('keydown', (event) => {
 
 els.skipBtn.addEventListener('click', () => {
   socket.timeout(8000).emit('playback:skip', {}, (error, response) => {
-    if (error) toast('The server did not answer. Try again.', { error: true });
-    else if (!response?.ok) toast(response?.error || 'Could not skip.', { error: true });
+    if (error) toast(t('serverSilent'), { error: true });
+    else if (!response?.ok) toast(response?.error || t('skipFailed'), { error: true });
   });
 });
 
@@ -1205,7 +1212,7 @@ els.claimBtn.addEventListener('click', () => {
     els.claimBtn.disabled = false;
     if (error || !response?.ok) {
       resumeAfterTakeover = false;
-      toast(error ? 'The server did not answer. Try again.' : (response?.error || 'Could not take over.'), { error: true });
+      toast(error ? t('serverSilent') : (response?.error || t('claimFailed')), { error: true });
     }
   });
 });
@@ -1369,8 +1376,8 @@ async function ensurePlayer() {
     ensuringPlayer = false;
     toast(
       provider === 'soundcloud'
-        ? 'The SoundCloud player could not load. Check your connection.'
-        : 'The YouTube player could not load. Check your connection.',
+        ? t('soundcloudLoadFailed')
+        : t('youtubeLoadFailed'),
       { error: true },
     );
     return;
@@ -1471,7 +1478,7 @@ function createSoundCloudPlayer(item) {
   els.playerFrame.classList.toggle('is-guest', !host);
 
   const iframe = document.createElement('iframe');
-  iframe.title = 'SoundCloud player';
+  iframe.title = t('soundCloudPlayer');
   iframe.allow = 'autoplay; encrypted-media';
   iframe.setAttribute('scrolling', 'no');
   iframe.setAttribute('frameborder', 'no');
@@ -1508,14 +1515,14 @@ function createSoundCloudPlayer(item) {
   });
   if (events.ERROR) {
     widget.bind(events.ERROR, () => {
-      if (guard()) handlePlaybackError('That SoundCloud track could not be played.');
+      if (guard()) handlePlaybackError(t('soundcloudPlayFailed'));
     });
   }
 
   if (scLoadTimer) clearTimeout(scLoadTimer);
   scLoadTimer = setTimeout(() => {
     if (mediaProvider === 'soundcloud' && !scReady) {
-      handlePlaybackError('SoundCloud is taking too long to load.');
+      handlePlaybackError(t('soundcloudSlow'));
     }
   }, 15000);
 
@@ -1702,20 +1709,20 @@ function onPlayerStateChange(event) {
 function onPlayerError(event) {
   if (!isYouTubeMedia() || !playerReady) return;
   const messages = {
-    2: 'That video link is invalid.',
-    5: 'This video cannot be played in an embedded player.',
-    100: 'This video is private or has been removed.',
-    101: 'The owner does not allow this video to be embedded.',
-    150: 'The owner does not allow this video to be embedded.',
+    2: t('videoInvalid'),
+    5: t('videoNotEmbeddable'),
+    100: t('videoPrivate'),
+    101: t('videoEmbedBlocked'),
+    150: t('videoEmbedBlocked'),
   };
-  handlePlaybackError(messages[event.data] || 'This video could not be played.');
+  handlePlaybackError(messages[event.data] || t('videoFailed'));
 }
 
 function handlePlaybackError(message) {
   const key = currentMediaKey();
 
   if (isHost()) {
-    toast(`${message} Skipping to the next one…`, { error: true });
+    toast(`${message} ${t('skipping')}`, { error: true });
     if (skipGuard !== key) {
       skipGuard = key;
       setTimeout(() => {
@@ -2004,7 +2011,7 @@ function updatePlayerChrome() {
       lastPlayState = playing;
       els.playBtn.innerHTML = icon(playing ? 'pause' : 'play', 19);
       els.playBtn.title = playing ? 'Pause' : 'Play';
-      els.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+      els.playBtn.setAttribute('aria-label', playing ? t('pause') : t('play'));
       els.playBtn.classList.toggle('is-active', playing);
     }
   } else {
@@ -2015,8 +2022,8 @@ function updatePlayerChrome() {
   if (muted !== lastMuted) {
     lastMuted = muted;
     els.muteBtn.innerHTML = icon(muted ? 'mute' : 'volume', 19);
-    els.muteBtn.title = muted ? 'Unmute' : 'Mute';
-    els.muteBtn.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
+    els.muteBtn.title = muted ? t('unmute') : t('mute');
+    els.muteBtn.setAttribute('aria-label', muted ? t('unmute') : t('mute'));
   }
 
   let mode = null;
@@ -2048,7 +2055,13 @@ function updatePlayerChrome() {
     if (!mode) {
       els.soundBtn.hidden = true;
     } else {
-      els.soundBtn.innerHTML = `${icon(mode === 'sound' ? 'mute' : 'play', 17)}<span>${mode === 'sound' ? 'Tap for sound' : 'Tap to play'}</span>`;
+      const label = mode === 'sound' ? t('tapForSound') : t('tapToPlay');
+      // Translated text goes in as a text node, never through innerHTML.
+      els.soundBtn.replaceChildren();
+      els.soundBtn.insertAdjacentHTML('beforeend', icon(mode === 'sound' ? 'mute' : 'play', 17));
+      const soundLabel = document.createElement('span');
+      soundLabel.textContent = label;
+      els.soundBtn.append(soundLabel);
       els.soundBtn.hidden = false;
     }
   }
@@ -2099,7 +2112,7 @@ function updateProgress() {
   const percent = duration > 0 ? Math.min(100, Math.max(0, (current / duration) * 100)) : 0;
 
   els.timeCurrent.textContent = formatTime(current);
-  els.timeTotal.textContent = duration > 0 ? formatTime(duration) : '–:––';
+  els.timeTotal.textContent = duration > 0 ? formatTime(duration) : '–:––'; // copy-ok
   els.progressFill.style.width = `${percent}%`;
 
   setProgressSeekable(isHost() && playerReady && duration > 0, current, duration);

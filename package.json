@@ -13,6 +13,7 @@
     "test:e2e": "NODE_ENV=production playwright test",
     "test:e2e:ui": "NODE_ENV=production playwright test --ui",
     "copy-lint": "node scripts/copy-lint.mjs",
+    "i18n:check": "bun scripts/i18n-check.mjs",
     "smoke": "node scripts/smoke.mjs",
     "verify": "bun run typecheck && bun run copy-lint && bun test && bun run build && bun run smoke && bun run test:e2e",
     "init": "node scripts/init.mjs",

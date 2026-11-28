@@ -45,8 +45,23 @@ bun run build      # production build
 bun run start      # launcher against the production build
 bun run smoke      # page checks plus the room contract on both transports
 bun run test:e2e   # Playwright, desktop and mobile
+bun run i18n:check # translation gate, not yet part of verify
 bun run verify     # typecheck, copy-lint, unit, build, smoke, e2e
 ```
+
+## Languages
+
+The site and the room speak twelve languages: `en zh hi es ar fr bn pt id ur ru de`. English is the
+default and keeps the bare URLs (`/faq`); every other locale is prefixed (`/fr/faq`, `/ar/r/ABC234`).
+Arabic and Urdu render right to left.
+
+Every visible string lives in `messages/en.json`, namespaced per page plus a `room` namespace the
+browser module reads from a `<script type="application/json">` tag the room page emits. Adding a
+string means adding a key, and the English catalogue is the source of truth.
+
+`messages/<code>.json` are currently byte copies of English, because translation is a separate pass.
+`bun run i18n:check` reports that and exits non-zero; it becomes the pre-deploy gate once the
+catalogues are real.
 
 The launcher accepts `--port`, `--room-port`, `--hostname` and `--dev`. Environment variables are in
 `.env.example`:

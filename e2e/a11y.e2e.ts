@@ -86,4 +86,27 @@ test.describe('accessibility', () => {
 
     await guest.close();
   });
+
+  test('no axe violations on an arabic page', async ({ page }) => {
+    expect(await audit(page, '/ar')).toEqual([]);
+  });
+
+  test('a room opened in french renders and stays clean', async ({ page }) => {
+    const code = await startRoom(page, 'Axe host');
+    const french = await page.context().browser()!.newContext();
+    const frenchPage = await french.newPage();
+
+    await frenchPage.goto(`/fr/r/${code}`);
+    await frenchPage.locator('#name-input').fill('Invité');
+    await frenchPage.locator('#name-form').getByRole('button', { name: 'Join room' }).click();
+    await expect(frenchPage.locator('#conn')).toContainText('Live');
+    await expect(frenchPage.locator('#room-name')).toBeVisible();
+    await expect(frenchPage.locator('#player-frame')).toHaveCount(1);
+    await expect(frenchPage.locator('#add-form')).toBeVisible();
+    await expect(frenchPage.locator('#notfound')).toBeHidden();
+    await expect(frenchPage.locator('html')).toHaveAttribute('lang', 'fr');
+
+    expect(await audit(frenchPage, frenchPage.url())).toEqual([]);
+    await french.close();
+  });
 });

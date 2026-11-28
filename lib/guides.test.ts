@@ -1,18 +1,23 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { site } from '../site.config';
-import { guides, guideBySlug, formatDate } from './guides';
+import { guides, guideBySlug } from './guides';
+import { formatDate } from './i18n/format';
 import sitemap from '../app/sitemap';
 import robots from '../app/robots';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
-/** Map a public href to the file that should render it. */
+/**
+ * Map a public href to the file that should render it. Every page lives in the
+ * `(en)` route group now, so English is served from the unprefixed URL while the
+ * same body is reused under `app/[locale]`.
+ */
 function routeFile(href: string) {
-  if (href === '/') return path.join(ROOT, 'app/page.tsx');
-  return path.join(ROOT, 'app', href.replace(/^\//, ''), 'page.tsx');
+  if (href === '/') return path.join(ROOT, 'app/(en)/page.tsx');
+  return path.join(ROOT, 'app/(en)', href.replace(/^\//, ''), 'page.tsx');
 }
 
 describe('guides registry', () => {
@@ -35,10 +40,11 @@ describe('guides registry', () => {
     }
   });
 
-  test('every guide has a page file', () => {
-    for (const guide of guides) {
-      expect(existsSync(routeFile(`/guides/${guide.slug}`)), `missing page for ${guide.slug}`).toBe(true);
-    }
+  test('every guide is rendered by the slug route', () => {
+    const page = path.join(ROOT, 'app/(en)/guides/[slug]/page.tsx');
+    expect(existsSync(page)).toBe(true);
+    const source = readFileSync(page, 'utf8');
+    expect(source).toContain('generateStaticParams');
   });
 
   test('every guide has a sane read time and date', () => {
@@ -50,12 +56,13 @@ describe('guides registry', () => {
   });
 
   test('guideBySlug finds an entry and returns undefined otherwise', () => {
-    expect(guideBySlug(guides[0].slug)?.title).toBe(guides[0].title);
+    expect(guideBySlug(guides[0].slug)).toEqual(guides[0]);
     expect(guideBySlug('does-not-exist')).toBeUndefined();
   });
 
-  test('formatDate is stable and readable', () => {
-    expect(formatDate('2026-11-28')).toBe('28 November 2026');
+  test('formatDate is stable, readable and per locale', () => {
+    expect(formatDate('en', '2026-11-28')).toBe('28 November 2026');
+    expect(formatDate('de', '2026-11-28')).toBe('28. November 2026');
   });
 });
 
@@ -97,8 +104,8 @@ describe('sitemap', () => {
     expect(urls.some((url) => url.includes('/styleguide'))).toBe(false);
   });
 
-  test('excludes temporary rooms', () => {
-    expect(urls.some((url) => new URL(url).pathname.startsWith('/r/'))).toBe(false);
+  test('excludes temporary rooms in every locale', () => {
+    expect(urls.some((url) => new URL(url).pathname.split('/').includes('r'))).toBe(false);
   });
 
   test('has no duplicate urls', () => {

@@ -5,9 +5,17 @@
    ========================================================================== */
 
 :root {
-  /* Type families come from next/font (app/layout.tsx). */
+  /* Type families come from next/font, on the two root layouts. Only latin is
+     loaded over the wire; every other script falls through to a system face, so
+     Chinese, Devanagari, Bengali and Arabic render in the reader's own fonts
+     instead of a fallback of last resort. */
   --font-display: var(--font-sans);
-  --font-sans: var(--font-plex-sans), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: var(--font-plex-sans), system-ui, -apple-system, 'Segoe UI',
+    'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei',
+    'Noto Sans Devanagari', 'Nirmala UI',
+    'Noto Sans Bengali',
+    'Noto Sans Arabic', 'Geeza Pro',
+    sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, 'SF Mono', Menlo, monospace;
 
   /* Type scale */

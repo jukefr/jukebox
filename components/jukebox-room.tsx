@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
 
+import { localePath, type Locale } from '@/lib/i18n/locales';
+import type { Messages } from '@/lib/i18n/messages';
 import { VanillaScript } from '@/components/vanilla-script';
+
+type RoomMessages = Messages['room'];
 
 const icons: Record<string, ReactNode> = {
   copy: (
@@ -92,7 +96,7 @@ function Icon({ name, size = 18 }: { name: keyof typeof icons; size?: number }) 
   );
 }
 
-export function JukeboxRoom() {
+export function JukeboxRoom({ locale, t }: { locale: Locale; t: RoomMessages }) {
   return (
     <div className="jb-room">
       {process.env.NEXT_PUBLIC_JUKEBOX_TEST === '1' ? (
@@ -100,31 +104,31 @@ export function JukeboxRoom() {
       ) : null}
 
       <header className="room-header">
-        <a className="brand" href="/">
+        <a className="brand" href={localePath(locale, '/')}>
           <span className="brand__mark" aria-hidden="true">
             JB
           </span>
-          <span className="brand-name">Jukebox</span>
+          <span className="brand-name">{t.brand}</span>
         </a>
 
         <div className="room-identity">
           {/* The room name is the page's subject, so it is the h1. It stays inside
               the header bar rather than becoming a title line of its own. */}
           <h1 className="room-name" id="room-name">
-            Listening room
+            {t.listeningRoom}
           </h1>
-          <button className="code-chip" id="code-chip" type="button" title="Copy room code">
+          <button className="code-chip" id="code-chip" type="button" title={t.copyRoomCode}>
             <span id="room-code">······</span>
             <Icon name="copy" size={13} />
           </button>
-          <span className="conn is-live" id="conn" title="Connected">
+          <span className="conn is-live" id="conn" title={t.connected}>
             <span className="conn-dot" />
-            <span className="conn-label">Live</span>
+            <span className="conn-label">{t.live}</span>
           </span>
         </div>
 
         <div className="room-header-right">
-          <div className="presence" id="presence" role="group" aria-label="People in this room" />
+          <div className="presence" id="presence" role="group" aria-label={t.peopleInRoom} />
         </div>
       </header>
 
@@ -140,11 +144,14 @@ export function JukeboxRoom() {
                 <circle cx="12" cy="12" r="9" />
               </svg>
             </span>
+            {/* The name is its own node because the room script replaces it with
+                the departing host's display name, as text, never as markup. */}
             <p>
-              <strong id="host-banner-name">The host</strong> stepped away. Playback is paused.
+              <strong id="host-banner-name">{t.host}</strong>{' '}
+              <span id="host-banner-text">{t.hostAway}</span>
             </p>
             <button className="button is-primary is-small" id="claim-btn" type="button">
-              Take over
+              {t.takeOver}
             </button>
           </div>
 
@@ -167,7 +174,7 @@ export function JukeboxRoom() {
                 </div>
                 <a className="audio-source" id="audio-source" href="#" target="_blank" rel="noopener noreferrer">
                   <Icon name="cloud" size={14} />
-                  <span>SoundCloud</span>
+                  <span>{t.soundCloud}</span>
                 </a>
                 <div className="sc-host" id="soundcloud-host" aria-hidden="true" />
               </div>
@@ -179,32 +186,30 @@ export function JukeboxRoom() {
                     <Icon name="play" size={26} />
                   </span>
                 </div>
-                <p className="placeholder-title">The stage is yours</p>
-                <p className="placeholder-sub">
-                  Paste a YouTube or SoundCloud link in the queue and it will start playing here.
-                </p>
+                <p className="placeholder-title">{t.stageYours}</p>
+                <p className="placeholder-sub">{t.stageSub}</p>
               </div>
 
               <button className="sound-pill" id="sound-btn" type="button" hidden>
                 <Icon name="mute" size={17} />
-                <span>Tap for sound</span>
+                <span>{t.tapForSound}</span>
               </button>
             </div>
 
             <div className="now-bar">
               <div className="now-copy">
                 <span className="now-eyebrow">
-                  <span className="now-dot" /> Now playing
+                  <span className="now-dot" /> {t.nowPlaying}
                 </span>
-                <h2 id="now-title">Nothing playing yet</h2>
-                <p id="now-sub">Add a link to get the room started.</p>
+                <h2 id="now-title">{t.nothingPlaying}</h2>
+                <p id="now-sub">{t.addToStart}</p>
               </div>
               <div className="now-actions">
-                <button className="icon-btn" id="play-btn" type="button" title="Pause" aria-label="Pause" hidden>
+                <button className="icon-btn" id="play-btn" type="button" title={t.pause} aria-label={t.pause} hidden>
                   <Icon name="play" size={19} />
                 </button>
                 <div className="volume-control" id="volume-control" hidden>
-                  <button className="icon-btn" id="mute-btn" type="button" title="Mute" aria-label="Mute">
+                  <button className="icon-btn" id="mute-btn" type="button" title={t.mute} aria-label={t.mute}>
                     <Icon name="volume" size={19} />
                   </button>
                   <div className="volume-popover">
@@ -217,13 +222,13 @@ export function JukeboxRoom() {
                       max="100"
                       step="1"
                       defaultValue="100"
-                      aria-label="Volume"
+                      aria-label={t.volume}
                     />
                   </div>
                 </div>
                 <button className="button is-small skip-btn" id="skip-btn" type="button" hidden>
                   <Icon name="skip" size={16} />
-                  <span>Skip</span>
+                  <span>{t.skip}</span>
                 </button>
               </div>
             </div>
@@ -245,18 +250,18 @@ export function JukeboxRoom() {
         <aside className="queue-panel">
           <div className="queue-head">
             <div>
-              <h2>Up next</h2>
-              <p id="queue-count">No videos yet</p>
+              <h2>{t.upNext}</h2>
+              <p id="queue-count">{t.noVideosYet}</p>
             </div>
             <button
               className="shuffle-btn"
               id="shuffle-btn"
               type="button"
               aria-pressed="false"
-              title="Shuffle the queue"
+              title={t.shuffleQueue}
             >
               <Icon name="shuffle" size={13} />
-              <span>Shuffle</span>
+              <span>{t.shuffle}</span>
             </button>
           </div>
 
@@ -269,32 +274,32 @@ export function JukeboxRoom() {
               <span className="qr-inner" id="qr-code" />
             </span>
             <span className="qr-copy">
-              <strong>Scan to join</strong>
-              <span aria-hidden="true">Point a phone camera at the code</span>
+              <strong>{t.scanToJoin}</strong>
+              <span aria-hidden="true">{t.scanHint}</span>
               <span className="qr-hint" id="qr-hint" aria-hidden="true">
-                Tap to enlarge
+                {t.tapToEnlarge}
               </span>
             </span>
             <Icon name="expand" size={16} />
-            <span className="visually-hidden">Show a larger QR code</span>
+            <span className="visually-hidden">{t.showLargerQr}</span>
           </button>
 
           <form className="add-form" id="add-form" noValidate>
             <input
               className="input"
               id="add-input"
-              placeholder="YouTube or SoundCloud link..."
+              placeholder={t.linkPlaceholder}
               autoComplete="off"
               spellCheck={false}
               inputMode="url"
-              aria-label="YouTube or SoundCloud link"
+              aria-label={t.linkLabel}
             />
             <button
               className="button is-primary add-btn"
               id="add-btn"
               type="submit"
-              title="Add to queue"
-              aria-label="Add to queue"
+              title={t.addToQueue}
+              aria-label={t.addToQueue}
             >
               <Icon name="plus" size={20} />
             </button>
@@ -310,8 +315,8 @@ export function JukeboxRoom() {
                 <span />
                 <Icon name="play" size={22} />
               </div>
-              <h3>Queue is empty</h3>
-              <p>Drop a YouTube or SoundCloud link above. Anyone in the room can add one.</p>
+              <h3>{t.queueEmptyTitle}</h3>
+              <p>{t.queueEmptyBody}</p>
             </div>
           </div>
 
@@ -320,29 +325,26 @@ export function JukeboxRoom() {
               <Icon name="users" size={16} />
             </span>
             <p>
-              <strong>Everyone can add and reorder.</strong>{' '}
-              <span id="host-hint">The host controls playback.</span>
+              <strong>{t.everyoneCanAdd}</strong>{' '}
+              <span id="host-hint">{t.hostControls}</span>
             </p>
           </div>
         </aside>
       </div>
 
       <footer className="room-footer">
-        <span>Jukebox. Rooms expire after 48 hours.</span>
+        <span>{t.footerNote}</span>
         <a className="queue-source" href="https://github.com/kazuhikoarase/qrcode-generator" target="_blank" rel="noopener noreferrer">
-          QR by qrcode-generator
+          {t.qrCredit}
         </a>
       </footer>
 
       <div className="notfound" id="notfound" hidden>
         <div className="notfound-card">
-          <h1>This room has closed</h1>
-          <p>
-            The link may be wrong, or the room has been empty for a while. Start a fresh one. It only
-            takes a second.
-          </p>
-          <a className="button is-primary" href="/">
-            Start a new room
+          <h1>{t.closedTitle}</h1>
+          <p>{t.closedBody}</p>
+          <a className="button is-primary" href={localePath(locale, '/')}>
+            {t.startNewRoom}
           </a>
         </div>
       </div>
@@ -350,19 +352,20 @@ export function JukeboxRoom() {
       <div className="modal-backdrop" id="name-modal" hidden>
         {/* role=dialog lives on the wrapper, because it is not allowed on a form. */}
         <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-          <button className="modal-close" id="modal-close" type="button" aria-label="Close">
+          <button className="modal-close" id="modal-close" type="button" aria-label={t.close}>
             <Icon name="close" size={16} />
           </button>
           <span className="modal-mark" aria-hidden="true">
             <Icon name="users" size={26} />
           </span>
-          <h2 id="modal-title">Join the room</h2>
+          <h2 id="modal-title">{t.joinTitle}</h2>
           <p className="modal-sub" id="modal-sub">
-            You are joining <strong id="modal-room">this room</strong>.
+            {t.joiningPrefix} <strong id="modal-room">{t.thisRoom}</strong>
+            {t.joiningSuffix}
           </p>
           <form className="modal-fields" id="name-form" noValidate>
             <label className="field-label" htmlFor="name-input">
-              Your name
+              {t.yourName}
             </label>
             <input
               className="input"
@@ -371,11 +374,11 @@ export function JukeboxRoom() {
               autoComplete="nickname"
               spellCheck={false}
               required
-              placeholder="What should we call you?"
+              placeholder={t.namePlaceholder}
             />
             <p className="form-error" id="modal-error" role="alert" hidden />
             <button className="button is-primary" id="modal-submit" type="submit">
-              Join room
+              {t.joinRoom}
             </button>
           </form>
         </div>
@@ -383,26 +386,25 @@ export function JukeboxRoom() {
 
       <div className="modal-backdrop" id="qr-modal" hidden>
         <div className="modal-card qr-modal-card" role="dialog" aria-modal="true" aria-labelledby="qr-title">
-          <button className="modal-close" id="qr-close" type="button" aria-label="Close">
+          <button className="modal-close" id="qr-close" type="button" aria-label={t.close}>
             <Icon name="close" size={16} />
           </button>
           <span className="modal-mark" aria-hidden="true">
             <Icon name="qr" size={24} />
           </span>
-          <h2 id="qr-title">Scan to join</h2>
-          <p className="modal-sub">Point a phone camera at the code.</p>
+          <h2 id="qr-title">{t.scanToJoin}</h2>
+          <p className="modal-sub">{t.scanHint}</p>
           <div className="qr-large-frame" aria-hidden="true">
             <div className="qr-large-inner" id="qr-large" />
           </div>
           <div className="qr-modal-link">
             <span id="qr-url" />
             <button className="button is-small" id="qr-copy" type="button">
-              Copy link
+              {t.copyLink}
             </button>
           </div>
           <p className="qr-local-note" id="qr-local-note" hidden>
-            Phones cannot reach <code>localhost</code>. Open this room through your network or public
-            address to scan from another device.
+            {t.qrLocalBefore} <code>localhost</code>. {t.qrLocalAfter}
           </p>
         </div>
       </div>

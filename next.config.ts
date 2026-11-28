@@ -12,6 +12,12 @@ const nextConfig: NextConfig = {
   ...(standalone ? { output: 'standalone' as const } : {}),
   poweredByHeader: false,
   reactStrictMode: true,
+  experimental: {
+    // Two root layouts (English at the root, every other locale under
+    // /<locale>) mean no single layout can render an unmatched URL. This hands
+    // that job to app/global-not-found.tsx, which brings its own document.
+    globalNotFound: true,
+  },
   async rewrites() {
     return [
       { source: '/api/rooms', destination: `${roomOrigin}/api/rooms` },

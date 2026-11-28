@@ -2,34 +2,45 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+
 import { site } from '@/site.config';
 
-function isActive(pathname: string, href: string) {
-  if (href === '/') return pathname === '/';
-  return pathname === href || pathname.startsWith(`${href}/`);
+export type HeaderItem = {
+  /** Already locale-prefixed, e.g. "/fr/guides". */
+  href: string;
+  label: string;
+  /** The home link must match exactly, or every page under it is "current". */
+  exact?: boolean;
+  /** The last items may be hidden on narrow screens. */
+  optional?: boolean;
+};
+
+function isActive(pathname: string, item: HeaderItem) {
+  if (item.exact) return pathname === item.href;
+  return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
-export function SiteHeader() {
+export function SiteHeader({ items, label }: { items: HeaderItem[]; label: string }) {
   const pathname = usePathname();
 
   return (
     <header className="site-head">
       <div className="wrap site-head__inner">
-        <Link href="/" className="brand">
+        <Link href={items[0]?.href ?? '/'} className="brand">
           <span className="brand__mark" aria-hidden="true">
             JB
           </span>
           {site.name}
         </Link>
 
-        <nav className="site-nav" aria-label="Main">
-          {site.nav.map((item, index) => (
+        <nav className="site-nav" aria-label={label}>
+          {items.map((item) => (
             <Link
               key={item.href}
               href={item.href}
               className="site-nav__link"
-              aria-current={isActive(pathname, item.href) ? 'page' : undefined}
-              data-optional={index > 2 ? '' : undefined}
+              aria-current={isActive(pathname, item) ? 'page' : undefined}
+              data-optional={item.optional ? '' : undefined}
             >
               {item.label}
             </Link>

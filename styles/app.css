@@ -150,7 +150,7 @@ hr {
 
 .skip-link {
   position: absolute;
-  left: -999px;
+  inset-inline-start: -999px;
   top: 0;
   background: var(--c-accent);
   color: var(--c-accent-ink);
@@ -161,7 +161,7 @@ hr {
 }
 
 .skip-link:focus {
-  left: 1rem;
+  inset-inline-start: 1rem;
   top: 1rem;
 }
 
@@ -328,8 +328,8 @@ hr {
 }
 
 .hero__aside {
-  border-left: var(--border);
-  padding-left: var(--sp-5);
+  border-inline-start: var(--border);
+  padding-inline-start: var(--sp-5);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   color: var(--c-muted);
@@ -337,9 +337,9 @@ hr {
 
 @media (max-width: 899px) {
   .hero__aside {
-    border-left: 0;
+    border-inline-start: 0;
     border-top: var(--border);
-    padding-left: 0;
+    padding-inline-start: 0;
     padding-top: var(--sp-4);
   }
 }
@@ -588,8 +588,7 @@ a.card:hover {
 
 .input,
 .select select {
-  padding-left: 0.8rem;
-  padding-right: 0.8rem;
+  padding-inline: 0.8rem;
 }
 
 .input::placeholder,
@@ -632,7 +631,7 @@ a.card:hover {
 .checkbox input,
 .radio input {
   accent-color: var(--c-accent);
-  margin-right: 0.4rem;
+  margin-inline-end: 0.4rem;
 }
 
 .field + .field {
@@ -654,7 +653,7 @@ table.table {
   border: 0;
   border-bottom: 1px solid var(--c-line-soft);
   padding: 0.65rem 0.75rem;
-  text-align: left;
+  text-align: start;
   vertical-align: top;
 }
 
@@ -706,7 +705,7 @@ table.table {
 
 .prose ul,
 .prose ol {
-  padding-left: 1.25rem;
+  padding-inline-start: 1.25rem;
   margin: 0 0 1.15em;
 }
 
@@ -720,8 +719,9 @@ table.table {
 
 .prose blockquote {
   margin: 1.6em 0;
-  padding: 0.2em 0 0.2em 1.2em;
-  border-left: 2px solid var(--c-accent);
+  padding-block: 0.2em;
+  padding-inline: 1.2em 0;
+  border-inline-start: 2px solid var(--c-accent);
   font-family: var(--font-display);
   font-size: 1.3rem;
   line-height: 1.4;
@@ -747,7 +747,7 @@ table.table {
 .prose td {
   border-bottom: 1px solid var(--c-line-soft);
   padding: 0.6rem 0.7rem;
-  text-align: left;
+  text-align: start;
   vertical-align: top;
 }
 
@@ -865,10 +865,13 @@ table.table {
 /* -------------------------------------------------------------------- callout */
 
 .callout {
-  border-left: 2px solid var(--c-accent);
+  border-inline-start: 2px solid var(--c-accent);
   background: var(--c-surface);
   padding: 1rem 1.2rem;
-  border-radius: 0 var(--radius) var(--radius) 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: var(--radius);
+  border-end-end-radius: var(--radius);
+  border-end-start-radius: 0;
   margin: 1.6em 0;
 }
 
@@ -877,7 +880,7 @@ table.table {
 }
 
 .callout--warn {
-  border-left-color: var(--c-warn);
+  border-inline-start-color: var(--c-warn);
 }
 
 /* ---------------------------------------------------------------------- ads */
@@ -902,7 +905,7 @@ table.table {
 
 .consent {
   position: fixed;
-  left: 50%;
+  inset-inline-start: 50%;
   bottom: 1rem;
   transform: translateX(-50%);
   width: min(100% - 2rem, 620px);
@@ -1065,4 +1068,15 @@ table.table {
     background: #fff;
     color: #000;
   }
+}
+
+/* ------------------------------------------------------------------ rtl */
+
+/*
+ * One override is unavoidable: a percentage inset plus translateX(-50%) only
+ * centres when the inline start is the left edge. Everything else in this file
+ * uses logical properties, so Arabic and Urdu need nothing more.
+ */
+[dir='rtl'] .consent {
+  transform: translateX(50%);
 }

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { LOCALES } from '../lib/i18n/locales';
 import { site } from '../site.config';
 
 test.describe('site shell', () => {
@@ -151,5 +152,62 @@ test.describe('site shell', () => {
 
     await page.goto('/', { waitUntil: 'networkidle' });
     expect(errors).toEqual([]);
+  });
+
+});
+
+test.describe('locales', () => {
+  test('the root is english and left to right', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+  });
+
+  test('a prefixed page is self describing', async ({ page }) => {
+    await page.goto('/fr/faq');
+
+    await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+
+    const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
+    expect(canonical).toBe(new URL('/fr/faq', site.domain).toString());
+
+    const ogLocale = await page.locator('meta[property="og:locale"]').getAttribute('content');
+    expect(ogLocale).toBe('fr_FR');
+  });
+
+  test('every available locale is announced with hreflang', async ({ page }) => {
+    await page.goto('/faq');
+
+    const tags = await page
+      .locator('link[rel="alternate"][hreflang]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('hreflang')));
+
+    for (const locale of LOCALES) expect(tags).toContain(locale);
+    expect(tags).toContain('x-default');
+  });
+
+  test('arabic reads right to left', async ({ page }) => {
+    await page.goto('/ar');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  });
+
+  test('the language switcher keeps the reader on the same page', async ({ page }) => {
+    await page.goto('/faq');
+
+    const switcher = page.getByRole('navigation', { name: 'Language' });
+    await switcher.getByRole('link', { name: 'Deutsch' }).click();
+
+    await expect(page).toHaveURL(/\/de\/faq$/);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await expect(
+      page.getByRole('navigation', { name: 'Language' }).getByRole('link', { name: 'Deutsch' }),
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('a room under a locale stays noindex', async ({ page }) => {
+    await page.goto('/fr/r/ABC234');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
   });
 });
