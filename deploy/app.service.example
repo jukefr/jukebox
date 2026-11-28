@@ -1,0 +1,32 @@
+# Example systemd unit.
+#
+#   sudo cp deploy/app.service.example /etc/systemd/system/my-site.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now my-site
+
+[Unit]
+Description=my-site
+After=network.target
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/srv/my-site/current
+EnvironmentFile=/srv/my-site/shared/.env
+Environment=NODE_ENV=production
+Environment=PORT=3000
+ExecStart=/home/deploy/.bun/bin/bun server.js
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+
+# Hardening. Adjust ReadWritePaths if the app writes files.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/srv/my-site
+
+[Install]
+WantedBy=multi-user.target

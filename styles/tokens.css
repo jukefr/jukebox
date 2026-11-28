@@ -1,0 +1,123 @@
+/* ==========================================================================
+   Design tokens
+   The only place raw colour, type and spacing values live. Components read
+   these variables, so changing a token changes every site built from here.
+   ========================================================================== */
+
+:root {
+  /* Type families come from next/font (app/layout.tsx). */
+  --font-display: var(--font-instrument-serif), Georgia, 'Times New Roman', serif;
+  --font-sans: var(--font-plex-sans), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* Type scale */
+  --text-xs: 0.75rem;
+  --text-sm: 0.85rem;
+  --text-base: 1rem;
+  --text-md: 1.125rem;
+  --text-lg: 1.375rem;
+  --text-xl: 1.75rem;
+  --text-2xl: 2.25rem;
+  --text-3xl: clamp(2.6rem, 5vw, 4rem);
+  --leading-tight: 1.04;
+  --leading-normal: 1.6;
+
+  /* Spacing */
+  --sp-1: 0.25rem;
+  --sp-2: 0.5rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-5: 1.5rem;
+  --sp-6: 2rem;
+  --sp-7: 3rem;
+  --sp-8: 4rem;
+  --sp-9: 6rem;
+
+  /* Shape */
+  --radius-sm: 3px;
+  --radius: 6px;
+  --radius-lg: 10px;
+  --border: 1px solid var(--c-line);
+  --border-strong: 1px solid var(--c-line-strong);
+
+  /* Layout */
+  --page: 1120px;
+  --page-narrow: 760px;
+  --prose: 66ch;
+  --gutter: clamp(1.25rem, 4vw, 2.5rem);
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --fast: 120ms;
+  --medium: 220ms;
+}
+
+/* --------------------------------------------------------------------------
+   Dark theme (default)
+   -------------------------------------------------------------------------- */
+
+[data-theme='dark'] {
+  --c-bg: #17181c;
+  --c-bg-deep: #121317;
+  --c-surface: #1d1f25;
+  --c-surface-alt: #24262e;
+  --c-line: #33363f;
+  --c-line-soft: #282b33;
+  --c-line-strong: #454a56;
+
+  --c-text: #e9e8e1;
+  --c-text-strong: #fbfaf4;
+  --c-muted: #9a9cab;
+  --c-faint: #717485;
+
+  --c-accent: #c8f56a;
+  --c-accent-ink: #161a0b;
+  --c-accent-soft: rgba(200, 245, 106, 0.12);
+  --c-accent-line: rgba(200, 245, 106, 0.38);
+
+  --c-pink: #f0a3c8;
+  --c-warn: #f2c14e;
+  --c-danger: #ef7a6f;
+  --c-ok: #7ee0a8;
+
+  --shadow-pop: 0 24px 48px -28px rgba(0, 0, 0, 0.75);
+  --selection: rgba(200, 245, 106, 0.28);
+  --grid-line: rgba(255, 255, 255, 0.045);
+
+  color-scheme: dark;
+}
+
+/* --------------------------------------------------------------------------
+   Light theme: warm paper, same accent family, darker accent for contrast
+   -------------------------------------------------------------------------- */
+
+[data-theme='light'] {
+  --c-bg: #f6f2e9;
+  --c-bg-deep: #efeade;
+  --c-surface: #fffdf8;
+  --c-surface-alt: #f1ece1;
+  --c-line: #dcd5c5;
+  --c-line-soft: #e8e2d5;
+  --c-line-strong: #bdb5a3;
+
+  --c-text: #1c1b17;
+  --c-text-strong: #0f0f0c;
+  --c-muted: #5f5d55;
+  --c-faint: #85827a;
+
+  --c-accent: #3f6b00;
+  --c-accent-ink: #f8ffe9;
+  --c-accent-soft: rgba(63, 107, 0, 0.1);
+  --c-accent-line: rgba(63, 107, 0, 0.35);
+
+  --c-pink: #a83270;
+  --c-warn: #8a5a00;
+  --c-danger: #a32a20;
+  --c-ok: #1f6b3d;
+
+  --shadow-pop: 0 24px 48px -30px rgba(40, 34, 20, 0.35);
+  --selection: rgba(63, 107, 0, 0.2);
+  --grid-line: rgba(30, 26, 18, 0.05);
+
+  color-scheme: light;
+}
