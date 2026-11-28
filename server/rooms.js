@@ -124,7 +124,7 @@ function cleanItem(raw) {
   };
 }
 
-function reviveRoom(raw) {
+export function reviveRoom(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const code = normalizeCode(raw.code);
   if (!code) return null;
@@ -152,6 +152,8 @@ function reviveRoom(raw) {
     shuffleBackup: Array.isArray(raw.shuffleBackup)
       ? raw.shuffleBackup.filter((id) => typeof id === 'string')
       : [],
+    // resumeOnHostReconnect stays false: a revived room has no host tab to
+    // reconnect, so playback is whatever the anchor says.
     resumeOnHostReconnect: false,
   };
 }

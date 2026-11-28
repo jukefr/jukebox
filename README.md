@@ -84,4 +84,27 @@ vendored MIT libraries and their licences.
 - Domain is live at <https://box.juke.fr> (`site.config.ts`, contact `code@juke.fr`).
 - Run `bun run verify`.
 - Decide whether ads stay off. They are off in `site.config.ts` until AdSense approves the site.
-- Not pushed or tagged yet: the repo has no GitHub remote and no release.
+- No tag or release yet.
+
+## Porting rooms from Katebox
+
+Rooms are compatible: Jukebox's room store is a port of Katebox's, and both files are
+`{ version: 1, rooms: [...] }`. What does not carry over is time, so use the script rather than copying
+the file:
+
+```bash
+node scripts/port-rooms.mjs <katebox-rooms.json> --out data/rooms.json
+```
+
+It refreshes `updatedAt` (the store prunes rooms untouched for 48 hours at load, so a file copied days
+later would vanish), advances a playing anchor to the port moment so a paused room resumes where the
+listeners left it, drops rooms whose current video no longer validates instead of loading a broken
+player, and prints every room it skipped. Passing `--now` pins the port moment, which is what the test
+does.
+
+Port with the room service stopped and then restart it, otherwise the running process overwrites the
+file on its next save.
+
+The ported host keeps its Katebox id, so the returning host shows up as a different user and takes the
+room over after the 30 second grace: join, and the host role transfers. `host:claim` on the socket does
+the same thing immediately.
