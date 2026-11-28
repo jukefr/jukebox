@@ -285,77 +285,62 @@ Ads are off in `site.config.ts`. Turning them on is deliberate and happens after
 
 ## 8. VPS deploy
 
-The deploy script assumes one small VPS running Caddy, with releases in timestamped folders and a
-`current` symlink.
+**Live at https://box.juke.fr.** One small VPS running Caddy, releases in timestamped folders with a
+`current` symlink. Unlike the template's other apps, Jukebox has two processes and the build has to
+happen on the server (the box is aarch64, the laptop is x86_64), so `scripts/deploy.sh` here ships
+source and builds remotely. Do not replace it with the template's standalone script.
 
-### One-time server setup
+The host, ports and layout are documented in `~/Projects/Grindset/orgs/web/DEPLOYMENT.md`; the short
+version:
 
-```bash
-# as root
-adduser deploy
-usermod -aG sudo deploy
-ufw allow OpenSSH && ufw allow 80,443/tcp && ufw enable
-apt install -y caddy
-```
+| | |
+|---|---|
+| Host | `ssh qr-vps`, user `kate`, `/srv/jukebox` |
+| Ports | 3200 site, 3201 room service (loopback only) |
+| Unit | `jukebox.service` runs `bun scripts/run-local.mjs` |
+| State | `/srv/jukebox/shared/rooms.json`, `/srv/jukebox/shared/.env` (600) |
+| Front door | `box.juke.fr` block in `/etc/caddy/Caddyfile` |
 
-As `deploy`:
-
-```bash
-curl -fsSL https://bun.sh/install | bash
-sudo mkdir -p /srv/<slug>/releases /srv/<slug>/shared
-sudo chown -R deploy:deploy /srv/<slug>
-```
-
-Copy `deploy/app.service.example` to `/etc/systemd/system/<slug>.service` and adjust paths.
-Allow the service restart without a password:
-
-```bash
-echo 'deploy ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart <slug>, /usr/bin/systemctl status <slug>' \
-  | sudo tee /etc/sudoers.d/<slug>
-```
-
-Copy `deploy/Caddyfile.example` to `/etc/caddy/Caddyfile`, set the domain, then:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now <slug>
-sudo systemctl reload caddy
-```
-
-Put production variables in `/srv/<slug>/shared/.env` (`chmod 600`).
+3100 is QR Studio. 3000 was Katebox, retired when Jukebox took the host. Check `ss -ltn` before
+assuming a port is free — that mistake cost one failed deploy.
 
 ### Deploy
 
 ```bash
-export DEPLOY_HOST=deploy@203.0.113.10
-export DEPLOY_PATH=/srv/<slug>
-export SERVICE_NAME=<slug>
-export HEALTH_URL=http://127.0.0.1:3000/
-
-./scripts/deploy.sh          # or DRY_RUN=1 first
+cd ~/Projects/Grindset/apps/jukebox
+export DEPLOY_HOST=qr-vps
+DRY_RUN=1 ./scripts/deploy.sh
+./scripts/deploy.sh
 ```
 
-The script builds with `BUILD_STANDALONE=1`, uploads a new release, switches the symlink, restarts
-the service and checks the health URL. If the check fails it restores the previous symlink and
-prints the journal.
+The script rsyncs the source into `releases/<timestamp>/`, runs `bun install --frozen-lockfile` and
+`bun run build` there, switches `current`, restarts the unit, and polls `/healthz` for 30 seconds. It
+rolls back to the previous release if the check fails and keeps 5 releases. Dependencies are installed
+per release: Turbopack refuses to resolve `next` through a `node_modules` symlink pointing outside the
+release root, so there is no shared tree.
 
 ### Rollback
 
 ```bash
-ssh deploy@host 'ln -sfn /srv/<slug>/releases/<previous> /srv/<slug>/current && sudo systemctl restart <slug>'
+ssh qr-vps 'ls -1dt /srv/jukebox/releases/* | head -5'
+ssh qr-vps 'ln -sfn /srv/jukebox/releases/<previous> /srv/jukebox/current && sudo systemctl restart jukebox'
 ```
 
 ### Operate
 
-- Logs: `ssh deploy@host 'journalctl -u <slug> -f'`
-- Caddy: `ssh deploy@host 'sudo journalctl -u caddy -n 100'`
-- Disk: `df -h`. Old releases are pruned to 10 by the script.
-- Backups: `shared/.env` and any data directory. There is no database in the template.
-- Monitoring: point an external uptime monitor at the home page. A restart loop is silent otherwise.
-- Updates: `bun update`, rebuild, deploy. Do not run `bun update` on the server.
+- Logs: `ssh qr-vps 'journalctl -u jukebox -f'` (both processes log to the same unit).
+- Health: `curl -fsS https://box.juke.fr/healthz` → `{"ok":true,"rooms":N}`.
+- Caddy: `ssh qr-vps 'sudo journalctl -u caddy -n 100'`.
+- WebSockets: the launcher proxies `/socket.io` including the upgrade. If chat falls back to polling,
+  check the upgrade through Caddy first (`curl -i -N -H 'Connection: Upgrade' -H 'Upgrade: websocket'
+  -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: x' https://box.juke.fr/socket.io/?EIO=4\&transport=websocket`
+  should answer `101`).
+- Backups: `shared/.env` and `shared/rooms.json`. Nothing else holds state.
+- Updates: `bun update` locally, `bun run verify`, commit, then deploy. Do not run `bun update` on the
+  server.
 
-A single-process restart takes about a second. If a project needs true zero downtime, run two ports
-and let Caddy load balance, and switch the symlink between them.
+A restart drops live rooms for a few seconds; clients reconnect and the room state is reloaded from
+`rooms.json`. There is no zero-downtime release, and the release cadence does not need one yet.
 
 ### Vercel alternative
 
