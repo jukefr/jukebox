@@ -111,9 +111,13 @@ async function checkPage(route) {
 
   assert(`${route} returns 200`, response.status === 200, `status ${response.status}`);
   assert(`${route} has a title`, /<title>[^<]{8,}<\/title>/.test(html), 'missing or short <title>');
+  // A description has to be long enough to be worth reading. Dense scripts say more per character,
+  // so a Chinese snippet reaches the same length in far fewer of them: 30 characters for a spaced
+  // script, or 60 bytes of UTF-8 for one that is not.
+  const description = html.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? '';
   assert(
     `${route} has a meta description`,
-    /<meta name="description" content="[^"]{30,}"/.test(html),
+    description.length >= 30 || Buffer.byteLength(description, 'utf8') >= 60,
     'missing or short description',
   );
   assert(

@@ -1,7 +1,15 @@
 import { expect, test } from '@playwright/test';
+import { createRequire } from 'node:module';
 
 import { LOCALES } from '../lib/i18n/locales';
 import { site } from '../site.config';
+
+// Playwright's transform refuses a bare JSON import without an import attribute, so the catalogues
+// are loaded the way the audit tooling loads them.
+const require = createRequire(import.meta.url);
+type Messages = typeof import('../messages/en.json');
+const en = require('../messages/en.json') as Messages;
+const de = require('../messages/de.json') as Messages;
 
 test.describe('site shell', () => {
   test('home renders the room form and navigation', async ({ page }) => {
@@ -195,13 +203,17 @@ test.describe('locales', () => {
   test('the language switcher keeps the reader on the same page', async ({ page }) => {
     await page.goto('/faq');
 
-    const switcher = page.getByRole('navigation', { name: 'Language' });
+    // Everything on the German page is German, the switcher's own label included, so the expected
+    // text comes out of the message file rather than being hard-coded in English here.
+    const switcher = page.getByRole('navigation', { name: en.common.nav.language });
     await switcher.getByRole('link', { name: 'Deutsch' }).click();
 
     await expect(page).toHaveURL(/\/de\/faq$/);
     await expect(page.locator('html')).toHaveAttribute('lang', 'de');
     await expect(
-      page.getByRole('navigation', { name: 'Language' }).getByRole('link', { name: 'Deutsch' }),
+      page
+        .getByRole('navigation', { name: de.common.nav.language })
+        .getByRole('link', { name: 'Deutsch' }),
     ).toHaveAttribute('aria-current', 'page');
   });
 

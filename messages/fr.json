@@ -1,381 +1,381 @@
 {
   "common": {
-    "tagline": "A shared YouTube and SoundCloud queue with server-backed rooms and playback in every browser.",
-    "description": "Start a room, share one link, and build a shared YouTube and SoundCloud queue. Every guest plays the same track in their own browser, and rooms survive a restart.",
-    "skipToContent": "Skip to content",
+    "tagline": "Une file d'attente YouTube et SoundCloud partagée, des salles tenues par le serveur et la lecture dans chaque navigateur.",
+    "description": "Créez une salle, partagez un lien et construisez une file d'attente YouTube et SoundCloud partagée. Chaque invité lit le même morceau dans son propre navigateur, et les salles survivent à un redémarrage.",
+    "skipToContent": "Aller au contenu",
     "nav": {
-      "main": "Main",
-      "language": "Language",
-      "home": "Home",
+      "main": "Principal",
+      "language": "Langue",
+      "home": "Accueil",
       "guides": "Guides",
       "faq": "FAQ",
-      "about": "About",
+      "about": "À propos",
       "contact": "Contact",
-      "styleguide": "Style guide",
-      "privacy": "Privacy",
-      "terms": "Terms"
+      "styleguide": "Guide de style",
+      "privacy": "Confidentialité",
+      "terms": "Conditions"
     },
     "footer": {
-      "product": "Product",
+      "product": "Produit",
       "site": "Site",
-      "builtWith": "Built with Bun, Next.js and Bulma",
+      "builtWith": "Construit avec Bun, Next.js et Bulma",
       "copyright": "© {year} {name}"
     },
     "minutes": "{minutes} min",
-    "minutesRead": "{minutes} min read",
-    "allGuides": "All guides",
-    "lastUpdated": "Last updated {date}. Built with {name}.",
+    "minutesRead": "{minutes} min de lecture",
+    "allGuides": "Tous les guides",
+    "lastUpdated": "Mis à jour le {date}. Construit avec {name}.",
     "notFound": {
-      "metaTitle": "Page not found · {name}",
+      "metaTitle": "Page introuvable · {name}",
       "eyebrow": "404",
-      "title": "That page is not here.",
-      "lede": "It may have moved, or the link may be wrong. The guides are a good place to restart.",
-      "home": "Open the home page",
-      "guides": "Browse guides"
+      "title": "Cette page n'est pas ici.",
+      "lede": "Elle a peut-être été déplacée, ou le lien est faux. Les guides sont un bon endroit pour repartir.",
+      "home": "Ouvrir la page d'accueil",
+      "guides": "Parcourir les guides"
     }
   },
   "home": {
-    "metaTitle": "Jukebox · Shared YouTube and SoundCloud queues",
-    "metaDescription": "Start a room, share one link, and build a shared YouTube and SoundCloud queue. Every guest plays the same track in their own browser, and rooms survive a restart.",
+    "metaTitle": "Jukebox · Files d'attente YouTube et SoundCloud partagées",
+    "metaDescription": "Créez une salle, partagez un lien et construisez une file d'attente YouTube et SoundCloud partagée. Chaque invité lit le même morceau dans son propre navigateur, et les salles survivent à un redémarrage.",
     "hero": {
-      "eyebrow": "Shared listening rooms",
-      "title": "One queue. *Everyone in the room*.",
-      "lede": "Start a room, send the link, and add YouTube videos or SoundCloud tracks. The host starts playback; every browser plays its own copy, so each person sets their own volume.",
-      "start": "Start a room",
-      "how": "How a room works"
+      "eyebrow": "Salles d'écoute partagées",
+      "title": "Une seule file. *Tout le monde dans la salle*.",
+      "lede": "Créez une salle, envoyez le lien et ajoutez des vidéos YouTube ou des morceaux SoundCloud. L'hôte lance la lecture ; chaque navigateur lit sa propre copie, donc chacun règle son volume.",
+      "start": "Créer une salle",
+      "how": "Comment fonctionne une salle"
     },
     "facts": {
-      "roomsLabel": "Rooms",
-      "roomsValue": "Expire after 48 hours of inactivity",
-      "queueLabel": "Queue",
-      "queueValue": "100 items, 15 adds per minute",
-      "accountsLabel": "Accounts",
-      "accountsValue": "None",
-      "playbackLabel": "Playback",
-      "playbackValue": "Every browser plays its own copy"
+      "roomsLabel": "Salles",
+      "roomsValue": "Expirent après 48 heures d'inactivité",
+      "queueLabel": "File d'attente",
+      "queueValue": "100 éléments, 15 ajouts par minute",
+      "accountsLabel": "Comptes",
+      "accountsValue": "Aucun",
+      "playbackLabel": "Lecture",
+      "playbackValue": "Chaque navigateur lit sa propre copie"
     },
     "start": {
-      "title": "Start or join",
-      "description": "Pick a display name, start a room, then send the link. A guest opens the same link and types a name.",
-      "note": "The room code is six characters. The invite link and the QR code in the room both point at the same address, so a phone can join without typing.",
-      "nameLabel": "Your name",
-      "namePlaceholder": "What should we call you?",
-      "create": "Start a room",
-      "or": "or join with a code",
+      "title": "Créer ou rejoindre",
+      "description": "Choisissez un nom affiché, créez une salle, puis envoyez le lien. Un invité ouvre le même lien et saisit un nom.",
+      "note": "Le code de la salle fait six caractères. Le lien d'invitation et le QR code dans la salle pointent vers la même adresse, donc un téléphone peut rejoindre sans rien taper.",
+      "nameLabel": "Votre nom",
+      "namePlaceholder": "Comment doit-on vous appeler ?",
+      "create": "Créer une salle",
+      "or": "ou rejoindre avec un code",
       "codePlaceholder": "ABC123",
-      "codeLabel": "Room code",
-      "join": "Join room",
-      "fineprint": "No account. No download. The queue lives on the server."
+      "codeLabel": "Code de la salle",
+      "join": "Rejoindre la salle",
+      "fineprint": "Pas de compte. Pas de téléchargement. La file d'attente vit sur le serveur."
     },
     "knowledge": {
-      "title": "Three things to know",
-      "description": "The rest is the queue.",
+      "title": "Trois choses à savoir",
+      "description": "Le reste, c'est la file d'attente.",
       "one": {
         "label": "01",
-        "title": "Anyone can add",
-        "body": "Paste a public YouTube video or an individual SoundCloud track. Titles and artwork come from the providers' public oEmbed data, so there is no API key to manage."
+        "title": "Tout le monde peut ajouter",
+        "body": "Collez une vidéo YouTube publique ou un morceau SoundCloud. Les titres et les pochettes viennent des données oEmbed publiques des plateformes, donc il n'y a aucune clé d'API à gérer."
       },
       "two": {
         "label": "02",
-        "title": "Everyone sees the queue",
-        "body": "Adds, removals, drag order and shuffle are stored on the server and pushed to every open client. The host can remove any item; a guest can remove their own."
+        "title": "Chacun voit la file d'attente",
+        "body": "Les ajouts, les retraits, l'ordre par glisser-déposer et la lecture aléatoire sont stockés sur le serveur et poussés vers chaque client ouvert. L'hôte peut retirer n'importe quel élément ; un invité peut retirer le sien."
       },
       "three": {
         "label": "03",
-        "title": "Playback stays local",
-        "body": "The server keeps a playback anchor. The host reports play, pause and seek. Each browser runs its own YouTube or SoundCloud player and corrects drift."
+        "title": "La lecture reste locale",
+        "body": "Le serveur garde un point d'ancrage de lecture. L'hôte signale lecture, pause et déplacement. Chaque navigateur fait tourner son propre lecteur YouTube ou SoundCloud et corrige la dérive."
       }
     },
     "rules": {
-      "title": "Host rules, in one table",
-      "description": "The room role travels with the browser's local identity, not with an account.",
+      "title": "Les règles de l'hôte, en un tableau",
+      "description": "Le rôle dans la salle suit l'identité locale du navigateur, pas un compte.",
       "action": "Action",
-      "host": "Host",
-      "guest": "Guest",
-      "yes": "Yes",
-      "no": "No",
-      "notNeeded": "Not needed",
-      "addLink": "Add a link",
-      "reorder": "Reorder or shuffle",
-      "removeOwn": "Remove their own item",
-      "removeAny": "Remove anyone's item",
-      "playback": "Play, pause, seek, skip",
-      "takeover": "Take over when the host leaves"
+      "host": "Hôte",
+      "guest": "Invité",
+      "yes": "Oui",
+      "no": "Non",
+      "notNeeded": "Inutile",
+      "addLink": "Ajouter un lien",
+      "reorder": "Réordonner ou mélanger",
+      "removeOwn": "Retirer son propre élément",
+      "removeAny": "Retirer l'élément de n'importe qui",
+      "playback": "Lire, mettre en pause, se déplacer, passer",
+      "takeover": "Prendre la main quand l'hôte part"
     },
     "guides": {
       "title": "Guides",
-      "description": "Three notes for the first room.",
-      "all": "All guides"
+      "description": "Trois notes pour la première salle.",
+      "all": "Tous les guides"
     },
     "faq": {
-      "title": "Questions worth asking first",
-      "description": "Short answers before you send the link.",
-      "all": "Full FAQ",
+      "title": "Les questions à se poser d'abord",
+      "description": "Des réponses courtes avant d'envoyer le lien.",
+      "all": "Toute la FAQ",
       "account": {
-        "q": "Do I need an account?",
-        "a": "No. Type a display name, start or open a room, and you are in. The name and a local user id stay in this browser's storage."
+        "q": "Faut-il un compte ?",
+        "a": "Non. Saisissez un nom affiché, créez ou ouvrez une salle, et vous êtes dedans. Le nom et un identifiant local restent dans le stockage de ce navigateur."
       },
       "add": {
-        "q": "What can I add?",
-        "a": "Public YouTube videos and individual SoundCloud tracks. SoundCloud sets and playlists are rejected; paste one track at a time."
+        "q": "Que puis-je ajouter ?",
+        "a": "Des vidéos YouTube publiques et des morceaux SoundCloud individuels. Les sets et les playlists SoundCloud sont refusés ; collez un morceau à la fois."
       },
       "audio": {
-        "q": "Why does each browser play its own audio?",
-        "a": "Browsers block autoplay with sound, and a shared stream would need a server to mix and host audio. Each browser runs the official player, starts muted, and shows a tap-to-play prompt. The host's playback state is the anchor."
+        "q": "Pourquoi chaque navigateur lit-il son propre son ?",
+        "a": "Les navigateurs bloquent la lecture automatique avec son, et un flux partagé demanderait un serveur pour mixer et héberger l'audio. Chaque navigateur fait tourner le lecteur officiel, démarre en sourdine et affiche une invite à toucher pour lancer. L'état de lecture de l'hôte sert de référence."
       },
       "duration": {
-        "q": "How long does a room last?",
-        "a": "The room file is written to disk, so a restart does not empty the queue. A room is removed after 48 hours without activity."
+        "q": "Combien de temps dure une salle ?",
+        "a": "Le fichier de la salle est écrit sur le disque, donc un redémarrage ne vide pas la file d'attente. Une salle est supprimée après 48 heures sans activité."
       }
     },
-    "updated": "Last updated {date}. Built with {name}.",
+    "updated": "Mis à jour le {date}. Construit avec {name}.",
     "features": [
-      "Shared YouTube and SoundCloud queue",
-      "One-link rooms with no account required",
-      "Host-controlled playback with browser-side players",
-      "Rooms persist for 48 hours of inactivity"
+      "File d'attente YouTube et SoundCloud partagée",
+      "Salles par lien unique, sans compte",
+      "Lecture contrôlée par l'hôte, lecteurs dans le navigateur",
+      "Les salles tiennent 48 heures d'inactivité"
     ]
   },
   "faq": {
     "metaTitle": "FAQ · {name}",
-    "metaDescription": "Accounts, supported links, muted players, host controls, room limits and QR codes.",
+    "metaDescription": "Comptes, liens pris en charge, lecteurs en sourdine, commandes de l'hôte, limites d'une salle et QR codes.",
     "eyebrow": "FAQ",
-    "title": "Questions before you *send the link*.",
-    "lede": "The short answers. Each guide goes one level deeper.",
+    "title": "Les questions avant d'*envoyer le lien*.",
+    "lede": "Les réponses courtes. Chaque guide va un cran plus loin.",
     "items": {
       "account": {
-        "q": "Do I need an account?",
-        "a": "No. Type a display name, start a room or open a room link, and you are in. The name and a random user id stay in this browser."
+        "q": "Faut-il un compte ?",
+        "a": "Non. Saisissez un nom affiché, créez une salle ou ouvrez un lien de salle, et vous êtes dedans. Le nom et un identifiant utilisateur aléatoire restent dans ce navigateur."
       },
       "add": {
-        "q": "What can I add to a room?",
-        "a": "Public YouTube videos and individual SoundCloud tracks. SoundCloud sets, playlists and private tracks are rejected. YouTube videos that do not allow embedding will fail in the player."
+        "q": "Que puis-je ajouter à une salle ?",
+        "a": "Des vidéos YouTube publiques et des morceaux SoundCloud individuels. Les sets, les playlists et les morceaux privés SoundCloud sont refusés. Les vidéos YouTube qui n'autorisent pas l'intégration échoueront dans le lecteur."
       },
       "muted": {
-        "q": "Why does every browser start muted?",
-        "a": "Browsers block audio until the page has had a real click or tap. Each player starts muted and shows a tap-for-sound button. Press it once per device, then playback follows the room."
+        "q": "Pourquoi chaque navigateur démarre-t-il en sourdine ?",
+        "a": "Les navigateurs bloquent l'audio tant que la page n'a pas reçu un vrai clic ou un vrai toucher. Chaque lecteur démarre en sourdine et affiche un bouton pour activer le son. Appuyez dessus une fois par appareil, puis la lecture suit la salle."
       },
       "controls": {
-        "q": "Who controls playback?",
-        "a": "The host. They can play, pause, seek, skip and play a queued item now. Guests can add, reorder, shuffle and remove their own items. If the host leaves, a guest can take over."
+        "q": "Qui commande la lecture ?",
+        "a": "L'hôte. Il peut lire, mettre en pause, se déplacer, passer et lancer tout de suite un élément de la file. Les invités peuvent ajouter, réordonner, mélanger et retirer leurs propres éléments. Si l'hôte part, un invité peut prendre la main."
       },
       "duration": {
-        "q": "How long does a room last?",
-        "a": "The room file is written to disk, so a restart does not empty the queue. A room is removed after 48 hours without activity."
+        "q": "Combien de temps dure une salle ?",
+        "a": "Le fichier de la salle est écrit sur le disque, donc un redémarrage ne vide pas la file d'attente. Une salle est supprimée après 48 heures sans activité."
       },
       "limits": {
-        "q": "How many items can a room hold?",
-        "a": "100 items including the current one, and 15 adds per person per minute per room. The limits are per room, not per account."
+        "q": "Combien d'éléments une salle peut-elle contenir ?",
+        "a": "100 éléments, l'élément en cours compris, et 15 ajouts par personne et par minute et par salle. Les limites sont par salle, pas par compte."
       },
       "phone": {
-        "q": "Can I use it on my phone?",
-        "a": "Yes. Open the invite link, type a name and join. The QR code in the room is the quickest way in. Each device has its own volume and its own tap-to-play prompt."
+        "q": "Puis-je l'utiliser sur mon téléphone ?",
+        "a": "Oui. Ouvrez le lien d'invitation, saisissez un nom et rejoignez. Le QR code dans la salle est le moyen le plus rapide. Chaque appareil a son propre volume et sa propre invite à toucher pour lancer."
       },
       "qr": {
-        "q": "Why does the QR code not work from my phone?",
-        "a": "A QR code that points at localhost only works on the machine running the server. Use your network address on the same Wi-Fi, or the public HTTPS address. The QR modal warns when the address is local."
+        "q": "Pourquoi le QR code ne fonctionne-t-il pas depuis mon téléphone ?",
+        "a": "Un QR code qui pointe vers localhost ne fonctionne que sur la machine qui fait tourner le serveur. Utilisez l'adresse réseau sur le même Wi-Fi, ou l'adresse HTTPS publique. La fenêtre QR prévient quand l'adresse est locale."
       },
       "nojs": {
-        "q": "Does it work without JavaScript?",
-        "a": "The guides and legal pages render on the server and are readable without JavaScript. A room needs JavaScript for the socket connection, the queue and the players."
+        "q": "Est-ce que ça marche sans JavaScript ?",
+        "a": "Les guides et les pages légales sont rendus par le serveur et restent lisibles sans JavaScript. Une salle a besoin de JavaScript pour la connexion socket, la file d'attente et les lecteurs."
       },
       "ads": {
-        "q": "Are there ads?",
-        "a": "Not in this build. If advertising is enabled later, it loads only after you accept the consent banner. Declining keeps the script off the page."
+        "q": "Y a-t-il de la publicité ?",
+        "a": "Pas dans cette version. Si la publicité est activée plus tard, elle ne se charge qu'après acceptation de la bannière de consentement. Refuser garde le script hors de la page."
       }
     },
-    "missing": "Something missing? [Send a note](/contact), or read [the playback guide](/guides/fix-embedded-playback)."
+    "missing": "Il manque quelque chose ? [Envoyez un mot](/contact), ou lisez [le guide de la lecture intégrée](/guides/fix-embedded-playback)."
   },
   "about": {
-    "metaTitle": "About · {name}",
-    "metaDescription": "A shared YouTube and SoundCloud queue with server-backed rooms, no accounts, and playback in each browser.",
-    "eyebrow": "About",
-    "title": "A queue for a room full of *different devices*.",
-    "lede": "Jukebox keeps one queue and one playback position on the server. Every browser runs its own YouTube or SoundCloud player, so the group stays together without a shared audio stream.",
-    "body": "## What it does\n\nOne person starts a room and shares a six character code or a link. Anyone with the link can add public YouTube videos and individual SoundCloud tracks. The queue, the current item and the playback anchor are stored on the server and pushed to every connected client over Socket.IO.\n\nThe host's player is the clock. It reports play, pause, seek and the end of a track. Guests follow that anchor and correct drift. Each guest still has their own volume and has to tap once before the browser allows sound.\n\n## Why playback is not streamed\n\nA shared stream would mean downloading or re-encoding provider media on the server and sending it to every listener. That adds bandwidth, licensing questions and a single point of failure. It also breaks the providers' own players. Jukebox takes the smaller path: the server keeps state, the browser keeps the media.\n\n## What is stored\n\nRooms live in a JSON file on the server, written atomically so a crash does not leave a half file. There is no database and no account table. Display names and the links you add are part of the room and are visible to anyone with the room code. A room is removed after 48 hours without activity.\n\n## What it deliberately leaves out\n\n- No accounts, passwords or profiles.\n- No server-side media downloads or re-hosting.\n- No playlists or sets. One track per link.\n- No moderation beyond the host role. The link is the invite.\n- No analytics or advertising while the site is being built.\n\n## Where it came from\n\nJukebox is a first-party rebuild of the listening-room parts of Katebox. The room server, queue rules and browser player were ported with the rights holder's permission. The notice file records the revision and the two vendored MIT libraries.\n\nRead [how to start a room](/guides/start-a-listening-room) or [send a note](/contact)."
+    "metaTitle": "À propos · {name}",
+    "metaDescription": "Une file d'attente YouTube et SoundCloud partagée, des salles tenues par le serveur, aucun compte et la lecture dans chaque navigateur.",
+    "eyebrow": "À propos",
+    "title": "Une file d'attente pour une salle pleine d'*appareils différents*.",
+    "lede": "Jukebox garde une seule file d'attente et une seule position de lecture sur le serveur. Chaque navigateur fait tourner son propre lecteur YouTube ou SoundCloud, donc le groupe reste ensemble sans flux audio partagé.",
+    "body": "## Ce qu'il fait\n\nUne personne crée une salle et partage un code de six caractères ou un lien. Quiconque a le lien peut ajouter des vidéos YouTube publiques et des morceaux SoundCloud individuels. La file d'attente, l'élément en cours et le point d'ancrage de lecture sont stockés sur le serveur et poussés vers chaque client connecté via Socket.IO.\n\nLe lecteur de l'hôte est l'horloge. Il signale lecture, pause, déplacement et la fin d'un morceau. Les invités suivent ce point d'ancrage et corrigent la dérive. Chaque invité garde son propre volume et doit toucher une fois avant que le navigateur autorise le son.\n\n## Pourquoi la lecture n'est pas diffusée\n\nUn flux partagé voudrait dire télécharger ou réencoder les médias de la plateforme sur le serveur et les envoyer à chaque auditeur. Cela ajoute de la bande passante, des questions de licence et un point de défaillance unique. Cela casse aussi les lecteurs des plateformes. Jukebox prend le chemin plus court : le serveur garde l'état, le navigateur garde le média.\n\n## Ce qui est stocké\n\nLes salles vivent dans un fichier JSON sur le serveur, écrit de façon atomique pour qu'un plantage ne laisse pas un fichier à moitié écrit. Il n'y a ni base de données ni table de comptes. Les noms affichés et les liens que vous ajoutez font partie de la salle et sont visibles par quiconque a le code. Une salle est supprimée après 48 heures sans activité.\n\n## Ce qui est volontairement laissé de côté\n\n- Pas de comptes, de mots de passe ni de profils.\n- Pas de téléchargement ni de réhébergement des médias côté serveur.\n- Pas de playlists ni de sets. Un morceau par lien.\n- Pas de modération au-delà du rôle d'hôte. Le lien est l'invitation.\n- Pas de mesure d'audience ni de publicité pendant la construction du site.\n\n## D'où il vient\n\nJukebox est une reconstruction maison des parties « salle d'écoute » de Katebox. Le serveur de salle, les règles de la file d'attente et le lecteur du navigateur ont été portés avec l'accord du détenteur des droits. Le fichier de mentions consigne la révision et les deux bibliothèques MIT embarquées.\n\nLisez [comment créer une salle](/guides/start-a-listening-room) ou [envoyez un mot](/contact)."
   },
   "contact": {
     "metaTitle": "Contact · {name}",
-    "metaDescription": "Report a room bug, a broken link, or a licensing question. One address, read by a person.",
+    "metaDescription": "Signaler un bug de salle, un lien cassé ou une question de licence. Une seule adresse, lue par une personne.",
     "eyebrow": "Contact",
-    "title": "One address, read by a *person*.",
-    "lede": "No form, no ticket system, no chat widget.",
-    "body": "Good reasons to write:\n\n- A room that will not create or join, with the room code and the time.\n- A link that is accepted but never plays, with the URL and the provider.\n- A queue or host role that behaves differently from the guide.\n- A privacy, licensing or takedown question.\n\n## What to include\n\nThe room code, the browser and version, and whether you were host or guest. Do not send a password or an API key, because Jukebox does not use either. If the problem is a specific track, the URL is enough.\n\n## What to expect\n\nA few days, usually. This is a small project, not a support desk. Rooms are temporary and there are no accounts to recover.\n\nThe [FAQ](/faq) covers the common playback and host questions first."
+    "title": "Une seule adresse, lue par une *personne*.",
+    "lede": "Pas de formulaire, pas de système de tickets, pas de bulle de chat.",
+    "body": "De bonnes raisons d'écrire :\n\n- Une salle qui refuse de se créer ou de s'ouvrir, avec le code de la salle et l'heure.\n- Un lien accepté mais qui ne joue jamais, avec l'URL et la plateforme.\n- Une file d'attente ou un rôle d'hôte qui ne se comporte pas comme dans le guide.\n- Une question de confidentialité, de licence ou de retrait.\n\n## Quoi inclure\n\nLe code de la salle, le navigateur et sa version, et si vous étiez hôte ou invité. N'envoyez pas de mot de passe ni de clé d'API, parce que Jukebox n'utilise ni l'un ni l'autre. Si le problème concerne un morceau précis, l'URL suffit.\n\n## À quoi vous attendre\n\nQuelques jours, en général. C'est un petit projet, pas un service d'assistance. Les salles sont temporaires et il n'y a aucun compte à récupérer.\n\nLa [FAQ](/faq) couvre d'abord les questions courantes sur la lecture et le rôle d'hôte."
   },
   "privacy": {
-    "metaTitle": "Privacy · {name}",
-    "metaDescription": "What a room stores, what stays in your browser, and what YouTube, SoundCloud and the host see.",
-    "eyebrow": "Privacy",
-    "title": "A room stores the *queue, not a profile*.",
-    "lede": "Last updated 28 November 2026.",
-    "body": "## What the server stores\n\nWhen you create or join a room, the server writes the room code, room name, your display name, a random user id for this browser, the links in the queue, who added each link, and the current playback position. It also records when the room was created and last updated.\n\nThat data lives in a JSON file on the server. It is visible to anyone who has the room code or link. There is no separate account record and no email address attached to a room.\n\n## How long it lasts\n\nA room is removed after 48 hours without activity. A server restart reloads the file, so the room can survive a deploy. Removing a queue item deletes it from the file on the next write.\n\n## What stays in your browser\n\nThe room page uses local storage for four things:\n\n- `jukebox:user-id`, a random id so a reconnect is still you.\n- `jukebox:name`, the display name you typed.\n- `jukebox:volume`, your per-device volume level.\n- `consent.ads.v1`, only if an advertising consent banner is shown.\n\nYou can clear these through your browser's site-data settings. Clearing the user id means the room sees you as a new guest.\n\n## YouTube and SoundCloud\n\nPlayback uses the providers' official embedded players. When a player loads, YouTube or SoundCloud may receive your IP address, user agent and the track you opened, and may set its own cookies or local storage. Jukebox does not control those players. Their privacy policies apply.\n\nThe server also asks the providers' public oEmbed endpoints for a title, author and artwork when a link is added. That request contains the track URL, not your identity.\n\n## Advertising and analytics\n\nAdvertising is off in this build. If it is enabled later, Google AdSense loads only after you accept the consent banner. Google and its partners may set cookies or use device identifiers to measure and personalise ads. Declining means the script is not loaded.\n\nNo analytics script is configured. If one is added, it will be listed in `site.config.ts` and should sit behind the same consent choice.\n\n## Server logs\n\nThe hosting provider records standard request data: IP address, user agent, requested URL and time. The logs are used for security and uptime. They are not joined to room data to build a profile.\n\n## Your rights\n\nBecause rooms are keyed by a random id and expire, there is usually nothing to export. For a deletion or access question, write to [code@juke.fr](mailto:code@juke.fr) with the room code and the display name. If the room is still active, the operator can remove it.\n\n## Children\n\nThe site is not directed at children under 13 and does not knowingly collect information from them.\n\n## Changes\n\nIf this policy changes, the date at the top changes with it. Material changes will be noted on the [about page](/about)."
+    "metaTitle": "Confidentialité · {name}",
+    "metaDescription": "Ce qu'une salle stocke, ce qui reste dans votre navigateur et ce que YouTube, SoundCloud et l'hôte voient.",
+    "eyebrow": "Confidentialité",
+    "title": "Une salle stocke la *file d'attente, pas un profil*.",
+    "lede": "Dernière mise à jour : 28 novembre 2026.",
+    "body": "## Ce que le serveur stocke\n\nQuand vous créez ou rejoignez une salle, le serveur écrit le code de la salle, le nom de la salle, votre nom affiché, un identifiant utilisateur aléatoire pour ce navigateur, les liens de la file d'attente, qui a ajouté chaque lien et la position de lecture en cours. Il enregistre aussi la date de création et de dernière mise à jour de la salle.\n\nCes données vivent dans un fichier JSON sur le serveur. Elles sont visibles par quiconque a le code ou le lien de la salle. Il n'y a aucun enregistrement de compte séparé et aucune adresse e-mail rattachée à une salle.\n\n## Combien de temps elles durent\n\nUne salle est supprimée après 48 heures sans activité. Un redémarrage du serveur recharge le fichier, donc la salle peut survivre à un déploiement. Retirer un élément de la file le supprime du fichier à la prochaine écriture.\n\n## Ce qui reste dans votre navigateur\n\nLa page de la salle utilise le stockage local pour quatre choses :\n\n- `jukebox:user-id`, un identifiant aléatoire pour qu'une reconnexion soit toujours vous.\n- `jukebox:name`, le nom affiché que vous avez saisi.\n- `jukebox:volume`, votre niveau de volume propre à l'appareil.\n- `consent.ads.v1`, seulement si une bannière de consentement publicitaire est affichée.\n\nVous pouvez les effacer dans les réglages de données de site de votre navigateur. Effacer l'identifiant utilisateur signifie que la salle vous voit comme un nouvel invité.\n\n## YouTube et SoundCloud\n\nLa lecture utilise les lecteurs intégrés officiels des plateformes. Quand un lecteur se charge, YouTube ou SoundCloud peut recevoir votre adresse IP, votre agent utilisateur et le morceau que vous avez ouvert, et peut déposer ses propres cookies ou données de stockage local. Jukebox ne contrôle pas ces lecteurs. Leurs politiques de confidentialité s'appliquent.\n\nLe serveur interroge aussi les points d'accès oEmbed publics des plateformes pour un titre, un auteur et une pochette quand un lien est ajouté. Cette requête contient l'URL du morceau, pas votre identité.\n\n## Publicité et mesure d'audience\n\nLa publicité est désactivée dans cette version. Si elle est activée plus tard, Google AdSense ne se charge qu'après acceptation de la bannière de consentement. Google et ses partenaires peuvent déposer des cookies ou utiliser des identifiants d'appareil pour mesurer et personnaliser les annonces. Refuser signifie que le script n'est pas chargé.\n\nAucun script de mesure d'audience n'est configuré. Si l'un est ajouté, il sera listé dans `site.config.ts` et devrait être soumis au même choix de consentement.\n\n## Journaux du serveur\n\nL'hébergeur enregistre les données de requête standard : adresse IP, agent utilisateur, URL demandée et heure. Les journaux servent à la sécurité et à la disponibilité. Ils ne sont pas recoupés avec les données des salles pour construire un profil.\n\n## Vos droits\n\nComme les salles sont identifiées par un identifiant aléatoire et qu'elles expirent, il n'y a en général rien à exporter. Pour une demande d'accès ou de suppression, écrivez à [code@juke.fr](mailto:code@juke.fr) avec le code de la salle et le nom affiché. Si la salle est encore active, l'opérateur peut la supprimer.\n\n## Enfants\n\nLe site ne s'adresse pas aux enfants de moins de 13 ans et ne collecte pas sciemment d'informations les concernant.\n\n## Modifications\n\nSi cette politique change, la date en haut change avec elle. Les changements importants seront signalés sur la [page à propos](/about)."
   },
   "terms": {
-    "metaTitle": "Terms · {name}",
-    "metaDescription": "The short terms for using Jukebox: your room, your links, no warranty, and the host role.",
-    "eyebrow": "Terms",
-    "title": "The *short version*.",
-    "lede": "Last updated 28 November 2026.",
-    "body": "## Using the site\n\nYou may use Jukebox for personal listening rooms at no cost. There is no account to create and no subscription. The service is provided as a convenience, not as a storage product.\n\n## Your room\n\nYou are responsible for the links you add and the name you use. Anyone with the room code can see the queue and the display names of people in the room. Do not put private information in a display name.\n\nA room is temporary. It expires after 48 hours without activity, and the operator may remove a room that is used for abuse or that creates a legal problem.\n\n## Third-party media\n\nJukebox embeds players and metadata from YouTube and SoundCloud. It does not host, copy or re-stream their media. Your use of a video or track is between you and the provider. Respect their terms and the rights of the people who made the work.\n\n## Acceptable use\n\nDo not use a room to:\n\n- distribute malware, phishing links or fraudulent pages;\n- harass another person or flood a room with unwanted links;\n- infringe copyright or bypass a provider's access controls;\n- impersonate a person or organisation in order to deceive.\n\n## The host role\n\nThe person who creates a room can control playback and remove any item. The role can move to another person when the host leaves. The host role is not a moderation appointment and does not give anyone rights over another person's content.\n\n## No warranty\n\nThe site is provided as is, without warranty of any kind. A provider can change its embed rules at any time, and a link that worked yesterday can fail today. Test a room before you rely on it for an event.\n\n## Limitation of liability\n\nTo the extent permitted by law, the operator is not liable for indirect or consequential loss arising from use of the site, including a room that expires, a track that will not play, or a queue that is changed by another person in the room.\n\n## Advertising\n\nPages may show third-party ads when advertising is enabled. Advertisers are responsible for their own content. See the [privacy policy](/privacy) for how consent and cookies work.\n\n## Changes\n\nThese terms may be updated. The date above changes when they do. Continued use after a change means you accept the new version.\n\n## Contact\n\nQuestions go to [code@juke.fr](mailto:code@juke.fr) or the [contact page](/contact)."
+    "metaTitle": "Conditions · {name}",
+    "metaDescription": "Les conditions courtes d'utilisation de Jukebox : votre salle, vos liens, aucune garantie et le rôle d'hôte.",
+    "eyebrow": "Conditions",
+    "title": "La *version courte*.",
+    "lede": "Dernière mise à jour : 28 novembre 2026.",
+    "body": "## Utiliser le site\n\nVous pouvez utiliser Jukebox pour des salles d'écoute personnelles, sans frais. Il n'y a aucun compte à créer et aucun abonnement. Le service est fourni pour rendre service, pas comme un produit de stockage.\n\n## Votre salle\n\nVous êtes responsable des liens que vous ajoutez et du nom que vous utilisez. Quiconque a le code de la salle peut voir la file d'attente et les noms affichés des personnes présentes. Ne mettez pas d'informations privées dans un nom affiché.\n\nUne salle est temporaire. Elle expire après 48 heures sans activité, et l'opérateur peut supprimer une salle utilisée pour des abus ou qui crée un problème juridique.\n\n## Médias tiers\n\nJukebox intègre les lecteurs et les métadonnées de YouTube et de SoundCloud. Il n'héberge pas, ne copie pas et ne rediffuse pas leurs médias. Votre usage d'une vidéo ou d'un morceau concerne vous et la plateforme. Respectez ses conditions et les droits des personnes qui ont fait l'œuvre.\n\n## Usage acceptable\n\nN'utilisez pas une salle pour :\n\n- diffuser des logiciels malveillants, des liens d'hameçonnage ou des pages frauduleuses ;\n- harceler quelqu'un ou inonder une salle de liens non désirés ;\n- enfreindre le droit d'auteur ou contourner les contrôles d'accès d'une plateforme ;\n- usurper l'identité d'une personne ou d'une organisation pour tromper.\n\n## Le rôle d'hôte\n\nLa personne qui crée une salle peut commander la lecture et retirer n'importe quel élément. Le rôle peut passer à quelqu'un d'autre quand l'hôte part. Le rôle d'hôte n'est pas une nomination de modération et ne donne aucun droit sur le contenu d'autrui.\n\n## Aucune garantie\n\nLe site est fourni en l'état, sans garantie d'aucune sorte. Une plateforme peut changer ses règles d'intégration à tout moment, et un lien qui marchait hier peut échouer aujourd'hui. Testez une salle avant de compter dessus pour un événement.\n\n## Limitation de responsabilité\n\nDans les limites permises par la loi, l'opérateur n'est pas responsable des pertes indirectes ou consécutives découlant de l'utilisation du site, y compris une salle qui expire, un morceau qui ne joue pas ou une file d'attente modifiée par une autre personne dans la salle.\n\n## Publicité\n\nLes pages peuvent afficher des annonces de tiers quand la publicité est activée. Les annonceurs sont responsables de leur propre contenu. Voir la [politique de confidentialité](/privacy) pour le fonctionnement du consentement et des cookies.\n\n## Modifications\n\nCes conditions peuvent être mises à jour. La date ci-dessus change quand c'est le cas. Continuer à utiliser le site après un changement vaut acceptation de la nouvelle version.\n\n## Contact\n\nLes questions vont à [code@juke.fr](mailto:code@juke.fr) ou à la [page de contact](/contact)."
   },
   "guides": {
     "index": {
       "metaTitle": "Guides · {name}",
-      "metaDescription": "Start a room, share a YouTube and SoundCloud queue, and fix the common embedded playback problems.",
+      "metaDescription": "Créez une salle, partagez une file d'attente YouTube et SoundCloud et corrigez les problèmes courants de lecture intégrée.",
       "eyebrow": "Guides",
-      "title": "The room, *step by step*.",
-      "lede": "Three notes on running a listening room: how to start one, how the shared queue behaves, and why a track sometimes stays silent.",
-      "action": "Start with a room"
+      "title": "La salle, *étape par étape*.",
+      "lede": "Trois notes sur la tenue d'une salle d'écoute : comment en créer une, comment se comporte la file d'attente partagée et pourquoi un morceau reste parfois silencieux.",
+      "action": "Commencer avec une salle"
     },
     "items": {
       "start-a-listening-room": {
-        "title": "Start a listening room",
-        "description": "Pick a name, create the room, send the link, and know who controls playback.",
-        "body": "A room is a shared queue plus one playback position. There is no account and no install. The person who creates the room is the host until they leave or hand it over.\n\n## Create the room\n\n1. Open the home page and type a display name. It can be a first name or a nickname.\n2. Press **Start a room**. The server creates a six character code and a room name.\n3. Copy the invite link from the room header, or let someone scan the QR code.\n\nThe name is stored in this browser's local storage. The room code is in the URL, so a refresh keeps you in the same room.\n\n## Join from the invite\n\nThe guest opens the link and gets a name prompt. They type a name and press **Join room**. They do not need the code unless they are joining from the home page instead of a link.\n\nEveryone in the room sees the same queue and the same now playing item. Presence in the header shows who is connected. The host has a small crown on their avatar.\n\n## Who can do what\n\nAnyone can add a link, reorder the queue, turn shuffle on, and remove an item they added. The host can also play an item now, skip the current item, seek, and remove anyone's item.\n\nOnly the host's player reports playback. A guest's player follows the server anchor and corrects drift. That is why every browser needs its own tap to start audio.\n\n## When the host leaves\n\nPlayback freezes at the last reported position. A banner offers **Take over** to everyone still in the room. After 30 seconds the longest present guest becomes host automatically. The new host presses play to resume from the frozen position.\n\n## What happens to the room\n\nThe queue and playback anchor are written to `data/rooms.json`. A server restart reloads the file. A room with no activity for 48 hours is removed on the next cleanup pass.\n\nNext: [share a music queue](/guides/share-a-music-queue), or read [why a track can stay silent](/guides/fix-embedded-playback)."
+        "title": "Créer une salle d'écoute",
+        "description": "Choisissez un nom, créez la salle, envoyez le lien et sachez qui commande la lecture.",
+        "body": "Une salle, c'est une file d'attente partagée plus une position de lecture. Il n'y a ni compte ni installation. La personne qui crée la salle est l'hôte jusqu'à ce qu'elle parte ou passe la main.\n\n## Créer la salle\n\n1. Ouvrez la page d'accueil et saisissez un nom affiché. Un prénom ou un surnom suffit.\n2. Appuyez sur **Créer une salle**. Le serveur crée un code de six caractères et un nom de salle.\n3. Copiez le lien d'invitation depuis l'en-tête de la salle, ou laissez quelqu'un scanner le QR code.\n\nLe nom est stocké dans le stockage local de ce navigateur. Le code de la salle est dans l'URL, donc un rafraîchissement vous garde dans la même salle.\n\n## Rejoindre depuis l'invitation\n\nL'invité ouvre le lien et reçoit une demande de nom. Il saisit un nom et appuie sur **Rejoindre la salle**. Il n'a pas besoin du code, sauf s'il rejoint depuis la page d'accueil plutôt que par un lien.\n\nTout le monde dans la salle voit la même file d'attente et le même morceau en cours. La présence dans l'en-tête montre qui est connecté. L'hôte a une petite couronne sur son avatar.\n\n## Qui peut faire quoi\n\nN'importe qui peut ajouter un lien, réordonner la file, activer la lecture aléatoire et retirer un élément qu'il a ajouté. L'hôte peut aussi lancer un élément tout de suite, passer l'élément en cours, se déplacer dans le morceau et retirer l'élément de n'importe qui.\n\nSeul le lecteur de l'hôte signale la lecture. Le lecteur d'un invité suit le point d'ancrage du serveur et corrige la dérive. C'est pour ça que chaque navigateur a besoin de son propre toucher pour lancer l'audio.\n\n## Quand l'hôte part\n\nLa lecture se fige à la dernière position signalée. Une bannière propose **Prendre la main** à tous ceux qui restent dans la salle. Après 30 secondes, l'invité présent depuis le plus longtemps devient hôte automatiquement. Le nouvel hôte appuie sur lecture pour reprendre depuis la position figée.\n\n## Ce qu'il advient de la salle\n\nLa file d'attente et le point d'ancrage de lecture sont écrits dans `data/rooms.json`. Un redémarrage du serveur recharge le fichier. Une salle sans activité pendant 48 heures est supprimée au prochain passage de nettoyage.\n\nEnsuite : [partager une file d'attente musicale](/guides/share-a-music-queue), ou lisez [pourquoi un morceau peut rester silencieux](/guides/fix-embedded-playback)."
       },
       "share-a-music-queue": {
-        "title": "Share a music queue",
-        "description": "Add YouTube and SoundCloud links, reorder by drag or keyboard, and use shuffle without losing the order.",
-        "body": "The queue is the part everyone touches. The rules are small, but they explain most of the confusion in a busy room.\n\n## Add a link\n\nPaste a YouTube watch, share, shorts or live link. A bare eleven character video id also works. For SoundCloud, paste one track page, not a set or playlist.\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://youtu.be/dQw4w9WgXcQ\nhttps://soundcloud.com/forss/flickermood\n```\n\nThe server asks the provider for the title, author and artwork. No API key is involved. The first item in an empty room starts playing immediately. Later items wait in the queue.\n\nA duplicate is rejected by provider and source id, not by the exact URL. A share link with tracking parameters is still the same track.\n\n## Reorder by drag or keyboard\n\nDrag the grip or the artwork to move an item. On a phone, press and hold briefly before you drag. The focused grip also responds to `ArrowUp` and `ArrowDown`, which is the only way to reorder from a keyboard.\n\nThe new order is sent to the server and pushed to every client. If the queue changed while you were dragging, the server rejects the stale order and the list snaps back.\n\n## Shuffle\n\nShuffle randomises the waiting queue and keeps the old order in memory. Turning it off restores that order. Items added while shuffle is on sit at the end of the restored queue. Dragging an item by hand exits shuffle and keeps the order you chose.\n\n## Remove an item\n\nA guest can remove anything they added. The host can remove anything. Removing the current item advances to the next one. Removing a queued item leaves the current track alone.\n\n## Limits\n\n- 100 items per room, including the current one.\n- 15 adds per person per minute per room.\n- Rooms expire after 48 hours without activity.\n\nThe limits are there to keep one person from filling the queue or hammering a provider's oEmbed endpoint. They are not a moderation system. Treat the room link like a party invite.\n\nNext: [fix embedded playback](/guides/fix-embedded-playback), or go back to [starting a room](/guides/start-a-listening-room)."
+        "title": "Partager une file d'attente musicale",
+        "description": "Ajoutez des liens YouTube et SoundCloud, réordonnez au glisser ou au clavier et utilisez la lecture aléatoire sans perdre l'ordre.",
+        "body": "La file d'attente est la partie que tout le monde touche. Les règles sont courtes, mais elles expliquent l'essentiel de la confusion dans une salle animée.\n\n## Ajouter un lien\n\nCollez un lien YouTube de type watch, share, shorts ou live. Un identifiant vidéo brut de onze caractères fonctionne aussi. Pour SoundCloud, collez la page d'un morceau, pas un set ni une playlist.\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://youtu.be/dQw4w9WgXcQ\nhttps://soundcloud.com/forss/flickermood\n```\n\nLe serveur demande à la plateforme le titre, l'auteur et la pochette. Aucune clé d'API n'intervient. Le premier élément d'une salle vide démarre tout de suite. Les suivants attendent dans la file.\n\nUn doublon est refusé d'après la plateforme et l'identifiant source, pas d'après l'URL exacte. Un lien de partage avec des paramètres de suivi reste le même morceau.\n\n## Réordonner au glisser ou au clavier\n\nFaites glisser la poignée ou la pochette pour déplacer un élément. Sur un téléphone, maintenez brièvement avant de glisser. La poignée sélectionnée répond aussi à `ArrowUp` et `ArrowDown`, ce qui est le seul moyen de réordonner au clavier.\n\nLe nouvel ordre est envoyé au serveur et poussé vers chaque client. Si la file a changé pendant votre glisser, le serveur refuse l'ordre périmé et la liste revient en place.\n\n## Lecture aléatoire\n\nLa lecture aléatoire mélange la file en attente et garde l'ancien ordre en mémoire. La désactiver rétablit cet ordre. Les éléments ajoutés pendant qu'elle est active se placent à la fin de la file rétablie. Glisser un élément à la main quitte la lecture aléatoire et garde l'ordre que vous avez choisi.\n\n## Retirer un élément\n\nUn invité peut retirer tout ce qu'il a ajouté. L'hôte peut tout retirer. Retirer l'élément en cours passe au suivant. Retirer un élément en attente ne touche pas au morceau en cours.\n\n## Limites\n\n- 100 éléments par salle, l'élément en cours compris.\n- 15 ajouts par personne et par minute et par salle.\n- Les salles expirent après 48 heures sans activité.\n\nCes limites empêchent une personne de remplir la file ou de marteler le point d'accès oEmbed d'une plateforme. Ce n'est pas un système de modération. Traitez le lien de la salle comme une invitation à une fête.\n\nEnsuite : [réparer la lecture intégrée](/guides/fix-embedded-playback), ou revenez à [la création d'une salle](/guides/start-a-listening-room)."
       },
       "fix-embedded-playback": {
-        "title": "Fix embedded playback",
-        "description": "Why a track stays silent, why a video refuses to embed, and what to try before skipping it.",
-        "body": "Most playback complaints come from the browser, not the queue. Here are the common ones in the order worth checking.\n\n## The room is playing, but this browser is silent\n\nBrowsers block audio until the page has had a real click or tap. Jukebox starts every player muted and shows a **Tap for sound** pill over the stage. Press it once on each device. After that, play and pause follow the room.\n\nThe volume slider is per device and remembered in local storage. Check it before you blame the track.\n\n## YouTube says the owner does not allow embedding\n\nSome videos are restricted to the YouTube page. The room cannot override that. The host's player reports the error and skips to the next item after a moment. If the whole queue is restricted, add a different upload of the same video or use a SoundCloud track.\n\nPrivate, removed and age-restricted videos fail the same way. A video that plays in a normal tab can still refuse an iframe.\n\n## A SoundCloud link is rejected\n\nSets and playlists are not supported. Use the individual track page. A private or non-embeddable track is rejected when the server asks for its oEmbed data. The queue reports which of the two happened in the form error.\n\n## The host tab closed\n\nPlayback freezes when the host disconnects. The queue stays. A guest can press **Take over** and press play to resume from the frozen position. After 30 seconds the longest present guest is made host automatically.\n\n## Phone cannot open the invite\n\nA QR code that points at `localhost` or `127.0.0.1` only works on the machine that runs the server. Use the machine's network address on the same Wi-Fi, or the public HTTPS address. The QR modal warns when the address is local.\n\n## SoundCloud needs one more tap\n\nThe SoundCloud widget is an iframe. Some browsers need a second interaction after the first tap, especially on iOS. If the track loads but does not start, press the play control once. The room will keep it in sync after that.\n\n## Still stuck\n\nSkip the item and add it again. If it fails twice, it is almost certainly the source, not the room. The [FAQ](/faq) has the shorter version of these answers.\n\nBack to [sharing a music queue](/guides/share-a-music-queue)."
+        "title": "Réparer la lecture intégrée",
+        "description": "Pourquoi un morceau reste silencieux, pourquoi une vidéo refuse d'être intégrée et quoi essayer avant de passer.",
+        "body": "La plupart des plaintes de lecture viennent du navigateur, pas de la file d'attente. Voici les cas courants, dans l'ordre où il vaut la peine de les vérifier.\n\n## La salle joue, mais ce navigateur est muet\n\nLes navigateurs bloquent l'audio tant que la page n'a pas reçu un vrai clic ou un vrai toucher. Jukebox démarre chaque lecteur en sourdine et affiche une pastille **Touchez pour le son** au-dessus de la scène. Appuyez dessus une fois sur chaque appareil. Ensuite, lecture et pause suivent la salle.\n\nLe curseur de volume est propre à chaque appareil et mémorisé dans le stockage local. Vérifiez-le avant de blâmer le morceau.\n\n## YouTube dit que le propriétaire n'autorise pas l'intégration\n\nCertaines vidéos sont réservées à la page YouTube. La salle ne peut pas passer outre. Le lecteur de l'hôte signale l'erreur et passe à l'élément suivant au bout d'un moment. Si toute la file est concernée, ajoutez un autre envoi de la même vidéo ou utilisez un morceau SoundCloud.\n\nLes vidéos privées, supprimées et réservées aux adultes échouent de la même façon. Une vidéo qui joue dans un onglet normal peut quand même refuser une iframe.\n\n## Un lien SoundCloud est refusé\n\nLes sets et les playlists ne sont pas pris en charge. Utilisez la page du morceau. Un morceau privé ou non intégrable est refusé quand le serveur demande ses données oEmbed. La file indique laquelle des deux causes s'applique dans l'erreur du formulaire.\n\n## L'onglet de l'hôte s'est fermé\n\nLa lecture se fige quand l'hôte se déconnecte. La file reste. Un invité peut appuyer sur **Prendre la main** et sur lecture pour reprendre depuis la position figée. Après 30 secondes, l'invité présent depuis le plus longtemps devient hôte automatiquement.\n\n## Le téléphone n'ouvre pas l'invitation\n\nUn QR code qui pointe vers `localhost` ou `127.0.0.1` ne fonctionne que sur la machine qui fait tourner le serveur. Utilisez l'adresse réseau de la machine sur le même Wi-Fi, ou l'adresse HTTPS publique. La fenêtre QR prévient quand l'adresse est locale.\n\n## SoundCloud a besoin d'un toucher de plus\n\nLe widget SoundCloud est une iframe. Certains navigateurs demandent une seconde interaction après le premier toucher, surtout sur iOS. Si le morceau se charge mais ne démarre pas, appuyez une fois sur la commande de lecture. La salle le gardera synchronisé ensuite.\n\n## Toujours bloqué\n\nPassez l'élément et ajoutez-le de nouveau. S'il échoue deux fois, c'est presque sûrement la source, pas la salle. La [FAQ](/faq) a la version courte de ces réponses.\n\nRetour à [partager une file d'attente musicale](/guides/share-a-music-queue)."
       }
     }
   },
   "landing": {
-    "nameRequired": "Please tell us your name first.",
-    "badCode": "Room codes are six characters long. Check the link and try again.",
-    "createFailed": "Could not create the room. Please try again.",
-    "serverUnreachable": "Could not reach the server. Please try again."
+    "nameRequired": "Dites-nous d'abord votre nom.",
+    "badCode": "Un code de salle fait six caractères. Vérifiez le lien et réessayez.",
+    "createFailed": "Impossible de créer la salle. Réessayez.",
+    "serverUnreachable": "Impossible de joindre le serveur. Réessayez."
   },
   "room": {
-    "metaTitle": "Room {code} · {name}",
-    "metaDescription": "A shared YouTube and SoundCloud queue. Add a link and the host keeps it playing.",
+    "metaTitle": "Salle {code} · {name}",
+    "metaDescription": "Une file d'attente YouTube et SoundCloud partagée. Ajoutez un lien et l'hôte le fait jouer.",
     "brand": "Jukebox",
-    "listeningRoom": "Listening room",
-    "copyRoomCode": "Copy room code",
-    "connected": "Connected",
-    "connectedLive": "Connected. Updates are live.",
-    "connectingToRoom": "Connecting to the room...",
-    "reconnectingToRoom": "Reconnecting to the room...",
-    "live": "Live",
-    "reconnecting": "Reconnecting",
-    "connecting": "Connecting",
-    "peopleInRoom": "People in this room",
-    "host": "The host",
-    "hostAway": "stepped away. Playback is paused.",
-    "takeOver": "Take over",
+    "listeningRoom": "Salle d'écoute",
+    "copyRoomCode": "Copier le code",
+    "connected": "Connecté",
+    "connectedLive": "Connecté. Les mises à jour sont en direct.",
+    "connectingToRoom": "Connexion à la salle…",
+    "reconnectingToRoom": "Reconnexion à la salle…",
+    "live": "En direct",
+    "reconnecting": "Reconnexion",
+    "connecting": "Connexion",
+    "peopleInRoom": "Personnes dans cette salle",
+    "host": "L'hôte",
+    "hostAway": "est parti. La lecture est en pause.",
+    "takeOver": "Prendre la main",
     "soundCloud": "SoundCloud",
-    "soundCloudPlayer": "SoundCloud player",
-    "soundCloudTrack": "SoundCloud track",
-    "youtubeVideo": "YouTube video",
-    "artwork": "artwork",
-    "stageYours": "The stage is yours",
-    "stageSub": "Paste a YouTube or SoundCloud link in the queue and it will start playing here.",
-    "tapForSound": "Tap for sound",
-    "tapToPlay": "Tap to play",
-    "nowPlaying": "Now playing",
-    "nothingPlaying": "Nothing playing yet",
-    "addToStart": "Add a link to get the room started.",
-    "play": "Play",
+    "soundCloudPlayer": "Lecteur SoundCloud",
+    "soundCloudTrack": "Morceau SoundCloud",
+    "youtubeVideo": "Vidéo YouTube",
+    "artwork": "pochette",
+    "stageYours": "La scène est à vous",
+    "stageSub": "Collez un lien YouTube ou SoundCloud dans la file et il démarrera ici.",
+    "tapForSound": "Touchez pour le son",
+    "tapToPlay": "Touchez pour lire",
+    "nowPlaying": "En cours",
+    "nothingPlaying": "Rien en cours",
+    "addToStart": "Ajoutez un lien pour lancer la salle.",
+    "play": "Lire",
     "pause": "Pause",
-    "mute": "Mute",
-    "unmute": "Unmute",
+    "mute": "Couper le son",
+    "unmute": "Rétablir le son",
     "volume": "Volume",
-    "skip": "Skip",
-    "upNext": "Up next",
-    "noVideosYet": "No videos yet",
-    "shuffleQueue": "Shuffle the queue",
-    "shuffleOff": "Turn off shuffle",
-    "shuffle": "Shuffle",
-    "shuffled": "Shuffled",
-    "scanToJoin": "Scan to join",
-    "scanHint": "Point a phone camera at the code",
-    "useNetworkAddress": "Use a network or public address",
-    "tapToEnlarge": "Tap to enlarge",
-    "showLargerQr": "Show a larger QR code",
-    "linkPlaceholder": "YouTube or SoundCloud link...",
-    "linkLabel": "YouTube or SoundCloud link",
-    "addToQueue": "Add to queue",
-    "queueEmptyTitle": "Queue is empty",
-    "queueEmptyBody": "Drop a YouTube or SoundCloud link above. Anyone in the room can add one.",
-    "everyoneCanAdd": "Everyone can add and reorder.",
-    "hostControls": "The host controls playback.",
-    "youControl": "You control playback.",
-    "waitingForHost": "Waiting for a host to take over.",
-    "footerNote": "Jukebox. Rooms expire after 48 hours.",
-    "qrCredit": "QR by qrcode-generator",
-    "closedTitle": "This room has closed",
-    "closedBody": "The link may be wrong, or the room has been empty for a while. Start a fresh one. It only takes a second.",
-    "startNewRoom": "Start a new room",
-    "close": "Close",
-    "joinTitle": "Join the room",
-    "changeNameTitle": "Change your name",
-    "joiningPrefix": "You are joining",
+    "skip": "Passer",
+    "upNext": "À suivre",
+    "noVideosYet": "Aucune vidéo",
+    "shuffleQueue": "Mélanger la file",
+    "shuffleOff": "Désactiver le mélange",
+    "shuffle": "Mélanger",
+    "shuffled": "Mélangée",
+    "scanToJoin": "Scanner pour rejoindre",
+    "scanHint": "Visez le code avec l'appareil photo d'un téléphone",
+    "useNetworkAddress": "Utilisez une adresse réseau ou publique",
+    "tapToEnlarge": "Touchez pour agrandir",
+    "showLargerQr": "Afficher un QR code plus grand",
+    "linkPlaceholder": "Lien YouTube ou SoundCloud…",
+    "linkLabel": "Lien YouTube ou SoundCloud",
+    "addToQueue": "Ajouter à la file",
+    "queueEmptyTitle": "La file est vide",
+    "queueEmptyBody": "Déposez un lien YouTube ou SoundCloud ci-dessus. N'importe qui dans la salle peut en ajouter un.",
+    "everyoneCanAdd": "Chacun peut ajouter et réordonner.",
+    "hostControls": "L'hôte commande la lecture.",
+    "youControl": "Vous commandez la lecture.",
+    "waitingForHost": "En attente d'un hôte pour prendre la main.",
+    "footerNote": "Jukebox. Les salles expirent après 48 heures.",
+    "qrCredit": "QR par qrcode-generator",
+    "closedTitle": "Cette salle est fermée",
+    "closedBody": "Le lien est peut-être faux, ou la salle est vide depuis un moment. Créez-en une nouvelle. Ça prend une seconde.",
+    "startNewRoom": "Créer une nouvelle salle",
+    "close": "Fermer",
+    "joinTitle": "Rejoindre la salle",
+    "changeNameTitle": "Changer votre nom",
+    "joiningPrefix": "Vous rejoignez",
     "joiningSuffix": ".",
-    "thisRoom": "this room",
-    "watchParty": "Watch party",
-    "yourName": "Your name",
-    "namePlaceholder": "What should we call you?",
-    "joinRoom": "Join room",
-    "saveName": "Save name",
-    "enterName": "Please enter a name.",
-    "saveNameFailedRetry": "Could not save your name. Try again.",
-    "saveNameFailed": "Could not save your name.",
-    "copyLink": "Copy link",
-    "qrLocalBefore": "Phones cannot reach",
-    "qrLocalAfter": "Open this room through your network or public address to scan from another device.",
-    "codeCopied": "Room code copied.",
-    "codeCopyFailed": "Could not copy the room code.",
-    "inviteCopied": "Invite link copied.",
-    "inviteCopyFailed": "Could not copy. The link is in your address bar.",
-    "youAreHostPaused": "You are the host now. Playback is back on.",
-    "youAreHost": "You are the host now. Press play to keep the party going.",
-    "added": "Added to the queue.",
-    "addFailed": "Could not add that link.",
-    "removeFailed": "Could not remove that item.",
-    "reorderFailed": "Could not reorder the queue.",
-    "shuffleFailed": "Could not shuffle the queue.",
-    "skipFailed": "Could not skip.",
-    "claimFailed": "Could not take over.",
-    "advanceFailed": "Could not advance the queue.",
-    "serverSilent": "The server did not answer. Try again.",
-    "playbackFailed": "Could not play that item.",
-    "reconnectingLong": "Still reconnecting. Give it a second…",
-    "serverSlow": "The server took too long. Check your connection and try again.",
-    "soundcloudPlayFailed": "That SoundCloud track could not be played.",
-    "soundcloudSlow": "SoundCloud is taking too long to load.",
-    "soundcloudLoadFailed": "The SoundCloud player could not load. Check your connection.",
-    "youtubeLoadFailed": "The YouTube player could not load. Check your connection.",
-    "playerStartFailed": "The player could not start. Try skipping this one.",
-    "videoInvalid": "That video link is invalid.",
-    "videoNotEmbeddable": "This video cannot be played in an embedded player.",
-    "videoPrivate": "This video is private or has been removed.",
-    "videoEmbedBlocked": "The owner does not allow this video to be embedded.",
-    "videoFailed": "This video could not be played.",
-    "skipping": "Skipping to the next one…",
-    "seekTrack": "Seek through the current track",
-    "seek": "Seek",
-    "addedBy": "added by {name}",
-    "someone": "someone",
-    "hostOffline": "host offline",
-    "hostTitle": "{name} (host)",
-    "avatarTitle": "{name} · host",
-    "avatarSelf": " (you). Click to change your name",
-    "dragToReorder": "Drag to reorder",
-    "reorderAria": "Reorder {title}. Use the up and down arrow keys to move it.",
-    "playNow": "Play this now",
-    "playNowAria": "Play {title} now",
-    "removeFromQueue": "Remove from queue",
-    "removeAria": "Remove {title} from queue",
-    "queueCountEmpty": "Nothing queued yet",
-    "queueCountNone": "No videos yet",
+    "thisRoom": "cette salle",
+    "watchParty": "Soirée d'écoute",
+    "yourName": "Votre nom",
+    "namePlaceholder": "Comment doit-on vous appeler ?",
+    "joinRoom": "Rejoindre la salle",
+    "saveName": "Enregistrer le nom",
+    "enterName": "Saisissez un nom.",
+    "saveNameFailedRetry": "Impossible d'enregistrer votre nom. Réessayez.",
+    "saveNameFailed": "Impossible d'enregistrer votre nom.",
+    "copyLink": "Copier le lien",
+    "qrLocalBefore": "Les téléphones ne peuvent pas joindre",
+    "qrLocalAfter": "Ouvrez cette salle via votre adresse réseau ou publique pour scanner depuis un autre appareil.",
+    "codeCopied": "Code de la salle copié.",
+    "codeCopyFailed": "Impossible de copier le code de la salle.",
+    "inviteCopied": "Lien d'invitation copié.",
+    "inviteCopyFailed": "Impossible de copier. Le lien est dans votre barre d'adresse.",
+    "youAreHostPaused": "Vous êtes l'hôte maintenant. La lecture est relancée.",
+    "youAreHost": "Vous êtes l'hôte maintenant. Appuyez sur lecture pour continuer la fête.",
+    "added": "Ajouté à la file.",
+    "addFailed": "Impossible d'ajouter ce lien.",
+    "removeFailed": "Impossible de retirer cet élément.",
+    "reorderFailed": "Impossible de réordonner la file.",
+    "shuffleFailed": "Impossible de mélanger la file.",
+    "skipFailed": "Impossible de passer.",
+    "claimFailed": "Impossible de prendre la main.",
+    "advanceFailed": "Impossible d'avancer la file.",
+    "serverSilent": "Le serveur n'a pas répondu. Réessayez.",
+    "playbackFailed": "Impossible de lire cet élément.",
+    "reconnectingLong": "Toujours en reconnexion. Encore une seconde…",
+    "serverSlow": "Le serveur a mis trop de temps. Vérifiez votre connexion et réessayez.",
+    "soundcloudPlayFailed": "Ce morceau SoundCloud n'a pas pu être lu.",
+    "soundcloudSlow": "SoundCloud met trop de temps à charger.",
+    "soundcloudLoadFailed": "Le lecteur SoundCloud n'a pas pu se charger. Vérifiez votre connexion.",
+    "youtubeLoadFailed": "Le lecteur YouTube n'a pas pu se charger. Vérifiez votre connexion.",
+    "playerStartFailed": "Le lecteur n'a pas pu démarrer. Essayez de passer celui-ci.",
+    "videoInvalid": "Ce lien vidéo n'est pas valide.",
+    "videoNotEmbeddable": "Cette vidéo ne peut pas être lue dans un lecteur intégré.",
+    "videoPrivate": "Cette vidéo est privée ou a été supprimée.",
+    "videoEmbedBlocked": "Le propriétaire n'autorise pas l'intégration de cette vidéo.",
+    "videoFailed": "Cette vidéo n'a pas pu être lue.",
+    "skipping": "Passage au suivant…",
+    "seekTrack": "Se déplacer dans le morceau en cours",
+    "seek": "Se déplacer",
+    "addedBy": "ajouté par {name}",
+    "someone": "quelqu'un",
+    "hostOffline": "hôte hors ligne",
+    "hostTitle": "{name} (hôte)",
+    "avatarTitle": "{name} · hôte",
+    "avatarSelf": " (vous). Cliquez pour changer de nom",
+    "dragToReorder": "Glisser pour réordonner",
+    "reorderAria": "Réordonner {title}. Utilisez les flèches haut et bas pour le déplacer.",
+    "playNow": "Lire maintenant",
+    "playNowAria": "Lire {title} maintenant",
+    "removeFromQueue": "Retirer de la file",
+    "removeAria": "Retirer {title} de la file",
+    "queueCountEmpty": "Rien en attente",
+    "queueCountNone": "Aucune vidéo",
     "queueWaiting": {
-      "one": "{count} song waiting",
-      "other": "{count} songs waiting"
+      "one": "{count} morceau en attente",
+      "other": "{count} morceaux en attente"
     }
   }
 }

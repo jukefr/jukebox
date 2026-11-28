@@ -1,7 +1,13 @@
 import path from 'node:path';
+import { createRequire } from 'node:module';
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+
+// The French page speaks French, including the join dialog and the connection line, so the expected
+// strings come out of the catalogue instead of being written in English here.
+const require = createRequire(import.meta.url);
+const fr = require('../messages/fr.json') as typeof import('../messages/en.json');
 
 /**
  * Runs axe on a page the way a screen reader user meets it: after the client
@@ -98,8 +104,11 @@ test.describe('accessibility', () => {
 
     await frenchPage.goto(`/fr/r/${code}`);
     await frenchPage.locator('#name-input').fill('Invité');
-    await frenchPage.locator('#name-form').getByRole('button', { name: 'Join room' }).click();
-    await expect(frenchPage.locator('#conn')).toContainText('Live');
+    await frenchPage
+      .locator('#name-form')
+      .getByRole('button', { name: fr.room.joinRoom })
+      .click();
+    await expect(frenchPage.locator('#conn')).toContainText(new RegExp(fr.room.live));
     await expect(frenchPage.locator('#room-name')).toBeVisible();
     await expect(frenchPage.locator('#player-frame')).toHaveCount(1);
     await expect(frenchPage.locator('#add-form')).toBeVisible();
