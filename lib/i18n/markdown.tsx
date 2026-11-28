@@ -17,14 +17,67 @@ import { localePath, type Locale } from './locales';
  *   - list item
  *   1. list item
  *   > callout
+ *   ``` fenced code block (language tag is kept as data-lang)
  *   blank line = new paragraph
  *   **bold**  *italic*  `code`  [text](/path)
+ *
+ * An internal link is written without a locale prefix, because the renderer
+ * adds the reader's prefix. A link to a page that exists only in the default
+ * locale is written with a leading `!`: `[Style guide](!/styleguide)`.
  */
 export function Markdown({ text, locale }: { text: string; locale: Locale }) {
-  return <>{renderBlocks(text.split(/\n{2,}/), locale)}</>;
+  return <>{renderBlocks(parse(text), locale)}</>;
 }
 
-type Block = { kind: 'h2' | 'h3' | 'p' | 'callout'; text: string } | { kind: 'ul' | 'ol'; items: string[] };
+/** Inline Markdown only, for a heading or a label that is already wrapped. */
+export function MarkdownInline({ text, locale }: { text: string; locale: Locale }) {
+  return <>{renderInline(text, locale)}</>;
+}
+
+type Block =
+  | { kind: 'h2' | 'h3' | 'p' | 'callout'; text: string }
+  | { kind: 'ul' | 'ol'; items: string[] }
+  | { kind: 'pre'; text: string; lang?: string };
+
+/**
+ * Splits the text into blocks. Fenced code is collected first, line by line, so
+ * a snippet that contains blank lines or `#` comments survives intact. Runs of
+ * plain lines are grouped into one chunk for `classify`.
+ */
+function parse(text: string): Block[] {
+  const blocks: Block[] = [];
+  const lines = text.split('\n');
+  let paragraph: string[] = [];
+
+  const flush = () => {
+    if (!paragraph.length) return;
+    blocks.push(classify(paragraph.join('\n')));
+    paragraph = [];
+  };
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const open = lines[index].match(/^```([\w-]*)\s*$/);
+    if (open) {
+      flush();
+      const code: string[] = [];
+      for (index += 1; index < lines.length && !/^```\s*$/.test(lines[index]); index += 1) {
+        code.push(lines[index]);
+      }
+      blocks.push({ kind: 'pre', text: code.join('\n'), lang: open[1] || undefined });
+      continue;
+    }
+
+    if (!lines[index].trim()) {
+      flush();
+      continue;
+    }
+
+    paragraph.push(lines[index]);
+  }
+
+  flush();
+  return blocks;
+}
 
 function classify(chunk: string): Block {
   const lines = chunk.split('\n').map((line) => line.trim()).filter(Boolean);
@@ -44,9 +97,8 @@ function classify(chunk: string): Block {
   return { kind: 'p', text: lines.join(' ') };
 }
 
-function renderBlocks(chunks: string[], locale: Locale): ReactNode[] {
-  return chunks.map((chunk, index) => {
-    const block = classify(chunk);
+function renderBlocks(blocks: Block[], locale: Locale): ReactNode[] {
+  return blocks.map((block, index) => {
     switch (block.kind) {
       case 'h2':
         return <h2 key={index}>{renderInline(block.text, locale)}</h2>;
@@ -57,6 +109,12 @@ function renderBlocks(chunks: string[], locale: Locale): ReactNode[] {
           <div className="callout" key={index}>
             <p>{renderInline(block.text, locale)}</p>
           </div>
+        );
+      case 'pre':
+        return (
+          <pre key={index}>
+            <code data-lang={block.lang}>{block.text}</code>
+          </pre>
         );
       case 'ul':
         return (
@@ -91,8 +149,14 @@ function renderInline(text: string, locale: Locale): ReactNode[] {
     const link = part.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
     if (link) {
       const [, label, href] = link;
-      // An internal link is written without its locale prefix; the renderer adds
-      // the reader's prefix, so a translated page never links back to English.
+      if (href.startsWith('!')) {
+        // A page that only exists in the default locale, such as /styleguide.
+        return (
+          <Link key={index} href={href.slice(1)}>
+            {label}
+          </Link>
+        );
+      }
       return href.startsWith('/') ? (
         <Link key={index} href={localePath(locale, href)}>
           {label}

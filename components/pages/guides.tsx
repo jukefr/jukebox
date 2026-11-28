@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 import { site } from '@/site.config';
 import { guideBySlug } from '@/lib/guides';
-import { fill } from '@/lib/i18n/fill';
+import { fill } from '@/lib/i18n/messages';
 import { formatDate } from '@/lib/i18n/format';
 import { Markdown } from '@/lib/i18n/markdown';
 import { localePath, type Locale } from '@/lib/i18n/locales';
@@ -78,10 +78,6 @@ export function GuideBody({
   if (!guide) return null;
 
   const item = t.guides.items[slug];
-  // The one guide with a code sample marks its position in the prose, so the
-  // sample stays where a translator put it instead of being appended.
-  const [before, after] = item.body.split('[sample]');
-  const sample = 'sample' in item ? item.sample : undefined;
 
   return (
     <>
@@ -105,13 +101,7 @@ export function GuideBody({
         backHref={localePath(locale, '/guides')}
         backLabel={t.common.allGuides}
       >
-        <Markdown text={before} locale={locale} />
-        {sample ? (
-          <pre>
-            <code>{sample}</code>
-          </pre>
-        ) : null}
-        {after ? <Markdown text={after} locale={locale} /> : null}
+        <Markdown text={item.body} locale={locale} />
       </Article>
     </>
   );

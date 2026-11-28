@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 import { site } from '@/site.config';
-import { fill } from '@/lib/i18n/fill';
+import { fill } from '@/lib/i18n/messages';
 import { intlLocale } from '@/lib/i18n/format';
 import type { Locale } from '@/lib/i18n/locales';
 import type { Messages } from '@/lib/i18n/messages';

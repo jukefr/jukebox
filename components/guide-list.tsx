@@ -1,7 +1,7 @@
 import Link from 'next/link';
 
 import { guides } from '@/lib/guides';
-import { fill } from '@/lib/i18n/fill';
+import { fill } from '@/lib/i18n/messages';
 import { localePath, type Locale } from '@/lib/i18n/locales';
 import type { Messages } from '@/lib/i18n/messages';
 

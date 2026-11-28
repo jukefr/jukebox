@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE, type Locale } from './locales';
+import { DEFAULT_LOCALE, parseLocale, type Locale } from './locales';
 
 import en from '@/messages/en.json';
 
@@ -12,7 +12,14 @@ export type Messages = typeof en;
 /**
  * Translated locales. Adding a language is one line here and one file in
  * `messages/`. A locale with no entry falls back to English and is not
- * advertised anywhere — no route, no hreflang, no sitemap entry.
+ * advertised anywhere: no route, no hreflang, no sitemap entry.
+ *
+ * The template ships empty on purpose; this site ships all twelve, because the
+ * twelve are the product decision. Until the catalogues are translated the
+ * files are copies of English and `bun run i18n:check` says so.
+ *
+ * To add one:
+ *   fr: () => import('@/messages/fr.json').then((module) => module.default as Messages),
  */
 export const TRANSLATIONS: Partial<Record<Locale, () => Promise<Messages>>> = {
   zh: () => import('@/messages/zh.json').then((module) => module.default as Messages),
@@ -43,7 +50,33 @@ export async function getMessages(locale: Locale): Promise<Messages> {
   return load ? load() : en;
 }
 
+/** The locales with a real translation: everything available except the default. */
+export function translatedLocales(): Locale[] {
+  return availableLocales().filter((locale) => locale !== DEFAULT_LOCALE);
+}
+
+/**
+ * Turn a `[locale]` route param into the locale to render, or null when this
+ * build cannot serve it. The default locale returns null on purpose: English
+ * lives at the root, so /en is not a page.
+ */
+export function routeLocale(value: string | undefined): Locale | null {
+  const locale = parseLocale(value);
+  if (!locale || locale === DEFAULT_LOCALE) return null;
+  return availableLocales().includes(locale) ? locale : null;
+}
+
 /** True when this build has a real translation, not a fallback. */
 export function isTranslated(locale: Locale): boolean {
   return locale === DEFAULT_LOCALE || locale in TRANSLATIONS;
+}
+
+/**
+ * Fills `{placeholders}` in a message. Values that are not supplied are left as
+ * they are, so a stray brace in prose (a Caddyfile snippet, say) survives.
+ */
+export function fill(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
 }
