@@ -4,12 +4,12 @@
  */
 export const site = {
   name: 'Jukebox',
-  domain: 'https://jukebox.example',
+  domain: 'https://box.juke.fr',
   tagline: 'A shared YouTube and SoundCloud queue with server-backed rooms and playback in every browser.',
   description:
     'Start a room, share one link, and build a shared YouTube and SoundCloud queue. Every guest plays the same track in their own browser, and rooms survive a restart.',
   author: 'Jukebox',
-  email: 'hello@jukebox.example',
+  email: 'code@juke.fr',
   locale: 'en',
 
   /**

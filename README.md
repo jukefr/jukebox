@@ -81,8 +81,7 @@ vendored MIT libraries and their licences.
 
 ## Before launch
 
-- Replace `https://jukebox.example` in `site.config.ts` with the real domain.
-- Set a real contact address.
+- Domain is live at <https://box.juke.fr> (`site.config.ts`, contact `code@juke.fr`).
 - Run `bun run verify`.
 - Decide whether ads stay off. They are off in `site.config.ts` until AdSense approves the site.
-- Deploy needs the boss: this branch has not been pushed, tagged or deployed.
+- Not pushed or tagged yet: the repo has no GitHub remote and no release.
