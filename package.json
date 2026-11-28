@@ -17,7 +17,8 @@
     "smoke": "node scripts/smoke.mjs",
     "verify": "bun run typecheck && bun run copy-lint && bun test && bun run build && bun run smoke && bun run test:e2e",
     "init": "node scripts/init.mjs",
-    "deploy": "bash scripts/deploy.sh"
+    "deploy": "bash scripts/deploy.sh",
+    "audit": "node scripts/audit.mjs"
   },
   "dependencies": {
     "bulma": "^1.0.4",
