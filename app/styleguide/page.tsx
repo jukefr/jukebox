@@ -103,12 +103,30 @@ export default function StyleGuidePage() {
           <Head>Type</Head>
           <div className="grid grid--2">
             <div className="cell">
-              <span className="cell__label">Display · Instrument Serif</span>
-              <p style={{ fontFamily: 'var(--font-display)', fontSize: '2.6rem', lineHeight: 1.05, margin: 0 }}>
+              <span className="cell__label">Heading · IBM Plex Sans</span>
+              <p
+                style={{
+                  fontFamily: 'var(--font-sans)',
+                  fontWeight: 400,
+                  fontSize: '2.6rem',
+                  lineHeight: 1.04,
+                  letterSpacing: '-0.02em',
+                  color: 'var(--c-text-strong)',
+                  margin: 0,
+                }}
+              >
                 Headlines carry the page
               </p>
-              <p style={{ fontFamily: 'var(--font-display)', fontStyle: 'italic', fontSize: '1.5rem', margin: '0.6rem 0 0' }}>
-                Italic for the one word that matters
+              <p
+                style={{
+                  fontFamily: 'var(--font-sans)',
+                  fontWeight: 600,
+                  fontSize: '1.12rem',
+                  color: 'var(--c-text-strong)',
+                  margin: '0.9rem 0 0',
+                }}
+              >
+                Subheadings use a smaller size and a heavier weight.
               </p>
             </div>
             <div className="cell">
@@ -117,8 +135,17 @@ export default function StyleGuidePage() {
                 Body copy sits at 1rem with 1.6 line height. Long text is capped at 66 characters.
                 Never justify it, never centre more than two lines.
               </p>
-              <p className="mono" style={{ margin: '0.8rem 0 0', fontSize: 'var(--text-sm)' }}>
+              <span
+                className="cell__label"
+                style={{ margin: '1.4rem 0 var(--sp-2)' }}
+              >
+                Label and code · JetBrains Mono
+              </span>
+              <p className="mono" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
                 Mono for labels, numbers and anything you would type.
+              </p>
+              <p className="mono" style={{ margin: '0.8rem 0 0', fontSize: 'var(--text-sm)' }}>
+                <code>--font-mono</code> holds the family.
               </p>
             </div>
           </div>
@@ -255,8 +282,9 @@ export default function StyleGuidePage() {
             </p>
             <h3>Subheading</h3>
             <p>
-              Subheadings switch to the sans face to separate them from the display headings. Body
-              links are <a href="#top">accent coloured</a> with an offset underline.
+              Subheadings are smaller than section headings and heavier than body copy. Headings
+              and body share one sans family, so size and weight separate the levels. Body links
+              are <a href="#top">accent coloured</a> with an offset underline.
             </p>
             <ul>
               <li>Lists use accent markers.</li>

@@ -113,7 +113,8 @@ reads `ROOM_PORT`, `ROOMS_FILE`, `ROOM_HOST` and `ROOM_HOST_GRACE_MS`.
 
 `DESIGN.md` is the specification. The short version:
 
-- Instrument Serif for headlines, IBM Plex Sans for body, JetBrains Mono for labels and code.
+- IBM Plex Sans for headings and body, JetBrains Mono for labels and code. Headline hierarchy comes
+  from size and weight.
 - Hairline borders, 3 to 6px radii, no shadows except the consent dialog.
 - Sections with 3 to 5.5rem vertical padding. Content max 1120px, prose max 66ch.
 - Buttons: 44px tall, square corners, mono label. One primary action per screen.

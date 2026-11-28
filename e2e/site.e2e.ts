@@ -99,6 +99,49 @@ test.describe('site shell', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 
+  test('typography is IBM Plex Sans and JetBrains Mono, with no serif faces', async ({ page }) => {
+    const normalize = (value: string) =>
+      value.replace(/["'\\]/g, '').replace(/[\s_-]+/g, '').toLowerCase();
+
+    const familyOf = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((element) => getComputedStyle(element).fontFamily);
+
+    const hasSerifFallback = (value: string) =>
+      /(^|,\s*)(serif|georgia|times new roman)(\s*,|\s*$)/i.test(value);
+
+    const registeredFaces = async () => {
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      return normalize(
+        await page.evaluate(() => Array.from(document.fonts, (face) => face.family).join(' ')),
+      );
+    };
+
+    await page.goto('/');
+    const homeFaces = await registeredFaces();
+    expect(homeFaces).toContain('ibmplexsans');
+    expect(homeFaces).toContain('jetbrainsmono');
+    expect(homeFaces).not.toContain('instrumentserif');
+
+    expect(normalize(await familyOf('h1'))).toContain('ibmplexsans');
+    expect(normalize(await familyOf('body'))).toContain('ibmplexsans');
+    expect(hasSerifFallback(await familyOf('h1'))).toBe(false);
+    expect(hasSerifFallback(await familyOf('body'))).toBe(false);
+
+    await page.goto('/guides/fix-embedded-playback');
+    expect(normalize(await registeredFaces())).not.toContain('instrumentserif');
+    expect(normalize(await familyOf('h1'))).toContain('ibmplexsans');
+    expect(normalize(await familyOf('.prose p'))).toContain('ibmplexsans');
+
+    await page.goto('/styleguide');
+    expect(normalize(await registeredFaces())).not.toContain('instrumentserif');
+    expect(normalize(await familyOf('h1'))).toContain('ibmplexsans');
+    expect(normalize(await familyOf('.cell__label'))).toContain('jetbrainsmono');
+    expect(normalize(await familyOf('pre code'))).toContain('jetbrainsmono');
+  });
+
   test('the page logs no errors', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));

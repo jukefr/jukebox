@@ -23,6 +23,9 @@ download, no re-streaming, and no account system.
 The port is limited to listening rooms. Katebox's arcade, beatmaps, model weights and server-side
 media downloads are out of scope.
 
+The interface sets headings and body in IBM Plex Sans and labels and code in JetBrains Mono. Both
+are self-hosted through `next/font`.
+
 ## Develop
 
 ```bash

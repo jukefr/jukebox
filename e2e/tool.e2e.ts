@@ -163,6 +163,44 @@ test.describe('listening room', () => {
     await closeSession(guest.context);
   });
 
+  test('room typography is IBM Plex Sans and JetBrains Mono, with no serif faces', async ({ browser }) => {
+    const host = await newSession(browser);
+
+    const normalize = (value: string) =>
+      value.replace(/["'\\]/g, '').replace(/[\s_-]+/g, '').toLowerCase();
+
+    const familyOf = (selector: string) =>
+      host.page
+        .locator(selector)
+        .first()
+        .evaluate((element) => getComputedStyle(element).fontFamily);
+
+    const hasSerifFallback = (value: string) =>
+      /(^|,\s*)(serif|georgia|times new roman)(\s*,|\s*$)/i.test(value);
+
+    await startRoom(host.page, 'Host');
+    await addLink(host.page, VIDEO_A);
+    await expect(host.page.locator('#now-title')).toHaveText(VIDEO_A_TITLE);
+    await host.page.evaluate(() => document.fonts.ready.then(() => true));
+
+    const faces = normalize(
+      await host.page.evaluate(() => Array.from(document.fonts, (face) => face.family).join(' ')),
+    );
+    expect(faces).toContain('ibmplexsans');
+    expect(faces).toContain('jetbrainsmono');
+    expect(faces).not.toContain('instrumentserif');
+
+    expect(normalize(await familyOf('body'))).toContain('ibmplexsans');
+    expect(normalize(await familyOf('#now-title'))).toContain('ibmplexsans');
+    expect(normalize(await familyOf('.queue-head h2'))).toContain('ibmplexsans');
+    expect(normalize(await familyOf('.now-eyebrow'))).toContain('jetbrainsmono');
+    expect(normalize(await familyOf('.queue-head p'))).toContain('jetbrainsmono');
+    expect(hasSerifFallback(await familyOf('#now-title'))).toBe(false);
+    expect(hasSerifFallback(await familyOf('.queue-head h2'))).toBe(false);
+
+    await closeSession(host.context);
+  });
+
   test('hands the host role to the guest when the host leaves', async ({ browser }) => {
     const host = await newSession(browser);
     const guest = await newSession(browser);
