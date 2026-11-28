@@ -11,8 +11,8 @@ so you can check them in a browser.
 
 ## 1. The five rules
 
-1. **Serif headlines, sans body, mono labels.** Instrument Serif for display, IBM Plex Sans for
-   reading, JetBrains Mono for anything you would type: labels, numbers, nav, code.
+1. **One sans family, mono labels.** IBM Plex Sans for headings and body, JetBrains Mono for anything
+   you would type: labels, numbers, nav, code. Headline hierarchy comes from size and weight.
 2. **One accent per site.** Lime is the default. Replace the accent tokens, not individual
    components. If two things on a screen are accented, neither reads as special.
 3. **Hairlines, not shadows.** Borders define structure. The only shadow in the system is the
@@ -68,7 +68,7 @@ Rules:
 | `--text-2xl` | 2.25rem | h2 |
 | `--text-3xl` | `clamp(2.6rem, 5vw, 4rem)` | h1 |
 
-- Display headings: 1.04 line height, `-0.02em` tracking, max 15 to 20 characters per line.
+- Headings: 1.04 line height for h1, `-0.02em` tracking, max 15 to 20 characters per line.
 - Prose: 66ch, 1.72 line height, 1.02rem.
 - Never justify text. Never centre more than two lines.
 - Italic is for one phrase per headline. It is not for emphasis inside body copy.
@@ -163,7 +163,7 @@ Change:
 
 Keep:
 
-- Type pairing and scale.
+- Type roles (sans and mono) and scale.
 - Spacing, border widths, radii.
 - Header and footer structure.
 - Form behaviour and button shapes.
