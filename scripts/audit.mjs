@@ -4,11 +4,21 @@
  *
  *   bun run audit https://qr.juke.fr
  *   bun run audit https://box.juke.fr --json
+ *   bun run audit https://qr.juke.fr --no-lighthouse     # axe/metadata only, ~1 minute
  *
  * It walks the site's own sitemap, and for every page checks what `verify` cannot see: axe across
  * two viewports, one and only one heading, a canonical URL, hreflang coverage for every advertised
  * locale, and the headers and redirects the host actually sends. Then it asks Lighthouse for its
- * four scores, mobile and desktop.
+ * four scores on a sample of pages.
+ *
+ * Two rules make that affordable once a site speaks twelve languages. The sitemap is 10 routes × 12
+ * locales, not 10 pages, and a Lighthouse run costs about 17 seconds, so:
+ *
+ *   - axe runs on every page in the sitemap, at both viewports, from one navigation per page.
+ *   - Lighthouse runs on one page per route shape in the default locale (both viewports) and on
+ *     each translated locale's home page (mobile). That is the axis that catches a layout broken by
+ *     a long German word or an RTL page whose switcher fell off the edge, without pretending that
+ *     240 Lighthouse runs are a good use of an afternoon.
  *
  * Exits non-zero on an axe violation, a heading problem, a missing canonical, an hreflang gap, or a
  * Lighthouse accessibility/SEO score below 100. Performance is *reported*, never gated: it moves
@@ -84,6 +94,50 @@ async function sitemapPaths() {
   return [...new Set(locs.filter((url) => url.origin === origin).map((url) => url.pathname))].sort();
 }
 
+/** A sitemap path split into its locale prefix and the rest of the route. */
+function splitLocale(path) {
+  const segments = path.split('/').filter(Boolean);
+  const first = segments[0];
+  if (first && first !== 'en' && LOCALES.includes(first)) {
+    return { locale: first, route: `/${segments.slice(1).join('/')}`.replace(/\/$/, '') || '/' };
+  }
+  return { locale: 'en', route: path };
+}
+
+/**
+ * A route shape collapses a family of pages: `/guides/wifi-qr-code` and `/guides/print-a-qr-code`
+ * are one shape, `/guides/:`. The first segment is kept so the table still reads as a site map.
+ */
+function routeShape(route) {
+  const segments = route.split('/').filter(Boolean);
+  if (segments.length <= 1) return `/${segments[0] ?? ''}`;
+  return `/${segments[0]}/:`;
+}
+
+function sample(paths) {
+  const englishByShape = new Map();
+  const translatedHomes = new Map();
+
+  for (const path of paths) {
+    const { locale, route } = splitLocale(path);
+    if (locale === 'en') {
+      const shape = routeShape(route);
+      // Prefer the shallowest example of each shape, so `/guides` wins over `/guides/x`.
+      const current = englishByShape.get(shape);
+      if (!current || route.length < current.route.length) englishByShape.set(shape, { path, route });
+    } else if (route === '/') {
+      translatedHomes.set(locale, path);
+    }
+  }
+
+  return [
+    // Every route shape in the default locale, both viewports.
+    ...[...englishByShape.values()].map((entry) => ({ path: entry.path, viewports: ['mobile', 'desktop'] })),
+    // One translated page per locale: the home page is the one every locale has.
+    ...[...translatedHomes.values()].map((path) => ({ path, viewports: ['mobile'] })),
+  ];
+}
+
 async function headerReport() {
   const response = await fetch(`${origin}/`, { redirect: 'manual' });
   const headers = response.headers;
@@ -112,44 +166,55 @@ async function headerReport() {
   if (missing.status !== 404) fail(`an unknown path answered ${missing.status}, expected 404`);
 }
 
-async function pageReport(page, path, axeSourceText) {
+async function pageReport(page, path, axeSourceText, advertisedLocales) {
   const url = new URL(path, origin).toString();
   const result = { path, viewports: {}, h1: 0, canonical: null, hreflang: [], robots: null, og: false };
 
+  // One navigation per page, then axe at each viewport size. Resizing after load is enough because
+  // the layout differences are CSS; navigating twice would double the load for the same evidence.
+  try {
+    const response = await page.goto(url, { waitUntil: 'load', timeout: 45000 });
+    if (response && !response.ok()) fail(`${path} answered ${response.status()}`);
+  } catch (error) {
+    fail(`${path} did not load: ${String(error.message).split('\n')[0]}`);
+    return result;
+  }
+
+  result.h1 = await page.evaluate(() => document.querySelectorAll('h1').length);
+  result.canonical = await page.evaluate(
+    () => document.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? null,
+  );
+  result.robots = await page.evaluate(
+    () => document.querySelector('meta[name="robots"]')?.getAttribute('content') ?? null,
+  );
+  result.og = await page.evaluate(() => Boolean(document.querySelector('meta[property="og:image"]')));
+  result.hreflang = await page.evaluate(() =>
+    [...document.querySelectorAll('link[rel="alternate"][hreflang]')].map((link) =>
+      link.getAttribute('hreflang'),
+    ),
+  );
+
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    const response = await page.goto(url, { waitUntil: 'networkidle' });
-    if (response && !response.ok()) fail(`${path} [${viewport.name}] answered ${response.status()}`);
-
-    await page.addScriptTag({ content: axeSourceText });
-    const violations = await page.evaluate(async () => {
-      const results = await window.axe.run(document, {
-        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] },
+    try {
+      await page.addScriptTag({ content: axeSourceText });
+      const violations = await page.evaluate(async () => {
+        const results = await window.axe.run(document, {
+          runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] },
+        });
+        return results.violations.map((violation) => ({
+          id: violation.id,
+          impact: violation.impact,
+          help: violation.help,
+          nodes: violation.nodes.map((node) => node.target.join(' ')).slice(0, 4),
+        }));
       });
-      return results.violations.map((violation) => ({
-        id: violation.id,
-        impact: violation.impact,
-        help: violation.help,
-        nodes: violation.nodes.map((node) => node.target.join(' ')).slice(0, 4),
-      }));
-    });
-    result.viewports[viewport.name] = violations;
-    for (const violation of violations) {
-      fail(`${path} [${viewport.name}] axe ${violation.id} (${violation.impact}): ${violation.nodes.join(', ')}`);
-    }
-
-    if (viewport.name === 'mobile') {
-      result.h1 = await page.evaluate(() => document.querySelectorAll('h1').length);
-      result.canonical = await page.evaluate(
-        () => document.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? null,
-      );
-      result.robots = await page.evaluate(
-        () => document.querySelector('meta[name="robots"]')?.getAttribute('content') ?? null,
-      );
-      result.og = await page.evaluate(() => Boolean(document.querySelector('meta[property="og:image"]')));
-      result.hreflang = await page.evaluate(() =>
-        [...document.querySelectorAll('link[rel="alternate"][hreflang]')].map((link) => link.getAttribute('hreflang')),
-      );
+      result.viewports[viewport.name] = violations;
+      for (const violation of violations) {
+        fail(`${path} [${viewport.name}] axe ${violation.id} (${violation.impact}): ${violation.nodes.join(', ')}`);
+      }
+    } catch (error) {
+      fail(`${path} [${viewport.name}] axe did not run: ${String(error.message).split('\n')[0]}`);
     }
   }
 
@@ -159,11 +224,19 @@ async function pageReport(page, path, axeSourceText) {
   if (!result.og) fail(`${path} has no og:image`);
   if (/noindex/.test(result.robots ?? '')) note(`${path} is noindex (${result.robots}) — fine if deliberate`);
 
-  // hreflang has to name every advertised locale, plus x-default, and no locale outside the list.
-  const expected = [...LOCALES, 'x-default'];
+  // hreflang has to name every locale the sitemap advertises, plus x-default, and nothing else.
+  // Deriving the expectation from the sitemap is what lets this run against a site that has not
+  // translated everything yet: there the only advertised locale is English, and that is correct.
+  const expected = [...advertisedLocales, 'x-default'];
   const present = new Set(result.hreflang);
   for (const tag of expected) if (!present.has(tag)) fail(`${path} has no hreflang for ${tag}`);
-  for (const tag of present) if (!expected.includes(tag)) fail(`${path} advertises hreflang ${tag}, which is not a configured locale`);
+  for (const tag of present) {
+    if (tag === 'x-default') continue;
+    if (!LOCALES.includes(tag)) fail(`${path} advertises hreflang ${tag}, which is not a configured locale`);
+    else if (!advertisedLocales.includes(tag)) {
+      fail(`${path} advertises hreflang ${tag}, but the sitemap has no translated page for it`);
+    }
+  }
 
   return result;
 }
@@ -199,29 +272,43 @@ const report = { origin, generatedAt: new Date().toISOString(), pages: [], score
 try {
   await headerReport();
 
+  const paths = await sitemapPaths();
+  // A locale counts as advertised when the sitemap carries a page under its prefix.
+  const advertisedLocales = ['en', ...LOCALES.filter((locale) => locale !== 'en' && paths.some((path) => splitLocale(path).locale === locale))];
+
   const context = await browser.newContext();
   const page = await context.newPage();
-  for (const path of await sitemapPaths()) report.pages.push(await pageReport(page, path, axeSourceText));
+  let done = 0;
+  for (const path of paths) {
+    report.pages.push(await pageReport(page, path, axeSourceText, advertisedLocales));
+    done += 1;
+    if (process.stdout.isTTY) process.stdout.write(`\raxe ${done}/${paths.length}`);
+  }
+  if (process.stdout.isTTY) process.stdout.write('\n');
   await context.close();
 
+  const targets = skipLighthouse ? [] : sample(paths);
   if (!skipLighthouse && !asJson) {
-    for (const path of report.pages.map((entry) => entry.path)) {
-      const url = new URL(path, origin).toString();
-      report.scores[path] = {};
-      for (const viewport of VIEWPORTS) {
-        const file = lighthouse(url, viewport);
-        if (!file) {
-          note(`lighthouse did not run for ${path} [${viewport.name}] — is it installed? (bunx lighthouse --version)`);
-          continue;
-        }
-        const json = JSON.parse(await readFile(file, 'utf8'));
-        const categories = json.categories ?? {};
-        report.scores[path][viewport.name] = Object.fromEntries(
-          Object.entries(categories).map(([key, value]) => [key, Math.round((value.score ?? 0) * 100)]),
-        );
-        for (const key of ['accessibility', 'seo']) {
-          const score = report.scores[path][viewport.name][key];
-          if (typeof score === 'number' && score < 100) fail(`lighthouse ${key} ${score} on ${path} [${viewport.name}]`);
+    console.log(`lighthouse: ${targets.length} runs, about ${Math.round(targets.length * 17 / 60)} minutes`);
+  }
+  for (const target of targets) {
+    const url = new URL(target.path, origin).toString();
+    report.scores[target.path] = {};
+    for (const viewport of VIEWPORTS.filter((entry) => target.viewports.includes(entry.name))) {
+      const file = lighthouse(url, viewport);
+      if (!file) {
+        note(`lighthouse did not run for ${target.path} [${viewport.name}] — is it installed? (bunx lighthouse --version)`);
+        continue;
+      }
+      const json = JSON.parse(await readFile(file, 'utf8'));
+      const categories = json.categories ?? {};
+      report.scores[target.path][viewport.name] = Object.fromEntries(
+        Object.entries(categories).map(([key, value]) => [key, Math.round((value.score ?? 0) * 100)]),
+      );
+      for (const key of ['accessibility', 'seo']) {
+        const score = report.scores[target.path][viewport.name][key];
+        if (typeof score === 'number' && score < 100) {
+          fail(`lighthouse ${key} ${score} on ${target.path} [${viewport.name}]`);
         }
       }
     }
@@ -234,7 +321,12 @@ try {
 if (asJson) {
   console.log(JSON.stringify(report, null, 2));
 } else {
-  console.log(`\n${origin} — ${report.pages.length} pages from sitemap.xml\n`);
+  console.log(`\n${origin} — ${report.pages.length} pages from sitemap.xml`);
+  console.log(
+    `locales advertised by the sitemap: ${[...new Set(report.pages.flatMap((entry) => entry.hreflang))]
+      .filter((tag) => tag !== 'x-default')
+      .join(' ')}`,
+  );
 
   console.log('page'.padEnd(34) + 'view  perf  a11y   bp  seo');
   for (const [path, scores] of Object.entries(report.scores)) {
