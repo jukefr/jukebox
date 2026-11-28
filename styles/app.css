@@ -951,7 +951,7 @@ table.table {
 
 @media (min-width: 760px) {
   .site-foot__grid {
-    grid-template-columns: 1.6fr 1fr 1fr;
+    grid-template-columns: 1.6fr 1fr 1fr 1.2fr;
   }
 }
 
@@ -998,6 +998,36 @@ table.table {
   max-width: 34ch;
   margin: 0.6rem 0 0;
   color: var(--c-muted);
+}
+
+/* Twelve endonyms in one column would be a wall; two keeps the footer level
+   with the lists either side. Spacing is logical so Arabic and Urdu read right
+   to left without a second rule. */
+.lang-switch ul {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--sp-3);
+}
+
+.lang-switch li {
+  min-width: 0;
+}
+
+.lang-switch a {
+  display: block;
+  padding-block: 0.1rem;
+  text-align: start;
+}
+
+.lang-switch a[aria-current='page'] {
+  color: var(--c-text-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The language name is in its own script, so it should not inherit the page's
+   direction or wrap mid-word. */
+.lang-switch a[dir='rtl'] {
+  direction: rtl;
 }
 
 /* -------------------------------------------------------------------- misc */
