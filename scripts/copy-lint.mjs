@@ -45,6 +45,9 @@ const RULES = [
   { label: 'vibrant', pattern: /\bvibrant\b/i },
   { label: 'boasts', pattern: /\bboasts?\b/i },
   { label: 'serves as', pattern: /\bserves? as\b/i },
+  { label: 'internal org name', pattern: /\b(GrindApp|GrindCraft|Grindset)\b/ },
+  { label: 'personal name', pattern: /\bKay Jullien\b/ },
+
 ];
 
 async function* walk(dir) {
