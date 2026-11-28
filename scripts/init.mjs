@@ -74,7 +74,7 @@ const readme = `# ${name}
 
 ${description || tagline || 'A small, ad-supported web tool.'}
 
-Built from the GrindApp web bootstrap. Read \`AGENTS.md\` before changing anything.
+Built from the web bootstrap. Read \`AGENTS.md\` before changing anything.
 
 ## Develop
 

@@ -43,7 +43,7 @@ export function SiteFooter() {
 
         <div className="site-foot__bottom">
           <span>
-            © {year} {site.author}
+            © {year} {site.name}
           </span>
           <span>Built with Bun, Next.js and Bulma</span>
         </div>
