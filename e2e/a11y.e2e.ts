@@ -58,6 +58,11 @@ test.describe('accessibility', () => {
     expect(await audit(page, '/guides/share-a-music-queue')).toEqual([]);
   });
 
+  test('guide code block stays accessible at 390px wide', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await audit(page, '/guides/share-a-music-queue')).toEqual([]);
+  });
+
   test('no axe violations on a room a guest has joined', async ({ page }) => {
     const code = await startRoom(page, 'Axe host');
     const guest = await page.context().browser()!.newContext();

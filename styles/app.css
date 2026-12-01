@@ -984,7 +984,12 @@
   border-radius: var(--radius-input);
   border: var(--rule-hair) solid var(--color-rule);
   background: var(--color-paper-deep);
+  /* Long URLs wrap instead of scrolling, so the block never becomes a region
+     a keyboard user cannot reach. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   overflow-x: auto;
+  line-height: 1.55;
 }
 
 .prose pre code {
