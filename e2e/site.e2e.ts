@@ -19,6 +19,7 @@ test.describe('site shell', () => {
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
     await expect(page.getByLabel('Your name')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Start a room' })).toBeVisible();
+    await expect(page.locator(`footer a[href="${site.social.kofi}"]`)).toBeVisible();
   });
 
   test('navigation reaches a guide', async ({ page }) => {

@@ -61,6 +61,20 @@ export function SiteFooter({
                   <Link href={localePath(locale, item.href)}>{item.label}</Link>
                 </li>
               ))}
+              {site.social.github ? (
+                <li>
+                  <a href={site.social.github} rel="noopener noreferrer">
+                    {t.common.footer.github}
+                  </a>
+                </li>
+              ) : null}
+              {site.social.kofi ? (
+                <li>
+                  <a href={site.social.kofi} rel="noopener noreferrer">
+                    {t.common.footer.kofi}
+                  </a>
+                </li>
+              ) : null}
             </ul>
           </div>
 

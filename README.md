@@ -123,3 +123,7 @@ file on its next save.
 The ported host keeps its Katebox id, so the returning host shows up as a different user and takes the
 room over after the 30 second grace: join, and the host role transfers. `host:claim` on the socket does
 the same thing immediately.
+
+## Support
+
+If Jukebox is useful to you, you can support it on [Ko-fi](https://ko-fi.com/cmoswipe).

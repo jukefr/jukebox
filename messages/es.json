@@ -18,6 +18,8 @@
     "footer": {
       "product": "Producto",
       "site": "Sitio",
+      "github": "GitHub",
+      "kofi": "Apoyar en Ko-fi",
       "builtWith": "Hecho con Bun, Next.js y Bulma",
       "copyright": "© {year} {name}"
     },

@@ -18,6 +18,8 @@
     "footer": {
       "product": "پروڈکٹ",
       "site": "سائٹ",
+      "github": "GitHub",
+      "kofi": "Ko-fi پر سپورٹ کریں",
       "builtWith": "Bun، Next.js اور Bulma سے بنا",
       "copyright": "© {year} {name}"
     },

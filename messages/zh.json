@@ -18,6 +18,8 @@
     "footer": {
       "product": "产品",
       "site": "站点",
+      "github": "GitHub",
+      "kofi": "在 Ko-fi 支持",
       "builtWith": "使用 Bun、Next.js 和 Bulma 构建",
       "copyright": "© {year} {name}"
     },

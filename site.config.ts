@@ -60,6 +60,7 @@ export const site = {
 
   social: {
     github: '',
+    kofi: 'https://ko-fi.com/cmoswipe',
   },
 };
 
