@@ -6,9 +6,13 @@ export const runtime = 'nodejs';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
-// The same two letters the header mark uses, so a shared card is recognisably
-// from the site it links to and not from whatever the template demo was called.
-const mark = 'JB';
+const palette = {
+  paper: '#110c17',
+  ink: '#f0ecf7',
+  muted: '#aba0be',
+  accent: '#c299ff',
+  accentInk: '#160e22',
+};
 
 export function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -23,48 +27,30 @@ export function GET(request: Request) {
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          background: '#17181c',
-          color: '#ecebe4',
+          background: palette.paper,
+          color: palette.ink,
           padding: '64px 72px',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <div
-            style={{
-              width: 44,
-              height: 44,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: '#b98cf5',
-              color: '#16121f',
-              fontSize: 20,
-              fontFamily: 'monospace',
-              fontWeight: 700,
-              letterSpacing: -1,
-              borderRadius: 6,
-            }}
-          >
-            {mark}
-          </div>
-          <div style={{ fontSize: 26, letterSpacing: -0.5 }}>{site.name}</div>
+          <div style={{ fontSize: 30, fontWeight: 500, letterSpacing: -0.5 }}>{site.name}</div>
         </div>
 
         <div
           style={{
             display: 'flex',
             fontSize: title.length > 60 ? 58 : 72,
-            lineHeight: 1.1,
+            lineHeight: 1.08,
             letterSpacing: -1.5,
             maxWidth: 980,
-            color: '#fbfaf4',
+            color: palette.ink,
           }}
         >
           {title}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: 24, color: '#9a9cab' }}>
-          <div style={{ width: 56, height: 4, background: '#b98cf5' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: 24, color: palette.muted }}>
+          <div style={{ width: 56, height: 3, background: palette.accent }} />
           <div>{new URL(site.domain).host}</div>
         </div>
       </div>

@@ -63,6 +63,8 @@ rsync -az --delete \
   --exclude 'data' \
   --exclude 'test-results' \
   --exclude 'playwright-report' \
+  --exclude '.playwright' \
+  --exclude '.hallmark' \
   --exclude '*.tsbuildinfo' \
   ./ "$DEPLOY_HOST:$remote_release/"
 

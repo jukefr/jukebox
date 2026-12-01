@@ -363,6 +363,13 @@ async function main() {
     assert('home page has JSON-LD', home.includes('application/ld+json'), 'no JSON-LD script');
     assert('home page has the room form', home.includes('id="entry-form"'), 'no room form');
 
+    const roomPage = await (await fetch(`${BASE}/r/SMOKE1`)).text();
+    assert(
+      'room page does not bake test mode into production HTML',
+      !roomPage.includes('__JUKEBOX_TEST__'),
+      'found __JUKEBOX_TEST__ flag in production room page',
+    );
+
     const { code, expectedQueue } = await roomContract();
     await stopLauncher(launcher);
     launcher = startLauncher();

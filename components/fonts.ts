@@ -1,20 +1,35 @@
-import { IBM_Plex_Sans, JetBrains_Mono } from 'next/font/google';
+import { Figtree, IBM_Plex_Sans, Instrument_Sans, JetBrains_Mono } from 'next/font/google';
 
 /**
- * One font loader for both root layouts. The `[locale]` layout serves eleven
- * non-Latin scripts, but those come from the system font stack in
- * `styles/tokens.css`; only the Latin faces are downloaded.
+ * One font loader for both root layouts. Only the Latin faces are downloaded;
+ * non-Latin locales fall through to the system script stack in `styles/tokens.css`.
  */
+export const display = Instrument_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+  variable: '--font-instrument-sans',
+  display: 'swap',
+});
+
+export const body = Figtree({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+  variable: '--font-figtree',
+  display: 'swap',
+});
+
 export const sans = IBM_Plex_Sans({
   subsets: ['latin'],
-  weight: ['400', '500', '600'],
+  weight: ['400', '500'],
   variable: '--font-plex-sans',
   display: 'swap',
 });
 
 export const mono = JetBrains_Mono({
   subsets: ['latin'],
-  weight: ['400', '600'],
+  weight: ['400', '500'],
   variable: '--font-jetbrains-mono',
   display: 'swap',
 });
+
+export const fontVariables = `${display.variable} ${body.variable} ${sans.variable} ${mono.variable}`;

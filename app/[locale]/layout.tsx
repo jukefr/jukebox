@@ -11,7 +11,7 @@ import {
 import { availableLocales, getMessages } from '@/lib/i18n/messages';
 import { languageAlternates } from '@/lib/i18n/locales';
 import { SiteShell } from '@/components/site-shell';
-import { sans, mono } from '@/components/fonts';
+import { fontVariables } from '@/components/fonts';
 
 type LocaleLayoutProps = {
   params: Promise<{ locale: string }>;
@@ -69,8 +69,8 @@ export async function generateMetadata({ params }: LocaleLayoutProps): Promise<M
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: dark)', color: '#17181c' },
-    { media: '(prefers-color-scheme: light)', color: '#f6f2e9' },
+    { media: '(prefers-color-scheme: dark)', color: '#110c17' },
+    { media: '(prefers-color-scheme: light)', color: '#f8f5fc' },
   ],
 };
 
@@ -87,7 +87,7 @@ export default async function LocaleRootLayout({ params, children }: LocaleLayou
       lang={locale}
       dir={dir}
       data-theme={site.theme}
-      className={`${sans.variable} ${mono.variable}`}
+      className={fontVariables}
     >
       <SiteShell locale={locale} dir={dir} t={t}>
         {children}

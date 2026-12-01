@@ -40,6 +40,13 @@ export function HomeBody({ locale, t }: { locale: Locale; t: Messages }) {
     { action: h.rules.takeover, host: h.rules.notNeeded, guest: yes },
   ];
 
+  const facts = [
+    { label: h.facts.roomsLabel, value: h.facts.roomsValue },
+    { label: h.facts.queueLabel, value: h.facts.queueValue },
+    { label: h.facts.accountsLabel, value: h.facts.accountsValue },
+    { label: h.facts.playbackLabel, value: h.facts.playbackValue },
+  ];
+
   return (
     <>
       <JsonLd
@@ -59,57 +66,34 @@ export function HomeBody({ locale, t }: { locale: Locale; t: Messages }) {
       />
 
       <Hero
-        eyebrow={h.hero.eyebrow}
+        posture="counter"
         title={<EmText text={h.hero.title} />}
         lede={h.hero.lede}
         actions={
-          <>
-            <a href="#start" className="button is-primary">
-              {h.hero.start}
-            </a>
-            <Link href={localePath(locale, '/guides/start-a-listening-room')} className="button is-ghost">
-              {h.hero.how}
-            </Link>
-          </>
+          <Link href={localePath(locale, '/guides/start-a-listening-room')} className="button is-ghost">
+            {h.hero.how}
+          </Link>
         }
         aside={
-          <dl>
-            <dt>{h.facts.roomsLabel}</dt>
-            <dd>{h.facts.roomsValue}</dd>
-            <dt>{h.facts.queueLabel}</dt>
-            <dd>{h.facts.queueValue}</dd>
-            <dt>{h.facts.accountsLabel}</dt>
-            <dd>{h.facts.accountsValue}</dd>
-            <dt>{h.facts.playbackLabel}</dt>
-            <dd>{h.facts.playbackValue}</dd>
-          </dl>
-        }
-      />
-
-      <section className="section" id="start">
-        <div className="wrap">
-          <div className="grid grid--2">
-            <div>
-              <SectionHead title={h.start.title} description={h.start.description} />
-              <p className="muted" style={{ maxWidth: '52ch' }}>
-                {h.start.note}
-              </p>
-            </div>
-
+          <div id="start">
             <form className="entry-card" id="entry-form" noValidate>
-              <label className="field-label" htmlFor="display-name">
-                {h.start.nameLabel}
-              </label>
-              <input
-                className="input"
-                id="display-name"
-                name="name"
-                maxLength={24}
-                placeholder={h.start.namePlaceholder}
-                autoComplete="nickname"
-                spellCheck={false}
-                required
-              />
+              <h2 className="entry-card__title">{h.start.title}</h2>
+
+              <div className="entry-card__field">
+                <label className="field-label" htmlFor="display-name">
+                  {h.start.nameLabel}
+                </label>
+                <input
+                  className="input"
+                  id="display-name"
+                  name="name"
+                  maxLength={24}
+                  placeholder={h.start.namePlaceholder}
+                  autoComplete="nickname"
+                  spellCheck={false}
+                  required
+                />
+              </div>
 
               <button className="button is-primary" id="create-btn" type="submit" value="create">
                 {h.start.create}
@@ -138,55 +122,123 @@ export function HomeBody({ locale, t }: { locale: Locale; t: Messages }) {
               <p className="entry-fineprint">{h.start.fineprint}</p>
             </form>
           </div>
+        }
+      />
+
+      <section className="showcase-section" aria-label={h.hero.eyebrow}>
+        <div className="wrap">
+          <figure
+            className="showcase-frame"
+            data-slot="room-showcase"
+            data-kind="product"
+            data-alt="Live Jukebox listening room playing a SoundCloud track beside a shared queue and QR invite"
+          >
+            <img
+              src="/images/room-desktop.png"
+              width={2880}
+              height={1680}
+              sizes="(min-width: 90rem) 1312px, 100vw"
+              alt="Live Jukebox listening room playing a SoundCloud track beside a shared queue and QR invite"
+              fetchPriority="high"
+            />
+          </figure>
+
+          <div className="showcase-notes">
+            <p>{h.start.description}</p>
+            <p>{h.start.note}</p>
+          </div>
+
+          <dl className="facts-strip">
+            {facts.map((fact) => (
+              <div className="facts-strip__item" key={fact.label}>
+                <dt>{fact.label}</dt>
+                <dd>{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </section>
 
-      <section className="section">
-        <div className="wrap">
-          <SectionHead title={h.knowledge.title} description={h.knowledge.description} />
+      <section className="section section--open">
+        <div className="wrap product-split">
+          <div className="product-split__copy">
+            <SectionHead layout="stack" title={h.knowledge.title} description={h.knowledge.description} />
 
-          <div className="grid grid--3">
-            {([h.knowledge.one, h.knowledge.two, h.knowledge.three]).map((cell) => (
-              <div className="cell" key={cell.label}>
-                <span className="cell__label">{cell.label}</span>
-                <h3>{cell.title}</h3>
-                <p>{cell.body}</p>
-              </div>
-            ))}
+            <ul className="feature-rows feature-rows--compact">
+              {[h.knowledge.one, h.knowledge.two, h.knowledge.three].map((cell) => (
+                <li className="feature-rows__item" key={cell.title}>
+                  <h3>{cell.title}</h3>
+                  <p>{cell.body}</p>
+                </li>
+              ))}
+            </ul>
           </div>
+
+          <figure
+            className="product-shot product-shot--invite"
+            data-slot="room-invite"
+            data-kind="product"
+            data-alt="Live Jukebox room showing the scan-to-join QR modal with room invite URL over a playing SoundCloud track and mixed YouTube queue"
+          >
+            <img
+              src="/images/room-invite.png"
+              width={2560}
+              height={1640}
+              sizes="(min-width: 60rem) 56vw, 100vw"
+              alt="Live Jukebox room showing the scan-to-join QR modal with room invite URL over a playing SoundCloud track and mixed YouTube queue"
+              loading="lazy"
+            />
+          </figure>
         </div>
       </section>
 
       <AdSlot slot="inline" />
 
-      <section className="section">
-        <div className="wrap">
-          <SectionHead title={h.rules.title} description={h.rules.description} />
+      <section className="section section--band">
+        <div className="wrap rules-split">
+          <figure
+            className="photo-frame photo-frame--console"
+            data-slot="console-photo"
+            data-alt="Close-up of dark audio mixing console faders lit in low nocturnal light"
+          >
+            <img
+              src="/images/photos/audio-mixer-close-up-1920.jpg"
+              width={1920}
+              height={1280}
+              sizes="(min-width: 60rem) 40vw, 100vw"
+              alt="Close-up of dark audio mixing console faders lit in low nocturnal light"
+              loading="lazy"
+            />
+          </figure>
 
-          <div className="table-wrap">
-            <table className="rule-table">
-              <thead>
-                <tr>
-                  <th scope="col">{h.rules.action}</th>
-                  <th scope="col">{h.rules.host}</th>
-                  <th scope="col">{h.rules.guest}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rules.map((row) => (
-                  <tr key={row.action}>
-                    <th scope="row">{row.action}</th>
-                    <td>{row.host}</td>
-                    <td>{row.guest}</td>
+          <div className="rules-split__body">
+            <SectionHead layout="stack" title={h.rules.title} description={h.rules.description} />
+
+            <div className="table-wrap">
+              <table className="rule-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{h.rules.action}</th>
+                    <th scope="col">{h.rules.host}</th>
+                    <th scope="col">{h.rules.guest}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {rules.map((row) => (
+                    <tr key={row.action}>
+                      <th scope="row">{row.action}</th>
+                      <td className={row.host === yes ? 'rule-yes' : undefined}>{row.host}</td>
+                      <td className={row.guest === yes ? 'rule-yes' : undefined}>{row.guest}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </section>
 
-      <section className="section">
+      <section className="section section--open">
         <div className="wrap">
           <SectionHead
             title={h.guides.title}
@@ -201,9 +253,10 @@ export function HomeBody({ locale, t }: { locale: Locale; t: Messages }) {
         </div>
       </section>
 
-      <section className="section">
-        <div className="wrap">
+      <section className="section section--faq">
+        <div className="wrap split-section">
           <SectionHead
+            layout="stack"
             title={h.faq.title}
             description={h.faq.description}
             action={
@@ -222,16 +275,17 @@ export function HomeBody({ locale, t }: { locale: Locale; t: Messages }) {
             ))}
           </div>
         </div>
-      </section>
 
-      <p className="wrap mono muted" style={{ fontSize: 'var(--text-xs)', paddingBottom: '2rem' }}>
-        {fill(h.updated, { date: formatDate(locale, guides[0].date), name: site.name })}
-      </p>
+        <p className="wrap updated-note">
+          {fill(h.updated, { date: formatDate(locale, guides[0].date), name: site.name })}
+        </p>
+      </section>
 
       {/* The landing form's validation copy is the one thing here the server
           cannot re-render; it arrives as data for public/js/landing.js. */}
       <BrowserMessages id="jb-i18n" messages={{ locale, landing: t.landing }} />
       <VanillaScript src="/js/landing.js" />
+      <VanillaScript src="/js/ribbon-surface.js" />
     </>
   );
 }

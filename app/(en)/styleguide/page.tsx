@@ -6,25 +6,24 @@ import { JsonLd } from '@/components/json-ld';
 import { SectionHead as SiteHead } from '@/components/section-head';
 
 export const metadata = pageMetadata({
-  title: `Style guide · ${site.name}`,
-  description: 'The components, tokens and patterns every site in this family shares.',
+  title: `Style guide, ${site.name}`,
+  description: 'The components, tokens and patterns used across Jukebox.',
   path: '/styleguide',
   noindex: true,
 });
 
 const colours = [
-  { name: 'bg', value: 'var(--c-bg)' },
-  { name: 'bg deep', value: 'var(--c-bg-deep)' },
-  { name: 'surface', value: 'var(--c-surface)' },
-  { name: 'surface alt', value: 'var(--c-surface-alt)' },
-  { name: 'line', value: 'var(--c-line)' },
-  { name: 'text', value: 'var(--c-text)' },
-  { name: 'muted', value: 'var(--c-muted)' },
-  { name: 'accent', value: 'var(--c-accent)' },
-  { name: 'pink', value: 'var(--c-pink)' },
-  { name: 'warn', value: 'var(--c-warn)' },
-  { name: 'danger', value: 'var(--c-danger)' },
-  { name: 'ok', value: 'var(--c-ok)' },
+  { name: 'paper', value: 'var(--color-paper)' },
+  { name: 'paper 2', value: 'var(--color-paper-2)' },
+  { name: 'paper 3', value: 'var(--color-paper-3)' },
+  { name: 'paper deep', value: 'var(--color-paper-deep)' },
+  { name: 'rule', value: 'var(--color-rule)' },
+  { name: 'ink', value: 'var(--color-ink)' },
+  { name: 'muted', value: 'var(--color-muted)' },
+  { name: 'accent', value: 'var(--color-accent)' },
+  { name: 'warn', value: 'var(--color-warn)' },
+  { name: 'error', value: 'var(--color-error)' },
+  { name: 'success', value: 'var(--color-success)' },
 ];
 
 function Swatch({ name, value }: { name: string; value: string }) {
@@ -34,14 +33,12 @@ function Swatch({ name, value }: { name: string; value: string }) {
         style={{
           background: value,
           height: 56,
-          border: '1px solid var(--c-line)',
-          borderRadius: 'var(--radius-sm)',
+          border: 'var(--rule-hair) solid var(--color-rule)',
+          borderRadius: 'var(--radius-part)',
         }}
       />
-      <p className="mono" style={{ fontSize: 'var(--text-xs)', margin: '0.4rem 0 0' }}>
-        {name}
-      </p>
-      <p className="mono muted" style={{ fontSize: '0.68rem', margin: 0 }}>
+      <p style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--space-xs)' }}>{name}</p>
+      <p className="mono muted" style={{ fontSize: 'var(--text-xs)' }}>
         {value}
       </p>
     </div>
@@ -49,12 +46,12 @@ function Swatch({ name, value }: { name: string; value: string }) {
 }
 
 function Head({ children }: { children: React.ReactNode }) {
-  return <SiteHead title={children} />;
+  return <SiteHead title={children} layout="stack" />;
 }
 
 export default function StyleGuidePage() {
   return (
-    <>
+    <div className="styleguide-root">
       <JsonLd
         data={{
           '@context': 'https://schema.org',
@@ -64,16 +61,16 @@ export default function StyleGuidePage() {
         }}
       />
 
-      <div id="top" className="wrap" style={{ paddingBlock: 'clamp(2.5rem, 6vw, 4rem)' }}>
-        <p className="eyebrow">Internal</p>
-        <h1 style={{ maxWidth: '18ch', marginBottom: '0.4rem' }}>Style guide</h1>
+      <div id="top" className="wrap" style={{ paddingBlock: 'var(--space-2xl) var(--space-xl)' }}>
+        <h1 style={{ marginBottom: 'var(--space-md)' }}>Style guide</h1>
         <p className="lede">
-          The house style for every site in this family. If a page needs something that is not here,
-          add it here first.
+          The locked Ribbon system for Jukebox. If a page needs something that is not here, add it
+          here first.
         </p>
 
-        <p className="mono muted" style={{ fontSize: 'var(--text-xs)', marginTop: '1rem' }}>
-          noindex · not in the sitemap · light and dark both supported
+        <p className="muted" style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--space-md)' }}>
+          Internal reference, not in the sitemap. Dark (nocturnal plum) is default; light (alabaster
+          violet) is supported.
         </p>
       </div>
 
@@ -83,17 +80,17 @@ export default function StyleGuidePage() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))',
-              gap: '1rem',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+              gap: 'var(--space-md)',
             }}
           >
             {colours.map((colour) => (
               <Swatch key={colour.name} {...colour} />
             ))}
           </div>
-          <p className="muted" style={{ marginTop: '1rem', fontSize: '0.9rem' }}>
-            One accent per site. If everything is accented, nothing is. Change the value in{' '}
-            <code>styles/tokens.css</code>, not in a component.
+          <p className="muted" style={{ marginTop: 'var(--space-md)' }}>
+            One accent per site. Change values in <code>styles/tokens.css</code>, not in a
+            component.
           </p>
         </div>
       </section>
@@ -103,49 +100,41 @@ export default function StyleGuidePage() {
           <Head>Type</Head>
           <div className="grid grid--2">
             <div className="cell">
-              <span className="cell__label">Heading · IBM Plex Sans</span>
+              <span className="cell__label">Display: Instrument Sans</span>
               <p
                 style={{
-                  fontFamily: 'var(--font-sans)',
+                  fontFamily: 'var(--font-display)',
                   fontWeight: 400,
-                  fontSize: '2.6rem',
+                  fontSize: 'var(--text-3xl)',
                   lineHeight: 1.04,
-                  letterSpacing: '-0.02em',
-                  color: 'var(--c-text-strong)',
-                  margin: 0,
+                  letterSpacing: 'var(--tracking-display)',
+                  color: 'var(--color-ink)',
                 }}
               >
                 Headlines carry the page
               </p>
               <p
                 style={{
-                  fontFamily: 'var(--font-sans)',
-                  fontWeight: 600,
-                  fontSize: '1.12rem',
-                  color: 'var(--c-text-strong)',
-                  margin: '0.9rem 0 0',
+                  fontFamily: 'var(--font-display)',
+                  fontWeight: 500,
+                  fontSize: 'var(--text-lg)',
+                  color: 'var(--color-ink)',
                 }}
               >
-                Subheadings use a smaller size and a heavier weight.
+                Subheadings stay upright and tightly set.
               </p>
             </div>
             <div className="cell">
-              <span className="cell__label">Body · IBM Plex Sans</span>
-              <p style={{ margin: 0 }}>
-                Body copy sits at 1rem with 1.6 line height. Long text is capped at 66 characters.
+              <span className="cell__label">Body: Figtree</span>
+              <p>
+                Body copy sits at 1rem with 1.6 line height. Long text is capped at 65 characters.
                 Never justify it, never centre more than two lines.
               </p>
-              <span
-                className="cell__label"
-                style={{ margin: '1.4rem 0 var(--sp-2)' }}
-              >
-                Label and code · JetBrains Mono
+              <span className="cell__label" style={{ marginTop: 'var(--space-md)' }}>
+                Outlier: JetBrains Mono
               </span>
-              <p className="mono" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
-                Mono for labels, numbers and anything you would type.
-              </p>
-              <p className="mono" style={{ margin: '0.8rem 0 0', fontSize: 'var(--text-sm)' }}>
-                <code>--font-mono</code> holds the family.
+              <p className="mono" style={{ fontSize: 'var(--text-sm)' }}>
+                Mono is reserved for room codes and code blocks via <code>--font-outlier</code>.
               </p>
             </div>
           </div>
@@ -155,17 +144,25 @@ export default function StyleGuidePage() {
       <section className="section">
         <div className="wrap">
           <Head>Buttons</Head>
-          <div className="actions" style={{ marginTop: 0 }}>
-            <button className="button is-primary">Primary action</button>
-            <button className="button">Secondary</button>
-            <button className="button is-ghost">Ghost</button>
-            <button className="button is-small">Small</button>
-            <button className="button" disabled>
+          <div className="actions">
+            <button type="button" className="button is-primary">
+              Primary action
+            </button>
+            <button type="button" className="button">
+              Secondary
+            </button>
+            <button type="button" className="button is-ghost">
+              Ghost
+            </button>
+            <button type="button" className="button is-small">
+              Small
+            </button>
+            <button type="button" className="button" disabled>
               Disabled
             </button>
           </div>
-          <p className="muted" style={{ marginTop: '1rem', fontSize: '0.9rem' }}>
-            One primary button per screen. Buttons are 44px tall, square corners, mono label.
+          <p className="muted" style={{ marginTop: 'var(--space-md)' }}>
+            One primary button per screen. Machined pills, 48px tall on marketing pages.
           </p>
         </div>
       </section>
@@ -208,9 +205,9 @@ export default function StyleGuidePage() {
                 </label>
                 <textarea id="sg-area" className="textarea" rows={5} placeholder="Paste something" />
               </div>
-              <p className="muted" style={{ fontSize: '0.9rem', margin: 0 }}>
-                Inputs use the surface colour, a 1px border and an accent focus ring. Bulma's default
-                shadows are removed.
+              <p className="muted">
+                Inputs use a recessed well, a 1px border over 3:1 contrast, and an inset violet focus
+                ring. Default framework shadows are removed.
               </p>
             </div>
           </div>
@@ -222,35 +219,27 @@ export default function StyleGuidePage() {
           <Head>Layout</Head>
           <div className="grid grid--3">
             <div className="cell">
-              <span className="cell__label">01</span>
               <h3>Hairline grid</h3>
-              <p>One pixel gaps in the line colour. No shadows, no floating cards.</p>
+              <p>One-pixel rules in the line token. Reading sections stay calm and unboxed.</p>
             </div>
             <div className="cell">
-              <span className="cell__label">02</span>
               <h3>Cells, not cards</h3>
-              <p>Padding is consistent. A cell can hold text, a number or a form.</p>
+              <p>Padding follows the 4px scale. A cell holds text, a number or a form.</p>
             </div>
             <div className="cell">
-              <span className="cell__label">03</span>
               <h3>One breakpoint</h3>
-              <p>Single column below 900px. Everything else is fluid.</p>
+              <p>Single column below 60rem. Everything else aligns to twelve columns.</p>
             </div>
           </div>
 
-          <div className="grid grid--2" style={{ marginTop: '1rem' }}>
+          <div className="grid grid--2" style={{ marginTop: 'var(--space-lg)' }}>
             <div className="cell">
               <h3>Card</h3>
-              <p className="muted" style={{ marginBottom: '1rem' }}>
-                A card is a link. If it is not clickable, use a cell.
-              </p>
+              <p className="muted">A card is a link. If it is not clickable, use a cell.</p>
               <a className="card" href="#top">
-                <span className="card__meta">
-                  <span>Guide</span>
-                  <span>5 min</span>
-                </span>
-                <h3 style={{ marginBottom: '0.3rem' }}>Card title</h3>
+                <h3>Card title</h3>
                 <p>One sentence about what the reader gets.</p>
+                <span className="card__meta">Guide, 5 min</span>
               </a>
             </div>
             <div className="cell">
@@ -259,7 +248,7 @@ export default function StyleGuidePage() {
                 <span className="tag tag--accent">accent</span>{' '}
                 <span className="tag">neutral</span>
               </p>
-              <div className="callout" style={{ marginTop: '1rem' }}>
+              <div className="callout">
                 <p>A callout is for one aside per section. More than that is decoration.</p>
               </div>
             </div>
@@ -272,19 +261,17 @@ export default function StyleGuidePage() {
           <Head>Prose</Head>
           <div className="prose">
             <p>
-              This is the reading width for guides. It stays between 60 and 70 characters so the eye
+              This is the reading width for guides. It stays between 60 and 65 characters so the eye
               does not lose the line on the way back.
             </p>
             <h2>Section heading</h2>
             <p>
-              A section heading has a rule above it. It is the only divider in prose. Do not add
-              horizontal rules between paragraphs.
+              A section heading has space above it. Do not add horizontal rules between paragraphs.
             </p>
             <h3>Subheading</h3>
             <p>
-              Subheadings are smaller than section headings and heavier than body copy. Headings
-              and body share one sans family, so size and weight separate the levels. Body links
-              are <a href="#top">accent coloured</a> with an offset underline.
+              Subheadings are smaller than section headings. Body links are{' '}
+              <a href="#top">accent coloured</a> with an offset underline.
             </p>
             <ul>
               <li>Lists use accent markers.</li>
@@ -308,11 +295,11 @@ export default function StyleGuidePage() {
               <tbody>
                 <tr>
                   <td>Reading width</td>
-                  <td>66ch</td>
+                  <td>65ch</td>
                 </tr>
                 <tr>
                   <td>Body size</td>
-                  <td>1.02rem in prose</td>
+                  <td>1rem in prose</td>
                 </tr>
               </tbody>
             </table>
@@ -327,17 +314,17 @@ export default function StyleGuidePage() {
             <span className="ad-slot__label">Advertisement</span>
             <div
               style={{
-                border: '1px dashed var(--c-line)',
-                padding: '1.5rem',
-                color: 'var(--c-faint)',
-                fontFamily: 'var(--font-mono)',
+                border: 'var(--rule-hair) dashed var(--color-rule)',
+                padding: 'var(--space-lg)',
+                color: 'var(--color-muted)',
+                fontFamily: 'var(--font-outlier)',
                 fontSize: 'var(--text-xs)',
               }}
             >
               728 × 90 or responsive
             </div>
           </div>
-          <p className="muted" style={{ fontSize: '0.9rem' }}>
+          <p className="muted">
             The real component renders nothing while ads are disabled. Never place a slot above the
             main tool or between a form and its submit button.
           </p>
@@ -350,17 +337,17 @@ export default function StyleGuidePage() {
           <div className="grid grid--2">
             <div className="cell">
               <h3>Write like this</h3>
-              <ul style={{ paddingLeft: '1.1rem', color: 'var(--c-muted)' }}>
+              <ul style={{ paddingInlineStart: 'var(--space-md)', color: 'var(--color-muted)' }}>
                 <li>Name the failure, then the fix.</li>
                 <li>Use a number when you have one.</li>
                 <li>Short sentences are allowed. So are long ones.</li>
-                <li>Leave the reader's intelligence alone.</li>
+                <li>Trust the reader to draw the conclusion.</li>
               </ul>
             </div>
             <div className="cell">
               <h3>Not this</h3>
-              <ul style={{ paddingLeft: '1.1rem', color: 'var(--c-muted)' }}>
-                <li>“Seamless, powerful and intuitive.”{/* copy-ok: example of what not to write */}</li>
+              <ul style={{ paddingInlineStart: 'var(--space-md)', color: 'var(--color-muted)' }}>
+                <li>Fast, simple and intuitive.</li>
                 <li>Three adjectives where one noun would do.</li>
                 <li>A closing line that repeats the paragraph.</li>
                 <li>Bold labels on every list item.</li>
@@ -370,11 +357,11 @@ export default function StyleGuidePage() {
         </div>
       </section>
 
-      <div className="wrap" style={{ paddingBottom: '3rem' }}>
-        <p className="mono muted" style={{ fontSize: 'var(--text-xs)' }}>
+      <div className="wrap" style={{ paddingBottom: 'var(--space-2xl)' }}>
+        <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
           Questions about a component go to <Link href="/contact">{site.email}</Link>.
         </p>
       </div>
-    </>
+    </div>
   );
 }

@@ -27,9 +27,6 @@ export function SiteHeader({ items, label }: { items: HeaderItem[]; label: strin
     <header className="site-head">
       <div className="wrap site-head__inner">
         <Link href={items[0]?.href ?? '/'} className="brand">
-          <span className="brand__mark" aria-hidden="true">
-            JB
-          </span>
           {site.name}
         </Link>
 

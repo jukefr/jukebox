@@ -21,8 +21,6 @@ export function SiteFooter({
     { href: '/', label: t.common.nav.home },
     { href: '/guides', label: t.common.nav.guides },
     { href: '/faq', label: t.common.nav.faq },
-    // The style guide documents this build in English only, so it is not
-    // linked from a locale where the page does not exist.
     ...(locale === 'en' ? [{ href: '/styleguide', label: t.common.nav.styleguide }] : []),
   ];
 
@@ -36,12 +34,9 @@ export function SiteFooter({
   return (
     <footer className="site-foot">
       <div className="wrap">
-        <div className="site-foot__grid">
+        <div className="site-foot__top">
           <div>
-            <Link href={localePath(locale, '/')} className="brand" style={{ marginBottom: '0.5rem' }}>
-              <span className="brand__mark" aria-hidden="true">
-                JB
-              </span>
+            <Link href={localePath(locale, '/')} className="brand">
               {site.name}
             </Link>
             <p className="footer-note">{t.common.tagline}</p>
@@ -79,6 +74,14 @@ export function SiteFooter({
           <span>{fill(t.common.footer.copyright, { year, name: site.name })}</span>
           <span>{t.common.footer.builtWith}</span>
         </div>
+
+        <p className="site-foot__credits" data-credits="">
+          Photograph:{' '}
+          <a href="https://commons.wikimedia.org/wiki/File:Audio_mixer_close_up.jpg" rel="noopener noreferrer">
+            Lchader
+          </a>{' '}
+          (CC BY-SA 4.0, Wikimedia Commons).
+        </p>
       </div>
     </footer>
   );

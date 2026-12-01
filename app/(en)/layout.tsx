@@ -3,7 +3,7 @@ import type { Metadata, Viewport } from 'next';
 import en from '@/messages/en.json';
 import { site } from '@/site.config';
 import { SiteShell } from '@/components/site-shell';
-import { sans, mono } from '@/components/fonts';
+import { fontVariables } from '@/components/fonts';
 
 /**
  * The English root layout. Its sibling `app/[locale]/layout.tsx` is the other
@@ -40,14 +40,14 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: dark)', color: '#17181c' },
-    { media: '(prefers-color-scheme: light)', color: '#f6f2e9' },
+    { media: '(prefers-color-scheme: dark)', color: '#110c17' },
+    { media: '(prefers-color-scheme: light)', color: '#f8f5fc' },
   ],
 };
 
 export default function EnglishRootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" dir="ltr" data-theme={site.theme} className={`${sans.variable} ${mono.variable}`}>
+    <html lang="en" dir="ltr" data-theme={site.theme} className={fontVariables}>
       <SiteShell locale="en" dir="ltr" t={en}>
         {children}
       </SiteShell>

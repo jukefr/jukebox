@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 // its helper classes, and the full build ships 200KB of them.
 import 'bulma/css/versions/bulma-no-helpers.min.css';
 import '@/styles/tokens.css';
+import '@/styles/base.css';
 import '@/styles/bulma-theme.css';
 import '@/styles/app.css';
 import '@/styles/jukebox.css';

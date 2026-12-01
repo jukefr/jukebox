@@ -99,15 +99,12 @@ function Icon({ name, size = 18 }: { name: keyof typeof icons; size?: number }) 
 export function JukeboxRoom({ locale, t }: { locale: Locale; t: RoomMessages }) {
   return (
     <div className="jb-room">
-      {process.env.NEXT_PUBLIC_JUKEBOX_TEST === '1' ? (
+      {process.env['JUKEBOX_TEST_MODE'] === '1' ? (
         <script dangerouslySetInnerHTML={{ __html: 'window.__JUKEBOX_TEST__=true;' }} />
       ) : null}
 
       <header className="room-header">
         <a className="brand" href={localePath(locale, '/')}>
-          <span className="brand__mark" aria-hidden="true">
-            JB
-          </span>
           <span className="brand-name">{t.brand}</span>
         </a>
 

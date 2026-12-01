@@ -38,7 +38,7 @@ export default defineConfig({
     timeout: 240_000,
     env: {
       NODE_ENV: 'production',
-      NEXT_PUBLIC_JUKEBOX_TEST: '1',
+      JUKEBOX_TEST_MODE: '1',
       ROOMS_FILE: roomsFile,
       JUKEBOX_MEDIA_FIXTURES: '1',
       ROOM_HOST_GRACE_MS: '1500',

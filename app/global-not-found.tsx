@@ -4,7 +4,7 @@ import en from '@/messages/en.json';
 import { site } from '@/site.config';
 import { NotFoundBody } from '@/components/pages/not-found';
 import { SiteShell } from '@/components/site-shell';
-import { sans, mono } from '@/components/fonts';
+import { fontVariables } from '@/components/fonts';
 
 /**
  * The 404 for a URL that matches no route at all. It cannot use a layout, so it
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 
 export default function GlobalNotFound() {
   return (
-    <html lang="en" dir="ltr" data-theme={site.theme} className={`${sans.variable} ${mono.variable}`}>
+    <html lang="en" dir="ltr" data-theme={site.theme} className={fontVariables}>
       <SiteShell locale="en" dir="ltr" t={en}>
         <NotFoundBody />
       </SiteShell>
