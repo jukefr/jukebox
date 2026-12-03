@@ -3,7 +3,7 @@
 [![Live](https://img.shields.io/badge/Live-box.juke.fr-2EA44F?style=flat-square)](https://box.juke.fr)
 ![Next.js](https://img.shields.io/badge/Next.js-000000?style=flat-square&logo=nextdotjs&logoColor=white)
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-010101?style=flat-square&logo=socketdotio&logoColor=white)
-[![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](https://github.com/jukefr/jukebox/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square)](https://github.com/jukefr/jukebox/blob/main/LICENSE)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/cmoswipe)
 
 A shared YouTube and SoundCloud queue with server-backed rooms. Start a room, send one link, and
