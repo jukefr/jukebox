@@ -10,9 +10,6 @@ A shared YouTube and SoundCloud queue with server-backed rooms. Start a room, se
 everyone adds to the same queue. The host starts playback; each browser runs its own player, so each
 person controls their own volume.
 
-This is the v7 listening-room build. It supersedes the v6 pause notes. The QR Studio pageview gate
-is waived for this project, and Jukebox search demand is still unverified.
-
 ## What it is
 
 Jukebox is a **Tier B** app. Room state has to be shared, so a small server owns the queue and the
@@ -133,3 +130,7 @@ the same thing immediately.
 ## Support
 
 If Jukebox is useful to you, you can support it on [Ko-fi](https://ko-fi.com/cmoswipe).
+
+## License
+
+AGPL-3.0-or-later for the site code. See [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for vendored MIT libraries.
