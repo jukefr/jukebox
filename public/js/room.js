@@ -168,10 +168,13 @@ let currentVideoId = null;
 let mediaProvider = null;
 let mediaEngine = null; // 'native' | 'youtube-iframe' | 'soundcloud-iframe' | null
 let scWidget = null;
+let scWidgetInitialized = false;
+let scLoadToken = 0;
 let scReady = false;
 let scPlaying = false;
 let scEnded = false;
 let scMuted = true;
+let ytPlayerInitialized = false;
 const VOLUME_KEY = 'jukebox:volume';
 let storedVolume = null;
 try {
@@ -902,7 +905,7 @@ function hideAudioStage() {
   if (els.playerMount && !nativeHasVideo) els.playerMount.hidden = false;
 }
 
-function showAudioStage(item) {
+function showAudioStage(item, { preserveSoundCloudHost = false } = {}) {
   els.audioStage.hidden = false;
   els.playerFrame.classList.add('is-audio');
   els.playerMount.hidden = true;
@@ -934,7 +937,7 @@ function showAudioStage(item) {
   if (els.audioSourceLabel) {
     els.audioSourceLabel.textContent = isSc ? t('soundCloud') : t('youtube');
   }
-  els.soundCloudHost.replaceChildren();
+  if (!preserveSoundCloudHost) els.soundCloudHost.replaceChildren();
 }
 
 /* ------------------------------------------------------------------ */
@@ -2900,6 +2903,7 @@ function teardownLegacyIframes() {
     scLoadTimer = null;
   }
   clearScPauseReportTimer();
+  scLoadToken += 1;
   if (player) {
     try {
       player.destroy();
@@ -2908,8 +2912,10 @@ function teardownLegacyIframes() {
     }
   }
   player = null;
+  ytPlayerInitialized = false;
   ytPendingStart = null;
   scWidget = null;
+  scWidgetInitialized = false;
   scReady = false;
   scPlaying = false;
   scEnded = false;
@@ -2953,8 +2959,16 @@ async function resolveTrackMedia(item, { forceRefresh = false } = {}) {
     });
     if (!response.ok) return { ok: false, fallback: 'iframe' };
     const data = await response.json();
-    if (data?.ok) {
-      nativeResolveCache.set(key, { data, expiresAt: Date.now() + 20 * 60_000 });
+    const cacheableIframeOnly = Boolean(
+      data
+      && !data.ok
+      && (data.reason === 'no-transcoding' || data.reason === 'live'),
+    );
+    if (data?.ok || cacheableIframeOnly) {
+      nativeResolveCache.set(key, {
+        data,
+        expiresAt: Date.now() + (data.ok ? 20 : 15) * 60_000,
+      });
       while (nativeResolveCache.size > 16) {
         const oldest = nativeResolveCache.keys().next().value;
         if (oldest === undefined) break;
@@ -3006,9 +3020,10 @@ function prefetchNextTrack() {
     .catch(() => {});
 }
 
-async function fallbackToLegacyIframe(item, { allowHidden = false, resumeAt = null } = {}) {
+async function fallbackToLegacyIframe(item, { allowHidden = false, resumeAt = null, autoplay = false } = {}) {
   if (!joined || !room?.nowPlaying || mediaKeyFor(room.nowPlaying) !== mediaKeyFor(item)) return;
   if (document.hidden && !allowHidden) {
+    teardownLegacyIframes();
     pendingNativeRetryOnVisible = true;
     syncMediaSessionPlaybackState();
     updatePlayerChrome();
@@ -3041,11 +3056,57 @@ async function fallbackToLegacyIframe(item, { allowHidden = false, resumeAt = nu
 
   const provider = item.provider;
   if (provider === 'soundcloud' && !item.embedUrl) {
+    teardownLegacyIframes();
     // Keep fallbackTargetKey pinned to this item so incoming room state
     // updates do not re-enter loadNativeTrack() and cancel skipGuard.
     handlePlaybackError(t('soundcloudPlayFailed'), { provider: 'soundcloud' });
     return;
   }
+
+  // Reuse an already-initialized iframe for the same provider so Chromium
+  // keeps has_played_media_before = true on the RenderFrame and does not
+  // defer the next track's media load until the tab is focused again.
+  const canReuseSc = provider === 'soundcloud'
+    && Boolean(scWidget)
+    && scWidgetInitialized
+    && typeof scWidget.load === 'function'
+    && Boolean(els.soundCloudHost?.querySelector('iframe'));
+  if (canReuseSc) {
+    fallbackTargetKey = '';
+    try {
+      reuseSoundCloudPlayer(scWidget, item, { resumeAt, autoplay });
+    } catch {
+      teardownLegacyIframes();
+      try {
+        createSoundCloudPlayer(item, { resumeAt, autoplay });
+      } catch {
+        toast(t('playerStartFailed'), { error: true });
+      }
+    }
+    return;
+  }
+
+  const canReuseYt = provider === 'youtube'
+    && Boolean(player)
+    && ytPlayerInitialized
+    && typeof player.loadVideoById === 'function'
+    && Boolean(els.playerMount?.querySelector('iframe'));
+  if (canReuseYt) {
+    fallbackTargetKey = '';
+    try {
+      reuseYouTubePlayer(item, { resumeAt, autoplay });
+    } catch {
+      teardownLegacyIframes();
+      try {
+        createYouTubePlayer({ resumeAt, autoplay });
+      } catch {
+        toast(t('playerStartFailed'), { error: true });
+      }
+    }
+    return;
+  }
+
+  teardownLegacyIframes();
   ensuringPlayer = true;
   try {
     if (provider === 'soundcloud') await loadSoundCloudApi();
@@ -3064,8 +3125,8 @@ async function fallbackToLegacyIframe(item, { allowHidden = false, resumeAt = nu
 
   if (!joined || !room?.nowPlaying || mediaKeyFor(room.nowPlaying) !== mediaKeyFor(item)) return;
   try {
-    if (provider === 'soundcloud') createSoundCloudPlayer(item, { resumeAt });
-    else createYouTubePlayer({ resumeAt });
+    if (provider === 'soundcloud') createSoundCloudPlayer(item, { resumeAt, autoplay });
+    else createYouTubePlayer({ resumeAt, autoplay });
   } catch {
     toast(t('playerStartFailed'), { error: true });
   }
@@ -3125,7 +3186,37 @@ async function loadNativeTrack(item, { resumeAt = null, forceRefresh = false, pr
   const shouldPlay = Boolean(room?.playback?.playing || (resumeAfterTakeover && host));
   if (resumeAfterTakeover && host) resumeAfterTakeover = false;
 
-  teardownLegacyIframes();
+  // Keep an already-initialized same-provider iframe alive across resolve so
+  // consecutive iframe tracks reuse the same RenderFrame (avoiding Chromium's
+  // DeferMediaLoad background-tab stall on newly created iframes).
+  const reusableScWidget = !forceRefresh
+    && item.provider === 'soundcloud'
+    && Boolean(item.embedUrl)
+    && Boolean(scWidget)
+    && scWidgetInitialized
+    && typeof scWidget.load === 'function'
+    && Boolean(els.soundCloudHost?.querySelector('iframe'))
+    ? scWidget
+    : null;
+  const reusableYtPlayer = !forceRefresh
+    && item.provider === 'youtube'
+    && Boolean(player)
+    && ytPlayerInitialized
+    && typeof player.loadVideoById === 'function'
+    && Boolean(els.playerMount?.querySelector('iframe'))
+    ? player
+    : null;
+
+  if (!reusableScWidget && !reusableYtPlayer) {
+    teardownLegacyIframes();
+  } else {
+    if (scLoadTimer) {
+      clearTimeout(scLoadTimer);
+      scLoadTimer = null;
+    }
+    clearScPauseReportTimer();
+    scLoadToken += 1;
+  }
   disposeNativeHls();
 
   mediaEngine = 'native';
@@ -3157,14 +3248,28 @@ async function loadNativeTrack(item, { resumeAt = null, forceRefresh = false, pr
     nativeStableSince = 0;
   }
 
-  // Check the prefetch cache synchronously first so locked-screen track
-  // transitions swap <audio>.src without an async silence gap.
+  // Check the prefetch cache synchronously first so locked-screen and
+  // background-tab transitions swap tracks without an async silence gap.
   const cachedResolved = !forceRefresh ? getCachedResolvedMedia(item) : null;
 
   // Pause the previous track immediately if we have to wait on the network so
   // its audio or ended event cannot bleed across a track switch.
-  if (!cachedResolved && !els.nativeAudio.paused) {
-    els.nativeAudio.pause();
+  if (!cachedResolved) {
+    if (!els.nativeAudio.paused) els.nativeAudio.pause();
+    if (reusableScWidget) {
+      try {
+        reusableScWidget.pause();
+      } catch {
+        // Ignore pause errors on old widget.
+      }
+    }
+    if (reusableYtPlayer) {
+      try {
+        reusableYtPlayer.pauseVideo();
+      } catch {
+        // Ignore pause errors on old player.
+      }
+    }
   }
 
   if (els.nativeVideo && !isVideoElementInPip(els.nativeVideo)) {
@@ -3175,7 +3280,9 @@ async function loadNativeTrack(item, { resumeAt = null, forceRefresh = false, pr
   }
 
   els.playerFrame.classList.toggle('is-guest', !host);
-  if (!isVideoElementInPip(els.nativeVideo)) showAudioStage(item);
+  if (!isVideoElementInPip(els.nativeVideo) && !(reusableYtPlayer && cachedResolved && !cachedResolved.ok)) {
+    showAudioStage(item, { preserveSoundCloudHost: Boolean(reusableScWidget) });
+  }
   updateMiniPlayer();
 
   const resolved = cachedResolved || await resolveTrackMedia(item, { forceRefresh });
@@ -3190,6 +3297,7 @@ async function loadNativeTrack(item, { resumeAt = null, forceRefresh = false, pr
       hasEmbedUrl: Boolean(item.embedUrl),
     });
     if (document.hidden && !allowHiddenIframe) {
+      teardownLegacyIframes();
       pendingNativeRetryOnVisible = true;
       syncMediaSessionMetadata(item);
       syncMediaSessionHandlers();
@@ -3200,8 +3308,14 @@ async function loadNativeTrack(item, { resumeAt = null, forceRefresh = false, pr
     await fallbackToLegacyIframe(item, {
       allowHidden: allowHiddenIframe,
       resumeAt: hasExplicitResume ? resumeAt : null,
+      autoplay: shouldPlay,
     });
     return;
+  }
+
+  // Native playback succeeded; tear down any legacy iframe kept warm during resolve.
+  if (reusableScWidget || reusableYtPlayer) {
+    teardownLegacyIframes();
   }
 
   nativeDurationHint = Number(resolved.duration) || 0;
@@ -4177,7 +4291,7 @@ async function ensurePlayer() {
   await loadNativeTrack(room.nowPlaying);
 }
 
-function createYouTubePlayer({ resumeAt = null } = {}) {
+function createYouTubePlayer({ resumeAt = null, autoplay = false } = {}) {
   const item = room.nowPlaying;
   if (!item) return;
 
@@ -4195,6 +4309,7 @@ function createYouTubePlayer({ resumeAt = null } = {}) {
 
   currentVideoId = item.sourceId;
   playerReady = false;
+  ytPlayerInitialized = false;
   hasStarted = false;
   hostExplicitPause = false;
   clearOptimisticPlay();
@@ -4203,7 +4318,7 @@ function createYouTubePlayer({ resumeAt = null } = {}) {
   pillMode = null;
   stuckSince = 0;
 
-  const shouldPlay = Boolean(room.playback?.playing || (resumeAfterTakeover && isHost()));
+  const shouldPlay = Boolean(room.playback?.playing || autoplay || (resumeAfterTakeover && isHost()));
   if (resumeAfterTakeover && host) resumeAfterTakeover = false;
   pendingAutoplay = shouldPlay;
   const hasExplicitResume = resumeAt !== null && resumeAt !== undefined && Number.isFinite(resumeAt) && resumeAt >= 0;
@@ -4237,9 +4352,70 @@ function createYouTubePlayer({ resumeAt = null } = {}) {
   suppressSyncUntil = Date.now() + 1800;
 }
 
-function createSoundCloudPlayer(item, { resumeAt = null } = {}) {
-  if (!item?.embedUrl || !window.SC?.Widget) return;
+function reuseYouTubePlayer(item, { resumeAt = null, autoplay = false } = {}) {
+  if (!item || !player || !ytPlayerInitialized) {
+    teardownLegacyIframes();
+    createYouTubePlayer({ resumeAt, autoplay });
+    return;
+  }
 
+  const host = isHost();
+  mediaEngine = 'youtube-iframe';
+  mediaProvider = 'youtube';
+  nativeHasVideo = false;
+  if (els.nativeVideo) els.nativeVideo.hidden = true;
+  hideAudioStage();
+  els.playerMount.hidden = false;
+
+  currentVideoId = item.sourceId;
+  playerReady = true;
+  hasStarted = false;
+  hostExplicitPause = false;
+  clearOptimisticPlay();
+  skipGuard = '';
+  lastMuted = null;
+  lastPlayState = null;
+  pillMode = null;
+  stuckSince = 0;
+
+  const shouldPlay = Boolean(room.playback?.playing || autoplay || (resumeAfterTakeover && host));
+  if (resumeAfterTakeover && host) resumeAfterTakeover = false;
+  pendingAutoplay = false;
+  const hasExplicitResume = resumeAt !== null && resumeAt !== undefined && Number.isFinite(resumeAt) && resumeAt >= 0;
+  ytPendingStart = null;
+  const start = Math.max(0, hasExplicitResume ? resumeAt : targetPosition());
+
+  player.setVolume(volumePercent());
+  if (pendingAudible && !userExplicitMute && mediaVolume > 0) player.unMute();
+  else player.mute();
+
+  if (shouldPlay) {
+    player.loadVideoById({ videoId: item.sourceId, startSeconds: start });
+  } else {
+    player.cueVideoById({ videoId: item.sourceId, startSeconds: start });
+  }
+
+  els.playerFrame.classList.toggle('is-guest', !host);
+  els.playerPlaceholder.classList.add('is-hidden');
+  suppressSyncUntil = Date.now() + 1800;
+  renderNow();
+  updatePlayerChrome();
+  updateProgress();
+}
+
+function soundCloudTrackApiUrl(item) {
+  if (typeof item?.sourceId === 'string' && item.sourceId) return item.sourceId;
+  if (typeof item?.embedUrl === 'string' && item.embedUrl) {
+    try {
+      return new URL(item.embedUrl).searchParams.get('url') || '';
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+function resetSoundCloudTrackState(item, { autoplay = false } = {}) {
   clearScPauseReportTimer();
   const host = isHost();
   mediaEngine = 'soundcloud-iframe';
@@ -4265,9 +4441,57 @@ function createSoundCloudPlayer(item, { resumeAt = null } = {}) {
   pillMode = null;
   stuckSince = 0;
 
-  const shouldPlay = Boolean(room.playback?.playing || (resumeAfterTakeover && isHost()));
+  const shouldPlay = Boolean(room.playback?.playing || autoplay || (resumeAfterTakeover && host));
   if (resumeAfterTakeover && host) resumeAfterTakeover = false;
   pendingAutoplay = shouldPlay;
+  return { host, shouldPlay };
+}
+
+function reuseSoundCloudPlayer(widget, item, { resumeAt = null, autoplay = false } = {}) {
+  const trackUrl = soundCloudTrackApiUrl(item);
+  if (!widget || !trackUrl || typeof widget.load !== 'function') {
+    teardownLegacyIframes();
+    createSoundCloudPlayer(item, { resumeAt, autoplay });
+    return;
+  }
+
+  const { host, shouldPlay } = resetSoundCloudTrackState(item, { autoplay });
+  const loadToken = ++scLoadToken;
+
+  showAudioStage(item, { preserveSoundCloudHost: true });
+  els.playerFrame.classList.toggle('is-guest', !host);
+
+  widget.load(trackUrl, {
+    visual: false,
+    auto_play: false,
+    hide_related: true,
+    show_comments: false,
+    show_user: true,
+    show_reposts: false,
+    show_teaser: false,
+    color: '#f5a9b8',
+    callback: () => {
+      if (!isSoundCloudMedia() || scWidget !== widget || loadToken !== scLoadToken) return;
+      if (scLoadTimer) {
+        clearTimeout(scLoadTimer);
+        scLoadTimer = null;
+      }
+      onSoundCloudReady(widget, shouldPlay, resumeAt);
+    },
+  });
+
+  scheduleSoundCloudLoadTimer();
+  suppressSyncUntil = Date.now() + 1800;
+  updatePlayerChrome();
+  updateProgress();
+}
+
+function createSoundCloudPlayer(item, { resumeAt = null, autoplay = false } = {}) {
+  if (!item?.embedUrl || !window.SC?.Widget) return;
+
+  const { host, shouldPlay } = resetSoundCloudTrackState(item, { autoplay });
+  const loadToken = ++scLoadToken;
+  scWidgetInitialized = false;
 
   showAudioStage(item);
   els.playerFrame.classList.toggle('is-guest', !host);
@@ -4284,9 +4508,11 @@ function createSoundCloudPlayer(item, { resumeAt = null } = {}) {
   scWidget = widget;
   const events = window.SC.Widget.Events;
   const guard = () => isSoundCloudMedia() && scWidget === widget;
+  const activeGuard = () => guard() && scReady;
 
   widget.bind(events.READY, () => {
-    if (!guard()) return;
+    if (!guard() || loadToken !== scLoadToken) return;
+    scWidgetInitialized = true;
     if (scLoadTimer) {
       clearTimeout(scLoadTimer);
       scLoadTimer = null;
@@ -4294,19 +4520,19 @@ function createSoundCloudPlayer(item, { resumeAt = null } = {}) {
     onSoundCloudReady(widget, shouldPlay, resumeAt);
   });
   widget.bind(events.PLAY, () => {
-    if (guard()) onSoundCloudPlay();
+    if (activeGuard()) onSoundCloudPlay();
   });
   widget.bind(events.PAUSE, () => {
-    if (guard()) onSoundCloudPause(widget);
+    if (activeGuard()) onSoundCloudPause(widget);
   });
   widget.bind(events.PLAY_PROGRESS, (event) => {
-    if (guard()) onSoundCloudProgress(event);
+    if (activeGuard()) onSoundCloudProgress(event);
   });
   widget.bind(events.SEEK, () => {
-    if (guard()) onSoundCloudSeek(widget);
+    if (activeGuard()) onSoundCloudSeek(widget);
   });
   widget.bind(events.FINISH, (event) => {
-    if (guard()) onSoundCloudFinish(event);
+    if (activeGuard()) onSoundCloudFinish(event);
   });
   if (events.ERROR) {
     widget.bind(events.ERROR, () => {
@@ -4394,6 +4620,8 @@ function onSoundCloudReady(widget, initialAutoplay, resumeAt = null) {
   });
 
   els.playerPlaceholder.classList.add('is-hidden');
+  syncMediaSessionHandlers();
+  syncMediaSessionPlaybackState();
   updatePlayerChrome();
   updateProgress();
 }
@@ -4409,6 +4637,7 @@ function onSoundCloudPlay() {
   clearOptimisticPlay();
   scUserPauseRequested = false;
   if (isHost()) reportPlayback(true);
+  syncMediaSessionPlaybackState();
   updatePlayerChrome();
   updateProgress();
   syncWakeLock();
@@ -4455,6 +4684,7 @@ function onSoundCloudPause(widget) {
       }, 150);
     }
   }
+  syncMediaSessionPlaybackState();
   updatePlayerChrome();
   updateProgress();
   syncWakeLock();
@@ -4514,6 +4744,7 @@ function onSoundCloudFinish(event) {
   scPlaying = false;
   scEnded = true;
   clearOptimisticPlay();
+  syncMediaSessionPlaybackState();
   updatePlayerChrome();
   updateProgress();
   syncWakeLock();
@@ -4535,10 +4766,12 @@ function onPlayerReady() {
   if (!player || !isYouTubeMedia()) return;
   if (!room?.nowPlaying || room.nowPlaying.provider !== 'youtube') return;
   if (currentVideoId !== room.nowPlaying.sourceId) {
+    ytPlayerInitialized = true;
     playerReady = true;
     syncPlayer();
     return;
   }
+  ytPlayerInitialized = true;
   playerReady = true;
   hasStarted = false;
 

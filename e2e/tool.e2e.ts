@@ -2290,13 +2290,25 @@ test.describe('listening room', () => {
         await route.fulfill({ response, body });
       });
 
-      // Return DRM-only SoundCloud response (no-transcoding -> official iframe fallback).
+      // Return DRM-only SoundCloud response (no-transcoding -> official iframe fallback)
+      // for SoundCloud tracks, while letting YouTube resolve natively so we also verify
+      // clean iframe teardown when switching back to native <audio>.
+      const resolveCounts = new Map<string, number>();
       await host.page.route('**/api/media/resolve*', async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ ok: false, fallback: 'iframe', reason: 'no-transcoding' }),
-        });
+        const url = new URL(route.request().url());
+        const provider = url.searchParams.get('provider') || '';
+        const id = url.searchParams.get('id') || '';
+        const key = `${provider}:${id}`;
+        resolveCounts.set(key, (resolveCounts.get(key) || 0) + 1);
+        if (provider === 'soundcloud') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ ok: false, fallback: 'iframe', reason: 'no-transcoding' }),
+          });
+          return;
+        }
+        await route.continue();
       });
 
       // Stub SoundCloud widget iframe document so the test never hits the external network.
@@ -2321,13 +2333,16 @@ test.describe('listening room', () => {
 
         type ScHandler = (payload?: unknown) => void;
         type StubWidget = {
+          iframe: HTMLIFrameElement;
           src: string;
+          loadCalls: string[];
           playCalls: number;
           pauseCalls: number;
           paused: boolean;
           position: number;
           duration: number;
           bind: (event: string, fn: ScHandler) => void;
+          load: (url: string, opts?: { callback?: () => void }) => void;
           play: () => void;
           pause: () => void;
           seekTo: (ms: number) => void;
@@ -2354,7 +2369,9 @@ test.describe('listening room', () => {
             for (const fn of handlers.get(event) || []) fn(payload);
           };
           const instance: StubWidget = {
+            iframe,
             src: iframe?.src || '',
+            loadCalls: [],
             playCalls: 0,
             pauseCalls: 0,
             paused: true,
@@ -2364,6 +2381,14 @@ test.describe('listening room', () => {
               const list = handlers.get(event) || [];
               list.push(fn);
               handlers.set(event, list);
+            },
+            load(url, opts) {
+              this.loadCalls.push(url);
+              this.paused = true;
+              this.position = 0;
+              setTimeout(() => {
+                opts?.callback?.();
+              }, 10);
             },
             play() {
               this.playCalls += 1;
@@ -2424,17 +2449,19 @@ test.describe('listening room', () => {
       await addLink(host.page, 'https://soundcloud.com/forss/flickermood');
       await addLink(host.page, 'https://soundcloud.com/forss/soulhack');
       await addLink(host.page, 'https://soundcloud.com/tycho/awake');
+      await addLink(host.page, VIDEO_A);
 
       await expect(host.page.locator('#now-title')).toHaveText('Flickermood');
       await host.page.waitForFunction(
         () => {
           const list = (window as unknown as { __scWidgets?: Array<{ playCalls: number; position: number }> }).__scWidgets;
-          return Boolean(list && list.length === 1 && list[0].playCalls >= 1 && list[0].position >= 2000);
+          return Boolean(list && list.length === 1 && list[0].playCalls === 1 && list[0].position >= 2000);
         },
         { timeout: 10_000 },
       );
 
-      // 1. Track 1 finishes while visible -> post-finish rewind SEEK(0) MUST NOT pause Track 2.
+      // 1. Track 1 finishes while visible -> reuses the SAME SoundCloud iframe via widget.load()
+      //    and post-finish rewind SEEK(0) MUST NOT pause Track 2.
       await host.page.evaluate(() => {
         const list = (window as unknown as { __scWidgets: Array<{ __finishLikeSoundCloud: () => void }> }).__scWidgets;
         list[0].__finishLikeSoundCloud();
@@ -2443,50 +2470,92 @@ test.describe('listening room', () => {
       await expect(host.page.locator('#now-title')).toHaveText('Soulhack', { timeout: 10_000 });
       await host.page.waitForFunction(
         () => {
-          const list = (window as unknown as { __scWidgets?: Array<{ playCalls: number; pauseCalls: number; position: number }> }).__scWidgets;
-          return Boolean(list && list.length === 2 && list[1].playCalls >= 1 && list[1].position >= 2000);
+          const list = (window as unknown as { __scWidgets?: Array<{ playCalls: number; loadCalls: string[]; position: number }> }).__scWidgets;
+          return Boolean(list && list.length === 1 && list[0].loadCalls.length === 1 && list[0].playCalls === 2 && list[0].position >= 2000);
         },
         { timeout: 10_000 },
       );
       await host.page.waitForTimeout(250);
       const track2State = await host.page.evaluate(() => {
-        const list = (window as unknown as { __scWidgets: Array<{ playCalls: number; pauseCalls: number; paused: boolean }> }).__scWidgets;
+        const list = (window as unknown as { __scWidgets: Array<{ iframe: HTMLIFrameElement; loadCalls: string[]; playCalls: number; pauseCalls: number; paused: boolean }> }).__scWidgets;
+        const domIframe = document.querySelector('#soundcloud-host iframe');
         const media = (window as unknown as { JukeboxMedia: { getState: () => { playing: boolean; engine: string } } }).JukeboxMedia.getState();
-        return { widget: list[1], media };
+        return {
+          widgetCount: list.length,
+          sameIframe: domIframe === list[0].iframe,
+          loadCalls: list[0].loadCalls,
+          pauseCalls: list[0].pauseCalls,
+          paused: list[0].paused,
+          media,
+        };
       });
-      expect(track2State.widget.pauseCalls).toBe(0);
-      expect(track2State.widget.paused).toBe(false);
+      expect(track2State.widgetCount).toBe(1);
+      expect(track2State.sameIframe).toBe(true);
+      expect(track2State.loadCalls).toEqual(['https://api.soundcloud.com/tracks/100002']);
+      expect(track2State.pauseCalls).toBe(0);
+      expect(track2State.paused).toBe(false);
       expect(track2State.media.playing).toBe(true);
       expect(track2State.media.engine).toBe('soundcloud-iframe');
 
       // 2. Switch to a background tab (document.hidden = true) and finish Track 2:
-      //    DRM-only Track 3 must mount its SoundCloud iframe and keep playing immediately
-      //    while hidden instead of waiting for visibilitychange.
+      //    DRM-only Track 3 must reuse the SAME warm iframe via widget.load() synchronously
+      //    from the prefetch cache and keep playing immediately while hidden.
       await host.page.evaluate(() => {
         (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden?.(true);
         const list = (window as unknown as { __scWidgets: Array<{ __finishLikeSoundCloud: () => void }> }).__scWidgets;
-        list[1].__finishLikeSoundCloud();
+        list[0].__finishLikeSoundCloud();
       });
 
       await expect(host.page.locator('#now-title')).toHaveText('Awake', { timeout: 10_000 });
       await host.page.waitForFunction(
         () => {
-          const list = (window as unknown as { __scWidgets?: Array<{ playCalls: number; position: number }> }).__scWidgets;
-          return Boolean(list && list.length === 3 && list[2].playCalls >= 1 && list[2].position >= 2000);
+          const list = (window as unknown as { __scWidgets?: Array<{ playCalls: number; loadCalls: string[]; position: number }> }).__scWidgets;
+          return Boolean(list && list.length === 1 && list[0].loadCalls.length === 2 && list[0].playCalls === 3 && list[0].position >= 2000);
         },
         { timeout: 10_000 },
       );
       await host.page.waitForTimeout(250);
       const track3State = await host.page.evaluate(() => {
-        const list = (window as unknown as { __scWidgets: Array<{ playCalls: number; pauseCalls: number; paused: boolean }> }).__scWidgets;
+        const list = (window as unknown as { __scWidgets: Array<{ iframe: HTMLIFrameElement; loadCalls: string[]; playCalls: number; pauseCalls: number; paused: boolean }> }).__scWidgets;
+        const domIframe = document.querySelector('#soundcloud-host iframe');
         const media = (window as unknown as { JukeboxMedia: { getState: () => { playing: boolean; engine: string } } }).JukeboxMedia.getState();
-        return { hidden: document.hidden, widget: list[2], media };
+        return {
+          hidden: document.hidden,
+          widgetCount: list.length,
+          sameIframe: domIframe === list[0].iframe,
+          loadCalls: list[0].loadCalls,
+          pauseCalls: list[0].pauseCalls,
+          paused: list[0].paused,
+          media,
+        };
       });
       expect(track3State.hidden).toBe(true);
-      expect(track3State.widget.pauseCalls).toBe(0);
-      expect(track3State.widget.paused).toBe(false);
+      expect(track3State.widgetCount).toBe(1);
+      expect(track3State.sameIframe).toBe(true);
+      expect(track3State.loadCalls).toEqual([
+        'https://api.soundcloud.com/tracks/100002',
+        'https://api.soundcloud.com/tracks/100003',
+      ]);
+      expect(track3State.pauseCalls).toBe(0);
+      expect(track3State.paused).toBe(false);
       expect(track3State.media.playing).toBe(true);
       expect(track3State.media.engine).toBe('soundcloud-iframe');
+      // Prefetched no-transcoding results were cached and reused without redundant fetches.
+      expect(resolveCounts.get('soundcloud:100002')).toBe(1);
+      expect(resolveCounts.get('soundcloud:100003')).toBe(1);
+
+      // 3. Advancing from SoundCloud iframe to a native proxied track tears down the iframe cleanly.
+      await host.page.evaluate(() => {
+        const list = (window as unknown as { __scWidgets: Array<{ __finishLikeSoundCloud: () => void }> }).__scWidgets;
+        list[0].__finishLikeSoundCloud();
+      });
+      await expect(host.page.locator('#now-title')).toHaveText(VIDEO_A_TITLE, { timeout: 10_000 });
+      await host.page.waitForFunction(
+        () => document.querySelectorAll('#soundcloud-host iframe').length === 0
+          && (window as unknown as { JukeboxMedia: { getState: () => { engine: string } } }).JukeboxMedia.getState().engine === 'native',
+        { timeout: 10_000 },
+      );
+
       expect(errors).toEqual([]);
     } finally {
       await closeSession(host.context);
