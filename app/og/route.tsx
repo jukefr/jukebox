@@ -7,11 +7,12 @@ export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
 const palette = {
-  paper: '#110c17',
-  ink: '#f0ecf7',
-  muted: '#aba0be',
-  accent: '#c299ff',
-  accentInk: '#160e22',
+  paper: '#f1f5f8',
+  ink: '#0c0f16',
+  muted: '#494d56',
+  blue: '#5bcefa',
+  pink: '#f5a9b8',
+  mix: '#5789b5',
 };
 
 export function GET(request: Request) {
@@ -25,33 +26,70 @@ export function GET(request: Request) {
           width: '100%',
           height: '100%',
           display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
+          flexDirection: 'row',
           background: palette.paper,
           color: palette.ink,
-          padding: '64px 72px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <div style={{ fontSize: 30, fontWeight: 500, letterSpacing: -0.5 }}>{site.name}</div>
-        </div>
-
         <div
           style={{
+            flex: 1,
             display: 'flex',
-            fontSize: title.length > 60 ? 58 : 72,
-            lineHeight: 1.08,
-            letterSpacing: -1.5,
-            maxWidth: 980,
-            color: palette.ink,
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            padding: '56px 64px',
           }}
         >
-          {title}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <div
+              style={{
+                background: palette.blue,
+                color: palette.ink,
+                padding: '8px 18px',
+                fontSize: 28,
+                fontWeight: 900,
+                letterSpacing: 1,
+                textTransform: 'uppercase',
+              }}
+            >
+              {site.name}
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              fontSize: title.length > 60 ? 54 : 68,
+              fontWeight: 900,
+              lineHeight: 1.04,
+              letterSpacing: -1,
+              textTransform: 'uppercase',
+              maxWidth: 820,
+              color: palette.ink,
+            }}
+          >
+            {title}
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 16,
+              fontSize: 24,
+              color: palette.muted,
+              borderTop: `4px solid ${palette.ink}`,
+              paddingTop: 20,
+            }}
+          >
+            <div>{new URL(site.domain).host}</div>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: 24, color: palette.muted }}>
-          <div style={{ width: 56, height: 3, background: palette.accent }} />
-          <div>{new URL(site.domain).host}</div>
+        <div style={{ width: 220, height: '100%', display: 'flex', flexDirection: 'row' }}>
+          <div style={{ width: 100, height: '100%', background: palette.pink }} />
+          <div style={{ width: 32, height: '100%', background: palette.mix }} />
+          <div style={{ width: 88, height: '100%', background: palette.blue }} />
         </div>
       </div>
     ),

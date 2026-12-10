@@ -1,3 +1,5 @@
+import { fetchSoundCloudApiMeta, fetchSoundCloudPlaylistApi } from './proxy.js';
+
 const SHORT_HOSTS = new Set(['on.soundcloud.com', 'snd.sc']);
 const PAGE_HOSTS = new Set(['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com']);
 const API_TRACK_RE = /^https:\/\/api\.soundcloud\.com\/(?:tracks|playlists)\/\d+$/;
@@ -103,7 +105,7 @@ export function parseSoundCloudCandidate(input) {
   return parseSoundCloudPage(url.href);
 }
 
-async function followShortLink(shortUrl) {
+async function followShortLink(shortUrl, fetchImpl = fetch) {
   let current = shortUrl;
   for (let hop = 0; hop < 4; hop += 1) {
     const url = new URL(current);
@@ -113,7 +115,7 @@ async function followShortLink(shortUrl) {
 
     let response;
     try {
-      response = await fetch(current, {
+      response = await fetchImpl(current, {
         redirect: 'manual',
         signal: AbortSignal.timeout(6000),
         headers: {
@@ -129,7 +131,13 @@ async function followShortLink(shortUrl) {
       const location = response.headers.get('location');
       response.body?.cancel();
       if (!location) return null;
-      const next = new URL(location, current);
+      let next;
+      try {
+        next = new URL(location, current);
+      } catch {
+        return null;
+      }
+      if (next.protocol !== 'http:' && next.protocol !== 'https:') return null;
       if (!SHORT_HOSTS.has(next.hostname.toLowerCase()) && !PAGE_HOSTS.has(next.hostname.toLowerCase())) {
         return null;
       }
@@ -187,28 +195,78 @@ function extractEmbed(html) {
   return { embedUrl: url.href, sourceId: apiUrl };
 }
 
+export async function resolveSoundCloudPage(candidate, { fetchImpl = fetch } = {}) {
+  if (!candidate) return null;
+  if (candidate.short) {
+    return followShortLink(candidate.pageUrl, fetchImpl);
+  }
+  return candidate;
+}
+
+/**
+ * Resolve a SoundCloud playlist (set) URL, including short links that redirect
+ * to a set, and return its playable tracks.
+ */
+export async function fetchSoundCloudPlaylist(
+  candidate,
+  {
+    fetchImpl = fetch,
+    playlistMeta = (url) => fetchSoundCloudPlaylistApi(url, { fetchImpl }),
+  } = {},
+) {
+  const page = await resolveSoundCloudPage(candidate, { fetchImpl });
+  if (!page) {
+    return { ok: false, error: "That SoundCloud link couldn't be resolved." };
+  }
+  return playlistMeta(page.pageUrl);
+}
+
 /**
  * Resolve a SoundCloud short link when needed, then fetch its public oEmbed
- * metadata and the canonical embed URL.
+ * metadata and canonical embed URL. When oEmbed blocks a track because
+ * embedding is disabled, fall back to SoundCloud API v2 so the media proxy
+ * can still stream it.
  */
-export async function fetchSoundCloudMeta(candidate) {
-  let page = candidate;
-
-  if (candidate.short) {
-    page = await followShortLink(candidate.pageUrl);
-    if (!page) {
-      return { ok: false, error: "That SoundCloud link couldn't be resolved." };
-    }
+export async function fetchSoundCloudMeta(
+  candidate,
+  {
+    fetchImpl = fetch,
+    fallbackMeta = (url) => fetchSoundCloudApiMeta(url, { fetchImpl }),
+  } = {},
+) {
+  const page = await resolveSoundCloudPage(candidate, { fetchImpl });
+  if (!page) {
+    return { ok: false, error: "That SoundCloud link couldn't be resolved." };
   }
 
   if (page.playlist) {
-    return { ok: false, error: "SoundCloud playlists aren't supported yet — paste an individual track link." };
+    return { ok: false, isPlaylist: true, pageUrl: page.pageUrl, error: 'That link is a SoundCloud playlist.' };
   }
+
+  const resolveViaApiFallback = async (defaultError) => {
+    const fallback = await fallbackMeta(page.pageUrl);
+    if (fallback?.isPlaylist) {
+      return { ok: false, isPlaylist: true, pageUrl: page.pageUrl, error: 'That link is a SoundCloud playlist.' };
+    }
+    if (fallback?.ok) {
+      return {
+        ok: true,
+        provider: 'soundcloud',
+        sourceId: fallback.sourceId,
+        sourceUrl: page.pageUrl,
+        embedUrl: '',
+        title: cleanText(fallback.title, 200) || 'SoundCloud track',
+        author: cleanText(fallback.author, 120),
+        thumbnail: safeArtwork(fallback.thumbnail),
+      };
+    }
+    return { ok: false, error: fallback?.error || defaultError };
+  };
 
   const endpoint = `https://soundcloud.com/oembed?format=json&url=${encodeURIComponent(page.pageUrl)}`;
   let response;
   try {
-    response = await fetch(endpoint, {
+    response = await fetchImpl(endpoint, {
       signal: AbortSignal.timeout(6000),
       headers: {
         accept: 'application/json',
@@ -219,8 +277,11 @@ export async function fetchSoundCloudMeta(candidate) {
     return { ok: false, error: "Couldn't reach SoundCloud. Try again in a moment." };
   }
 
-  if (response.status === 401 || response.status === 403 || response.status === 404) {
-    return { ok: false, error: 'That SoundCloud track is private, removed, or not embeddable.' };
+  if (response.status === 404) {
+    return { ok: false, error: 'That SoundCloud track is private, removed, or unavailable.' };
+  }
+  if (response.status === 401 || response.status === 403) {
+    return resolveViaApiFallback('That SoundCloud track is private, removed, or not embeddable.');
   }
   if (!response.ok) {
     return { ok: false, error: "Couldn't reach SoundCloud. Try again in a moment." };
@@ -235,10 +296,10 @@ export async function fetchSoundCloudMeta(candidate) {
 
   const embed = extractEmbed(data?.html);
   if (!embed) {
-    return { ok: false, error: "That SoundCloud track can't be embedded." };
+    return resolveViaApiFallback("That SoundCloud track can't be embedded.");
   }
   if (embed.sourceId.includes('/playlists/')) {
-    return { ok: false, error: "SoundCloud playlists aren't supported yet — paste an individual track link." };
+    return { ok: false, isPlaylist: true, pageUrl: page.pageUrl, error: 'That link is a SoundCloud playlist.' };
   }
 
   const author = cleanText(data?.author_name, 120);

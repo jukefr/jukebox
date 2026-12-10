@@ -224,3 +224,274 @@ test.describe('locales', () => {
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
   });
 });
+
+test.describe('dark mode', () => {
+  test('toggles dark mode, updates colors and theme-color, and persists across reloads and routes', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    const toggle = page.getByRole('button', { name: en.common.theme.darkMode });
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+
+    // Clicking the toggle must emit jukebox:theme-change exactly once (no MutationObserver echo).
+    await page.evaluate(() => {
+      (window as typeof window & { __themeEvents?: string[] }).__themeEvents = [];
+      window.addEventListener('jukebox:theme-change', (event) => {
+        const detail = (event as CustomEvent<{ theme?: string }>).detail;
+        (window as typeof window & { __themeEvents?: string[] }).__themeEvents?.push(
+          detail?.theme ?? '',
+        );
+      });
+    });
+
+    await toggle.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(toggle).toHaveAttribute('title', en.common.theme.switchToLight);
+    await page.waitForTimeout(50);
+    expect(
+      await page.evaluate(
+        () => (window as typeof window & { __themeEvents?: string[] }).__themeEvents,
+      ),
+    ).toEqual(['dark']);
+
+    // Home showcase swaps to dark-mode product screenshot and loads cleanly.
+    const darkShowcase = page.locator('[data-slot="room-showcase"] img.theme-img--dark');
+    const lightShowcase = page.locator('[data-slot="room-showcase"] img.theme-img--light');
+    await expect(darkShowcase).toBeVisible();
+    await expect(lightShowcase).toBeHidden();
+    await expect
+      .poll(() =>
+        darkShowcase.evaluate((img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth),
+      )
+      .toBeGreaterThan(0);
+
+    const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(darkBg).not.toBe(lightBg);
+
+    const stored = await page.evaluate(() => localStorage.getItem('jukebox:theme'));
+    expect(stored).toBe('dark');
+
+    const themeColors = await page
+      .locator('meta[name="theme-color"]')
+      .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('content')));
+    expect(themeColors.length).toBeGreaterThan(0);
+    for (const color of themeColors) expect(color).toBe('#0d1018');
+
+    // Persists across full reload with zero console/hydration errors.
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+    // Persists across SPA navigation and locale switch.
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Guides' }).click();
+    await expect(page).toHaveURL(/\/guides$/);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+    await page.goto('/de/faq', { waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const deToggle = page.getByRole('button', { name: de.common.theme.darkMode });
+    await expect(deToggle).toHaveAttribute('aria-pressed', 'true');
+
+    // Toggling back to light restores light stock and persists across reload.
+    await deToggle.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(deToggle).toHaveAttribute('aria-pressed', 'false');
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('follows prefers-color-scheme: dark by default, respects explicit override, and reacts to live OS changes', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ colorScheme: 'dark' });
+    const page = await context.newPage();
+
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const toggle = page.getByRole('button', { name: en.common.theme.darkMode });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => localStorage.getItem('jukebox:theme'))).toBeNull();
+
+    // Live OS switch updates when no explicit preference is saved.
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+    // Explicit toggle overrides dark OS preference and survives reload and OS flips.
+    await toggle.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
+  test('applies dark mode via CSS media query even when JavaScript is disabled', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      colorScheme: 'dark',
+      javaScriptEnabled: false,
+    });
+    const page = await context.newPage();
+    await page.goto('/');
+
+    // In dark mode with JS off, computed body background should be midnight stock (dark),
+    // not cotton-white light stock.
+    const lightCtx = await browser.newContext({
+      colorScheme: 'light',
+      javaScriptEnabled: false,
+    });
+    const lightPage = await lightCtx.newPage();
+    await lightPage.goto('/');
+
+    const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const lightBg = await lightPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(darkBg).not.toBe(lightBg);
+
+    await lightCtx.close();
+    await context.close();
+  });
+
+  test('syncs dark mode across open tabs in the same browser context', async ({ context }) => {
+    const tabA = await context.newPage();
+    const tabB = await context.newPage();
+
+    await tabA.goto('/', { waitUntil: 'networkidle' });
+    await tabB.goto('/faq', { waitUntil: 'networkidle' });
+    await expect(tabB.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    await tabA.getByRole('button', { name: en.common.theme.darkMode }).click();
+    await expect(tabA.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(tabB.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(tabB.getByRole('button', { name: en.common.theme.darkMode })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    await tabA.close();
+    await tabB.close();
+  });
+
+  test('keeps explicit toggle override across OS flips when localStorage is blocked', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ colorScheme: 'dark' });
+    await context.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() {
+          throw new DOMException('The operation is insecure.', 'SecurityError');
+        },
+      });
+    });
+    const page = await context.newPage();
+
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+
+    await page.goto('/faq', { waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+    const toggle = page.getByRole('button', { name: en.common.theme.darkMode });
+    await toggle.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    // Live OS scheme changes must not clobber the user's explicit in-session choice.
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
+  test('reverts to printable light paper and dark ink under print media when dark mode is active', async ({
+    page,
+  }) => {
+    await page.goto('/guides/fix-embedded-playback', { waitUntil: 'networkidle' });
+    const lightPrint = await page.evaluate(() => ({
+      sectionBg: getComputedStyle(document.querySelector('.section')!).backgroundColor,
+      h1Color: getComputedStyle(document.querySelector('h1')!).color,
+      pColor: getComputedStyle(document.querySelector('.prose p')!).color,
+    }));
+
+    await page.getByRole('button', { name: en.common.theme.darkMode }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const darkScreenBg = await page.evaluate(
+      () => getComputedStyle(document.querySelector('.section')!).backgroundColor,
+    );
+    expect(darkScreenBg).not.toBe(lightPrint.sectionBg);
+
+    await page.emulateMedia({ media: 'print' });
+    const darkPrint = await page.evaluate(() => ({
+      sectionBg: getComputedStyle(document.querySelector('.section')!).backgroundColor,
+      h1Color: getComputedStyle(document.querySelector('h1')!).color,
+      pColor: getComputedStyle(document.querySelector('.prose p')!).color,
+    }));
+    expect(darkPrint).toEqual(lightPrint);
+  });
+
+  test('header toggle stays inside 390px and 320px viewports with no overflow across long and RTL locales', async ({
+    browser,
+  }) => {
+    for (const width of [390, 320]) {
+      const context = await browser.newContext({ viewport: { width, height: 844 } });
+      const page = await context.newPage();
+
+      for (const route of ['/', '/es', '/pt', '/ar', '/ur', '/ru', '/de']) {
+        await page.goto(route, { waitUntil: 'networkidle' });
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth,
+        );
+        expect(overflow, `${route}@${width} horizontal overflow`).toBeLessThanOrEqual(0);
+
+        const box = await page.locator('.site-head [data-theme-toggle]').boundingBox();
+        expect(box, `${route}@${width} toggle box`).not.toBeNull();
+        expect(box!.x, `${route}@${width} toggle left`).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width, `${route}@${width} toggle right`).toBeLessThanOrEqual(width);
+
+        if (width === 390 && route === '/') {
+          const brandBox = await page.locator('.site-head .brand').boundingBox();
+          expect(brandBox).not.toBeNull();
+          expect(Math.abs(brandBox!.y + brandBox!.height / 2 - (box!.y + box!.height / 2))).toBeLessThan(8);
+        }
+      }
+
+      await context.close();
+    }
+  });
+});

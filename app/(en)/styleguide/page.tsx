@@ -16,12 +16,12 @@ const colours = [
   { name: 'paper', value: 'var(--color-paper)' },
   { name: 'paper 2', value: 'var(--color-paper-2)' },
   { name: 'paper 3', value: 'var(--color-paper-3)' },
-  { name: 'paper deep', value: 'var(--color-paper-deep)' },
-  { name: 'rule', value: 'var(--color-rule)' },
   { name: 'ink', value: 'var(--color-ink)' },
   { name: 'muted', value: 'var(--color-muted)' },
-  { name: 'accent', value: 'var(--color-accent)' },
-  { name: 'warn', value: 'var(--color-warn)' },
+  { name: 'rule', value: 'var(--color-rule)' },
+  { name: 'pass 1 (trans blue)', value: 'var(--color-accent)' },
+  { name: 'pass 2 (trans pink)', value: 'var(--color-accent-2)' },
+  { name: 'overprint mix', value: 'var(--color-mix)' },
   { name: 'error', value: 'var(--color-error)' },
   { name: 'success', value: 'var(--color-success)' },
 ];
@@ -33,8 +33,7 @@ function Swatch({ name, value }: { name: string; value: string }) {
         style={{
           background: value,
           height: 56,
-          border: 'var(--rule-hair) solid var(--color-rule)',
-          borderRadius: 'var(--radius-part)',
+          border: 'var(--rule-ink) solid var(--color-ink)',
         }}
       />
       <p style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--space-xs)' }}>{name}</p>
@@ -64,13 +63,13 @@ export default function StyleGuidePage() {
       <div id="top" className="wrap" style={{ paddingBlock: 'var(--space-2xl) var(--space-xl)' }}>
         <h1 style={{ marginBottom: 'var(--space-md)' }}>Style guide</h1>
         <p className="lede">
-          The locked Ribbon system for Jukebox. If a page needs something that is not here, add it
+          The locked Overprint system for Jukebox. If a page needs something that is not here, add it
           here first.
         </p>
 
         <p className="muted" style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--space-md)' }}>
-          Internal reference, not in the sitemap. Dark (nocturnal plum) is default; light (alabaster
-          violet) is supported.
+          Internal reference, not in the sitemap. Cotton-white stock (light) with trans blue and
+          trans pink passes is default; midnight stock (dark) is supported.
         </p>
       </div>
 
@@ -89,8 +88,8 @@ export default function StyleGuidePage() {
             ))}
           </div>
           <p className="muted" style={{ marginTop: 'var(--space-md)' }}>
-            One accent per site. Change values in <code>styles/tokens.css</code>, not in a
-            component.
+            Two screenprint ink passes on cotton-white stock. Change values in{' '}
+            <code>styles/tokens.css</code>, not in a component.
           </p>
         </div>
       </section>
@@ -100,13 +99,15 @@ export default function StyleGuidePage() {
           <Head>Type</Head>
           <div className="grid grid--2">
             <div className="cell">
-              <span className="cell__label">Display: Instrument Sans</span>
+              <span className="cell__label">Display: Anybody</span>
               <p
                 style={{
                   fontFamily: 'var(--font-display)',
-                  fontWeight: 400,
+                  fontWeight: 900,
+                  fontStretch: 'var(--display-stretch)',
+                  textTransform: 'uppercase',
                   fontSize: 'var(--text-3xl)',
-                  lineHeight: 1.04,
+                  lineHeight: 1.02,
                   letterSpacing: 'var(--tracking-display)',
                   color: 'var(--color-ink)',
                 }}
@@ -116,18 +117,20 @@ export default function StyleGuidePage() {
               <p
                 style={{
                   fontFamily: 'var(--font-display)',
-                  fontWeight: 500,
+                  fontWeight: 900,
+                  fontStretch: 'var(--display-stretch)',
+                  textTransform: 'uppercase',
                   fontSize: 'var(--text-lg)',
                   color: 'var(--color-ink)',
                 }}
               >
-                Subheadings stay upright and tightly set.
+                Subheadings stay wide and upright.
               </p>
             </div>
             <div className="cell">
-              <span className="cell__label">Body: Figtree</span>
+              <span className="cell__label">Body: Archivo</span>
               <p>
-                Body copy sits at 1rem with 1.6 line height. Long text is capped at 65 characters.
+                Body copy sits at 1rem with 1.55 line height. Long text is capped at 65 characters.
                 Never justify it, never centre more than two lines.
               </p>
               <span className="cell__label" style={{ marginTop: 'var(--space-md)' }}>
@@ -162,7 +165,7 @@ export default function StyleGuidePage() {
             </button>
           </div>
           <p className="muted" style={{ marginTop: 'var(--space-md)' }}>
-            One primary button per screen. Machined pills, 48px tall on marketing pages.
+            One primary button per screen. Flat square ink controls, 48px tall on marketing pages.
           </p>
         </div>
       </section>
@@ -206,8 +209,8 @@ export default function StyleGuidePage() {
                 <textarea id="sg-area" className="textarea" rows={5} placeholder="Paste something" />
               </div>
               <p className="muted">
-                Inputs use a recessed well, a 1px border over 3:1 contrast, and an inset violet focus
-                ring. Default framework shadows are removed.
+                Inputs sit square in a 2px ink outline with a crisp focus ring. Default framework
+                shadows are removed.
               </p>
             </div>
           </div>
@@ -219,12 +222,15 @@ export default function StyleGuidePage() {
           <Head>Layout</Head>
           <div className="grid grid--3">
             <div className="cell">
-              <h3>Hairline grid</h3>
-              <p>One-pixel rules in the line token. Reading sections stay calm and unboxed.</p>
+              <h3>Four-pixel press bar</h3>
+              <p>Ink press bars open each major band; hairlines part rows cleanly.</p>
             </div>
             <div className="cell">
-              <h3>Cells, not cards</h3>
-              <p>Padding follows the 4px scale. A cell holds text, a number or a form.</p>
+              <h3>Two-pass fills</h3>
+              <p>
+                Trans blue and pink print flat over white stock, crossing to periwinkle where they
+                meet.
+              </p>
             </div>
             <div className="cell">
               <h3>One breakpoint</h3>
@@ -271,7 +277,7 @@ export default function StyleGuidePage() {
             <h3>Subheading</h3>
             <p>
               Subheadings are smaller than section headings. Body links are{' '}
-              <a href="#top">accent coloured</a> with an offset underline.
+              <a href="#top">ink with a sky-blue underline</a> that turns solid on hover.
             </p>
             <ul>
               <li>Lists use accent markers.</li>

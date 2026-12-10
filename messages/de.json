@@ -3,6 +3,11 @@
     "tagline": "Eine gemeinsame YouTube- und SoundCloud-Warteschlange mit serverseitigen Räumen und Wiedergabe in jedem Browser.",
     "description": "Starte einen Raum, teile einen Link und baue eine gemeinsame YouTube- und SoundCloud-Warteschlange auf. Jeder Gast spielt denselben Titel im eigenen Browser ab, und Räume überstehen einen Neustart.",
     "skipToContent": "Zum Inhalt springen",
+    "theme": {
+      "darkMode": "Dunkelmodus",
+      "switchToDark": "Zum Dunkelmodus wechseln",
+      "switchToLight": "Zum Hellmodus wechseln"
+    },
     "nav": {
       "main": "Hauptmenü",
       "language": "Sprache",
@@ -50,7 +55,7 @@
       "roomsLabel": "Räume",
       "roomsValue": "Laufen nach 48 Stunden Inaktivität ab",
       "queueLabel": "Warteschlange",
-      "queueValue": "100 Einträge, 15 pro Minute",
+      "queueValue": "Kein Eintragslimit, gemeinsam im Raum",
       "accountsLabel": "Konten",
       "accountsValue": "Keine",
       "playbackLabel": "Wiedergabe",
@@ -119,7 +124,7 @@
       },
       "add": {
         "q": "Was kann ich hinzufügen?",
-        "a": "Öffentliche YouTube-Videos und einzelne SoundCloud-Titel. SoundCloud-Sets und Playlists werden abgelehnt, füge jeweils einen Titel ein."
+        "a": "Öffentliche YouTube-Videos, SoundCloud-Tracks sowie YouTube- und SoundCloud-Playlists. Bei einer Playlist startet eine Ja/Nein-Abstimmung, die eine Mehrheit der aktuell im Raum angemeldeten Personen braucht."
       },
       "audio": {
         "q": "Warum spielt jeder Browser seinen eigenen Ton ab?",
@@ -151,7 +156,7 @@
       },
       "add": {
         "q": "Was kann ich einem Raum hinzufügen?",
-        "a": "Öffentliche YouTube-Videos und einzelne SoundCloud-Titel. SoundCloud-Sets, Playlists und private Titel werden abgelehnt. YouTube-Videos, die kein Einbetten erlauben, scheitern im Player."
+        "a": "Öffentliche YouTube-Videos, SoundCloud-Tracks sowie YouTube- und SoundCloud-Playlists, auch wenn Einbetten deaktiviert ist (Wiedergabe über den Raum-Medienproxy). Playlists lösen eine Ja/Nein-Abstimmung aus und werden aufgenommen, sobald die Mehrheit der aktuell anwesenden Personen zustimmt. Private oder altersbeschränkte Videos sowie nicht einbettbare Livestreams werden abgelehnt."
       },
       "muted": {
         "q": "Warum startet jeder Browser stumm?",
@@ -167,7 +172,7 @@
       },
       "limits": {
         "q": "Wie viele Einträge passen in einen Raum?",
-        "a": "100 Einträge inklusive des aktuellen, und 15 Hinzufügungen pro Person und Minute und Raum. Die Grenzen gelten pro Raum, nicht pro Konto."
+        "a": "Es gibt kein festes Limit für die Länge der Warteschlange. Füge so viele YouTube-Videos und SoundCloud-Tracks hinzu, wie du willst; Räume laufen nach 48 Stunden ohne Aktivität ab."
       },
       "phone": {
         "q": "Kann ich es am Handy benutzen?",
@@ -194,7 +199,7 @@
     "eyebrow": "Über",
     "title": "Eine Warteschlange für einen Raum voller *verschiedener Geräte*.",
     "lede": "Jukebox hält eine Warteschlange und eine Wiedergabeposition auf dem Server. Jeder Browser betreibt seinen eigenen YouTube- oder SoundCloud-Player, die Gruppe bleibt also zusammen, ohne gemeinsamen Audiostream.",
-    "body": "## Was es macht\n\nEine Person startet einen Raum und teilt einen sechsstelligen Code oder einen Link. Wer den Link hat, kann öffentliche YouTube-Videos und einzelne SoundCloud-Titel hinzufügen. Warteschlange, aktueller Eintrag und Wiedergabeanker liegen auf dem Server und gehen über Socket.IO an jeden verbundenen Client.\n\nDer Player des Hosts ist die Uhr. Er meldet Abspielen, Pause, Springen und das Ende eines Titels. Gäste folgen diesem Anker und korrigieren die Abweichung. Jeder Gast hat weiterhin seine eigene Lautstärke und muss einmal tippen, bevor der Browser Ton erlaubt.\n\n## Warum die Wiedergabe nicht gestreamt wird\n\nEin gemeinsamer Stream hieße, die Medien der Anbieter auf dem Server herunterzuladen oder neu zu kodieren und an jeden Hörer zu senden. Das kostet Bandbreite, wirft Lizenzfragen auf und schafft einen einzelnen Ausfallpunkt. Es zerstört auch die Player der Anbieter. Jukebox nimmt den kleineren Weg: Der Server hält den Zustand, der Browser hält das Medium.\n\n## Was gespeichert wird\n\nRäume liegen in einer JSON-Datei auf dem Server, atomar geschrieben, damit ein Absturz keine halbe Datei hinterlässt. Es gibt keine Datenbank und keine Kontotabelle. Anzeigenamen und die hinzugefügten Links gehören zum Raum und sind für alle mit dem Raumcode sichtbar. Ein Raum wird nach 48 Stunden ohne Aktivität entfernt.\n\n## Was bewusst weggelassen wird\n\n- Keine Konten, Passwörter oder Profile.\n- Keine Mediendownloads oder erneutes Hosting auf dem Server.\n- Keine Playlists oder Sets. Ein Titel pro Link.\n- Keine Moderation über die Host-Rolle hinaus. Der Link ist die Einladung.\n- Keine Analyse und keine Werbung, solange die Seite gebaut wird.\n\n## Woher es kommt\n\nJukebox ist ein eigener Nachbau der Hörraum-Teile von Katebox. Raumserver, Regeln der Warteschlange und Browser-Player wurden mit Erlaubnis des Rechteinhabers übernommen. Die Hinweisdatei nennt die Revision und die beiden eingebundenen MIT-Bibliotheken.\n\nLies [wie du einen Raum startest](/guides/start-a-listening-room) oder [schreib eine Nachricht](/contact)."
+    "body": "## Was es macht\n\nEine Person startet einen Raum und teilt einen sechsstelligen Code oder einen Link. Wer den Link hat, kann öffentliche YouTube-Videos und SoundCloud-Titel hinzufügen oder YouTube- und SoundCloud-Playlists zur Abstimmung im Raum vorschlagen. Warteschlange, aktueller Eintrag und Wiedergabeanker liegen auf dem Server und gehen über Socket.IO an jeden verbundenen Client.\n\nDer Player des Hosts ist die Uhr. Er meldet Abspielen, Pause, Springen und das Ende eines Titels. Gäste folgen diesem Anker und korrigieren die Abweichung. Jeder Gast hat weiterhin seine eigene Lautstärke und muss einmal tippen, bevor der Browser Ton erlaubt.\n\n## Warum die Wiedergabe nicht gestreamt wird\n\nEin gemeinsamer Stream hieße, die Medien der Anbieter auf dem Server herunterzuladen oder neu zu kodieren und an jeden Hörer zu senden. Das kostet Bandbreite, wirft Lizenzfragen auf und schafft einen einzelnen Ausfallpunkt. Es zerstört auch die Player der Anbieter. Jukebox nimmt den kleineren Weg: Der Server hält den Zustand, der Browser hält das Medium.\n\n## Was gespeichert wird\n\nRäume liegen in einer JSON-Datei auf dem Server, atomar geschrieben, damit ein Absturz keine halbe Datei hinterlässt. Es gibt keine Datenbank und keine Kontotabelle. Anzeigenamen und die hinzugefügten Links gehören zum Raum und sind für alle mit dem Raumcode sichtbar. Ein Raum wird nach 48 Stunden ohne Aktivität entfernt.\n\n## Was bewusst weggelassen wird\n\n- Keine Konten, Passwörter oder Profile.\n- Keine Mediendownloads oder erneutes Hosting auf dem Server.\n- Keine Playlists oder Sets. Ein Titel pro Link.\n- Keine Moderation über die Host-Rolle hinaus. Der Link ist die Einladung.\n- Keine Analyse und keine Werbung, solange die Seite gebaut wird.\n\n## Woher es kommt\n\nJukebox ist ein eigener Nachbau der Hörraum-Teile von Katebox. Raumserver, Regeln der Warteschlange und Browser-Player wurden mit Erlaubnis des Rechteinhabers übernommen. Die Hinweisdatei nennt die Revision und die beiden eingebundenen MIT-Bibliotheken.\n\nLies [wie du einen Raum startest](/guides/start-a-listening-room) oder [schreib eine Nachricht](/contact)."
   },
   "contact": {
     "metaTitle": "Kontakt · {name}",
@@ -238,12 +243,12 @@
       "share-a-music-queue": {
         "title": "Eine Musik-Warteschlange teilen",
         "description": "Füge YouTube- und SoundCloud-Links hinzu, sortiere per Ziehen oder Tastatur um und nutze die Zufallswiedergabe, ohne die Reihenfolge zu verlieren.",
-        "body": "Die Warteschlange ist der Teil, den alle anfassen. Die Regeln sind klein, erklären aber den meisten Wirrwarr in einem vollen Raum.\n\n## Einen Link hinzufügen\n\nFüge einen YouTube-Link vom Typ watch, share, shorts oder live ein. Eine reine el-stellige Video-ID funktioniert auch. Bei SoundCloud fügst du die Seite eines Titels ein, kein Set und keine Playlist.\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://youtu.be/dQw4w9WgXcQ\nhttps://soundcloud.com/forss/flickermood\n```\n\nDer Server fragt den Anbieter nach Titel, Autor und Cover. Ein API-Schlüssel ist nicht im Spiel. Der erste Eintrag in einem leeren Raum startet sofort. Spätere Einträge warten in der Warteschlange.\n\nEin Duplikat wird anhand von Anbieter und Quell-ID abgelehnt, nicht anhand der genauen URL. Ein Share-Link mit Tracking-Parametern ist derselbe Titel.\n\n## Per Ziehen oder Tastatur umsortieren\n\nZieh am Griff oder am Cover, um einen Eintrag zu verschieben. Am Handy kurz gedrückt halten, bevor du ziehst. Der fokussierte Griff reagiert auch auf `ArrowUp` und `ArrowDown`, das ist der einzige Weg, mit der Tastatur umzusortieren.\n\nDie neue Reihenfolge geht an den Server und wird an jeden Client geschickt. Wenn sich die Warteschlange während des Ziehens geändert hat, lehnt der Server die veraltete Reihenfolge ab und die Liste springt zurück.\n\n## Zufallswiedergabe\n\nDie Zufallswiedergabe mischt die wartende Warteschlange und behält die alte Reihenfolge im Speicher. Ausschalten stellt sie wieder her. Einträge, die während der Zufallswiedergabe hinzukommen, landen am Ende der wiederhergestellten Warteschlange. Wer einen Eintrag von Hand zieht, verlässt die Zufallswiedergabe und behält die gewählte Reihenfolge.\n\n## Einen Eintrag entfernen\n\nEin Gast kann alles entfernen, was er hinzugefügt hat. Der Host kann alles entfernen. Das Entfernen des aktuellen Eintrags rückt zum nächsten vor. Das Entfernen eines wartenden Eintrags lässt den aktuellen Titel unberührt.\n\n## Grenzen\n\n- 100 Einträge pro Raum, inklusive des aktuellen.\n- 15 Hinzufügungen pro Person und Minute und Raum.\n- Räume laufen nach 48 Stunden ohne Aktivität ab.\n\nDie Grenzen verhindern, dass eine Person die Warteschlange füllt oder den oEmbed-Endpunkt eines Anbieters malträtiert. Ein Moderationssystem sind sie nicht. Behandle den Raumlink wie eine Party-Einladung.\n\nWeiter: [eingebettete Wiedergabe reparieren](/guides/fix-embedded-playback) oder zurück zum [Starten eines Raums](/guides/start-a-listening-room)."
+        "body": "Die Warteschlange ist der Teil, den alle anfassen. Die Regeln sind klein, erklären aber den meisten Wirrwarr in einem vollen Raum.\n\n## Einen Link hinzufügen\n\nFüge einen YouTube-Link vom Typ watch, share, shorts, live oder playlist ein. Eine reine elfstellige Video-ID funktioniert auch. Bei SoundCloud fügst du die Seite eines Titels oder einen Set-Link ein.\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://www.youtube.com/playlist?list=PL...\nhttps://soundcloud.com/forss/flickermood\nhttps://soundcloud.com/forss/sets/soulhack\n```\n\nDer Server fragt den Anbieter nach Titel, Autor und Cover. Ein API-Schlüssel ist nicht im Spiel. Einzelne Titel landen direkt in der Warteschlange, und der erste Eintrag in einem leeren Raum startet sofort. Playlists öffnen eine Ja/Nein-Abstimmung für alle aktuell im Raum verbundenen Personen und werden aufgenommen, sobald eine echte Mehrheit zustimmt.\n\nEin Duplikat wird anhand von Anbieter und Quell-ID abgelehnt, nicht anhand der genauen URL. Ein Share-Link mit Tracking-Parametern ist derselbe Titel.\n\n## Per Ziehen oder Tastatur umsortieren\n\nZieh am Griff oder am Cover, um einen Eintrag zu verschieben. Am Handy kurz gedrückt halten, bevor du ziehst. Der fokussierte Griff reagiert auch auf `ArrowUp` und `ArrowDown`, das ist der einzige Weg, mit der Tastatur umzusortieren.\n\nDie neue Reihenfolge geht an den Server und wird an jeden Client geschickt. Wenn sich die Warteschlange während des Ziehens geändert hat, lehnt der Server die veraltete Reihenfolge ab und die Liste springt zurück.\n\n## Zufallswiedergabe\n\nDie Zufallswiedergabe mischt die wartende Warteschlange und behält die alte Reihenfolge im Speicher. Ausschalten stellt sie wieder her. Einträge, die während der Zufallswiedergabe hinzukommen, landen am Ende der wiederhergestellten Warteschlange. Wer einen Eintrag von Hand zieht, verlässt die Zufallswiedergabe und behält die gewählte Reihenfolge.\n\n## Einen Eintrag entfernen\n\nEin Gast kann alles entfernen, was er hinzugefügt hat. Der Host kann alles entfernen. Das Entfernen des aktuellen Eintrags rückt zum nächsten vor. Das Entfernen eines wartenden Eintrags lässt den aktuellen Titel unberührt.\n\n## Grenzen\n\n- Kein festes Limit für die Länge der Warteschlange.\n- Räume laufen nach 48 Stunden ohne Aktivität ab.\n\nÜber die Host-Rolle hinaus gibt es keine Moderation. Behandle den Raumlink wie eine Party-Einladung.\n\nWeiter: [eingebettete Wiedergabe reparieren](/guides/fix-embedded-playback) oder zurück zum [Starten eines Raums](/guides/start-a-listening-room)."
       },
       "fix-embedded-playback": {
         "title": "Eingebettete Wiedergabe reparieren",
         "description": "Warum ein Titel stumm bleibt, warum ein Video das Einbetten verweigert und was du probieren solltest, bevor du überspringst.",
-        "body": "Die meisten Wiedergabebeschwerden kommen vom Browser, nicht von der Warteschlange. Hier sind die häufigen, in der Reihenfolge, in der sie sich zu prüfen lohnen.\n\n## Der Raum spielt, aber dieser Browser ist stumm\n\nBrowser blockieren Audio, bis die Seite einen echten Klick oder ein echtes Antippen hatte. Jukebox startet jeden Player stumm und zeigt eine Pille **Ton antippen** über der Bühne. Tippe sie einmal auf jedem Gerät an. Danach folgen Play und Pause dem Raum.\n\nDer Lautstärkeregler gilt pro Gerät und wird im lokalen Speicher gemerkt. Prüf ihn, bevor du den Titel verantwortlich machst.\n\n## YouTube meldet, dass der Eigentümer das Einbetten nicht erlaubt\n\nManche Videos sind auf die YouTube-Seite beschränkt. Der Raum kann das nicht umgehen. Der Player des Hosts meldet den Fehler und springt nach einem Moment zum nächsten Eintrag. Wenn die ganze Warteschlange betroffen ist, füge einen anderen Upload desselben Videos hinzu oder nutze einen SoundCloud-Titel.\n\nPrivate, entfernte und altersbeschränkte Videos scheitern genauso. Ein Video, das in einem normalen Tab läuft, kann ein iframe trotzdem verweigern.\n\n## Ein SoundCloud-Link wird abgelehnt\n\nSets und Playlists werden nicht unterstützt. Nimm die Seite des einzelnen Titels. Ein privater oder nicht einbettbarer Titel wird abgelehnt, wenn der Server seine oEmbed-Daten anfragt. Die Warteschlange meldet im Formularfehler, welcher der beiden Fälle vorliegt.\n\n## Der Host-Tab wurde geschlossen\n\nDie Wiedergabe friert ein, wenn der Host die Verbindung verliert. Die Warteschlange bleibt. Ein Gast kann **Übernehmen** drücken und dann Play, um von der eingefrorenen Position weiterzumachen. Nach 30 Sekunden wird der am längsten anwesende Gast automatisch Host.\n\n## Das Handy öffnet die Einladung nicht\n\nEin QR-Code, der auf `localhost` oder `127.0.0.1` zeigt, funktioniert nur auf der Maschine, die den Server betreibt. Nimm die Netzwerkadresse der Maschine im selben Wi-Fi oder die öffentliche HTTPS-Adresse. Der QR-Dialog warnt, wenn die Adresse lokal ist.\n\n## SoundCloud braucht ein Antippen mehr\n\nDas SoundCloud-Widget ist ein iframe. Manche Browser brauchen nach dem ersten Antippen eine zweite Interaktion, besonders auf iOS. Wenn der Titel lädt, aber nicht startet, drück einmal auf das Play-Element. Der Raum hält ihn danach synchron.\n\n## Immer noch festgefahren\n\nÜberspringe den Eintrag und füg ihn neu hinzu. Wenn es zweimal scheitert, liegt es fast sicher an der Quelle, nicht am Raum. Die [FAQ](/faq) hat die kürzere Fassung dieser Antworten.\n\nZurück zum [Teilen einer Musik-Warteschlange](/guides/share-a-music-queue)."
+        "body": "Die meisten Wiedergabebeschwerden kommen vom Browser, nicht von der Warteschlange. Hier sind die häufigen, in der Reihenfolge, in der sie sich zu prüfen lohnen.\n\n## Der Raum spielt, aber dieser Browser ist stumm\n\nBrowser blockieren Audio, bis die Seite einen echten Klick oder ein echtes Antippen hatte. Jukebox startet jeden Player stumm und zeigt eine Pille **Ton antippen** über der Bühne. Tippe sie einmal auf jedem Gerät an. Danach folgen Play und Pause dem Raum.\n\nDer Lautstärkeregler gilt pro Gerät und wird im lokalen Speicher gemerkt. Prüf ihn, bevor du den Titel verantwortlich machst.\n\n## YouTube meldet, dass der Eigentümer das Einbetten nicht erlaubt\n\nÖffentliche YouTube-Videos mit deaktivierter iframe-Einbettung laufen über den Medien-Proxy des Raums statt über das YouTube-iframe. Nur private, entfernte, alters- oder regionsbeschränkte Videos sowie nicht einbettbare Livestreams scheitern. In diesem Fall meldet der Host den Fehler und springt nach einem Moment zum nächsten Eintrag.\n\n## Ein SoundCloud-Link wird abgelehnt\n\nÖffentliche SoundCloud-Titel und -Sets werden unterstützt. Öffentliche Sets starten eine Raum-Abstimmung, damit eine Mehrheit der verbundenen Zuhörer zustimmt, bevor die Titel in die Warteschlange kommen. Öffentliche Titel ohne Einbettung landen trotzdem in der Warteschlange und laufen über den Medien-Proxy, solange ein abspielbarer Stream vorliegt. Private, entfernte, gesperrte oder rein DRM-geschützte Titel werden mit einem Hinweis im Formularfehler abgelehnt.\n\n## Der Host-Tab wurde geschlossen\n\nDie Wiedergabe friert ein, wenn der Host die Verbindung verliert. Die Warteschlange bleibt. Ein Gast kann **Übernehmen** drücken und dann Play, um von der eingefrorenen Position weiterzumachen. Nach 30 Sekunden wird der am längsten anwesende Gast automatisch Host.\n\n## Das Handy öffnet die Einladung nicht\n\nEin QR-Code, der auf `localhost` oder `127.0.0.1` zeigt, funktioniert nur auf der Maschine, die den Server betreibt. Nimm die Netzwerkadresse der Maschine im selben Wi-Fi oder die öffentliche HTTPS-Adresse. Der QR-Dialog warnt, wenn die Adresse lokal ist.\n\n## SoundCloud braucht ein Antippen mehr\n\nDas SoundCloud-Widget ist ein iframe. Manche Browser brauchen nach dem ersten Antippen eine zweite Interaktion, besonders auf iOS. Wenn der Titel lädt, aber nicht startet, drück einmal auf das Play-Element. Der Raum hält ihn danach synchron.\n\n## Immer noch festgefahren\n\nÜberspringe den Eintrag und füg ihn neu hinzu. Wenn es zweimal scheitert, liegt es fast sicher an der Quelle, nicht am Raum. Die [FAQ](/faq) hat die kürzere Fassung dieser Antworten.\n\nZurück zum [Teilen einer Musik-Warteschlange](/guides/share-a-music-queue)."
       }
     }
   },
@@ -276,7 +281,7 @@
     "youtubeVideo": "YouTube-Video",
     "artwork": "Cover",
     "stageYours": "Die Bühne gehört dir",
-    "stageSub": "Füg einen YouTube- oder SoundCloud-Link in die Warteschlange ein, dann startet er hier.",
+    "stageSub": "Füge einen YouTube- oder SoundCloud-Link oder eine Playlist in die Warteschlange ein und die Wiedergabe startet hier.",
     "tapForSound": "Ton antippen",
     "tapToPlay": "Zum Abspielen tippen",
     "nowPlaying": "Läuft gerade",
@@ -299,11 +304,11 @@
     "useNetworkAddress": "Nimm eine Netzwerk- oder öffentliche Adresse",
     "tapToEnlarge": "Zum Vergrößern tippen",
     "showLargerQr": "Größeren QR-Code zeigen",
-    "linkPlaceholder": "YouTube- oder SoundCloud-Link…",
-    "linkLabel": "YouTube- oder SoundCloud-Link",
+    "linkPlaceholder": "YouTube- oder SoundCloud-Link oder Playlist...",
+    "linkLabel": "YouTube- oder SoundCloud-Link oder Playlist",
     "addToQueue": "Zur Warteschlange",
     "queueEmptyTitle": "Warteschlange ist leer",
-    "queueEmptyBody": "Füg oben einen YouTube- oder SoundCloud-Link ein. Jeder im Raum kann einen hinzufügen.",
+    "queueEmptyBody": "Füge oben einen YouTube- oder SoundCloud-Link oder eine Playlist ein. Alle im Raum können etwas hinzufügen.",
     "everyoneCanAdd": "Jeder kann hinzufügen und umsortieren.",
     "hostControls": "Der Host steuert die Wiedergabe.",
     "youControl": "Du steuerst die Wiedergabe.",
@@ -367,6 +372,9 @@
     "hostTitle": "{name} (Host)",
     "avatarTitle": "{name} · Host",
     "avatarSelf": " (du). Klick, um deinen Namen zu ändern",
+    "hostBadge": "Host",
+    "youBadge": "Du",
+    "morePeopleAria": "{count} weitere in diesem Raum",
     "dragToReorder": "Zum Umsortieren ziehen",
     "reorderAria": "{title} umsortieren. Nutze die Pfeiltasten hoch und runter, um es zu verschieben.",
     "playNow": "Jetzt abspielen",
@@ -378,6 +386,45 @@
     "queueWaiting": {
       "one": "{count} Titel wartet",
       "other": "{count} Titel warten"
-    }
+    },
+    "youtube": "YouTube",
+    "miniPlayer": "Mini-Player",
+    "miniView": "Kompaktansicht",
+    "expandPlayer": "Player vergrößern",
+    "pictureInPicture": "Bild-in-Bild",
+    "exitPictureInPicture": "Bild-in-Bild beenden",
+    "pipFailed": "Bild-in-Bild konnte nicht geöffnet werden.",
+    "keepAwake": "Bildschirm aktiv halten",
+    "allowScreenLock": "Bildschirmsperre erlauben",
+    "keepAwakeEnabled": "Der Bildschirm bleibt während der Wiedergabe aktiv.",
+    "keepAwakeDisabled": "Der Bildschirm kann sich normal sperren.",
+    "playlistVotesRegion": "Playlist-Abstimmungen",
+    "playlistVoteEyebrow": "Playlist-Abstimmung",
+    "playlistFallback": "Playlist",
+    "playlistProposedBy": "Vorgeschlagen von {name}",
+    "playlistUpFirst": "Zuerst dabei: {titles}",
+    "playlistTrackCount": {
+      "one": "{count} Titel",
+      "other": "{count} Titel"
+    },
+    "playlistVoteProgress": "{yes} von {needed} Ja nötig · {no} Nein · {total} im Raum",
+    "playlistVoteYes": "Ja",
+    "playlistVoteNo": "Nein",
+    "playlistVoteYesAria": "Mit Ja für das Hinzufügen von {title} stimmen",
+    "playlistVoteNoAria": "Mit Nein gegen das Hinzufügen von {title} stimmen",
+    "playlistVoteSecondsLeft": "{seconds}s",
+    "playlistVoteStarted": "Abstimmung für {title} gestartet.",
+    "playlistVoteFailed": "Deine Stimme konnte nicht gespeichert werden.",
+    "playlistAddedTracks": {
+      "one": "{count} Titel aus {title} hinzugefügt.",
+      "other": "{count} Titel aus {title} hinzugefügt."
+    },
+    "playlistVoteAccepted": {
+      "one": "Playlist angenommen: {count} Titel aus {title} hinzugefügt.",
+      "other": "Playlist angenommen: {count} Titel aus {title} hinzugefügt."
+    },
+    "playlistVoteAllQueued": "Playlist angenommen, aber alle Titel aus {title} sind schon in der Warteschlange.",
+    "playlistVoteRejected": "Playlist abgelehnt: {title} wurde nicht hinzugefügt.",
+    "playlistVoteExpired": "Abstimmung abgelaufen: {title} wurde nicht hinzugefügt."
   }
 }

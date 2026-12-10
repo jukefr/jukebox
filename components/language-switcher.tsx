@@ -15,7 +15,7 @@ import {
  * The path is taken from `usePathname` and its locale prefix stripped, so the
  * switcher works on the home page, a guide and a room alike.
  */
-function currentPath(pathname: string, locale: Locale): string {
+export function currentPath(pathname: string, locale: Locale): string {
   if (locale === DEFAULT_LOCALE) return pathname || '/';
   const prefix = `/${locale}`;
   if (pathname === prefix) return '/';
@@ -27,30 +27,50 @@ export function LanguageSwitcher({
   locale,
   locales,
   label,
+  path: explicitPath,
+  fullReload = false,
 }: {
   locale: Locale;
   locales: Locale[];
   label: string;
+  path?: string;
+  fullReload?: boolean;
 }) {
   const pathname = usePathname();
-  const path = currentPath(pathname, locale);
+  const path = explicitPath ?? currentPath(pathname, locale);
 
   return (
     <nav className="lang-switch" aria-label={label}>
       <ul>
         {locales.map((available) => {
           const info = LOCALE_INFO[available];
+          const href = localePath(available, path);
+          const isCurrent = available === locale;
           return (
             <li key={available}>
-              <Link
-                href={localePath(available, path)}
-                hrefLang={available}
-                lang={available}
-                dir={info.dir}
-                aria-current={available === locale ? 'page' : undefined}
-              >
-                {info.label}
-              </Link>
+              {fullReload ? (
+                <a
+                  href={href}
+                  hrefLang={available}
+                  lang={available}
+                  dir={info.dir}
+                  data-room-locale-link=""
+                  aria-current={isCurrent ? 'page' : undefined}
+                  onClick={isCurrent ? (event) => event.preventDefault() : undefined}
+                >
+                  {info.label}
+                </a>
+              ) : (
+                <Link
+                  href={href}
+                  hrefLang={available}
+                  lang={available}
+                  dir={info.dir}
+                  aria-current={isCurrent ? 'page' : undefined}
+                >
+                  {info.label}
+                </Link>
+              )}
             </li>
           );
         })}

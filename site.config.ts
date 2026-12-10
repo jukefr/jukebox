@@ -13,10 +13,11 @@ export const site = {
   locale: 'en',
 
   /**
-   * "dark" or "light". Every component reads the tokens in styles/tokens.css,
-   * so both themes stay coherent. Pick one per site and keep it.
+   * Default stock when neither a saved preference nor `prefers-color-scheme: dark`
+   * applies. Every component reads the tokens in styles/tokens.css, so light
+   * ("cotton-white") and dark ("midnight-stock") stay coherent.
    */
-  theme: 'dark' as 'dark' | 'light',
+  theme: 'light' as 'dark' | 'light',
 
   nav: [
     { href: '/', label: 'Home' },

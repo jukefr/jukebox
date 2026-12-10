@@ -49,7 +49,7 @@ export function SiteShell({
       <a className="skip-link" href="#main">
         {t.common.skipToContent}
       </a>
-      <SiteHeader items={items} label={t.common.nav.main} />
+      <SiteHeader items={items} label={t.common.nav.main} themeCopy={t.common.theme} />
       <main id="main">
         <NotFoundProvider locale={locale} copy={t.common.notFound}>{children}</NotFoundProvider>
       </main>

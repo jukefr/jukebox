@@ -2,6 +2,9 @@ import type { ReactNode } from 'react';
 
 import { localePath, type Locale } from '@/lib/i18n/locales';
 import type { Messages } from '@/lib/i18n/messages';
+import { LanguageSwitcher } from '@/components/language-switcher';
+import { RoomLanguagePicker } from '@/components/room-language-picker';
+import { ThemeToggle, type ThemeCopy } from '@/components/theme-toggle';
 import { VanillaScript } from '@/components/vanilla-script';
 
 type RoomMessages = Messages['room'];
@@ -66,6 +69,24 @@ const icons: Record<string, ReactNode> = {
       <path d="M3 21l7-7" />
     </>
   ),
+  mini: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <rect x="11" y="11" width="7" height="6" rx="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  pip: (
+    <>
+      <path d="M21 9V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5" />
+      <rect x="12" y="12" width="9" height="7" rx="1.5" />
+    </>
+  ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </>
+  ),
   close: <path d="m6 6 12 12M18 6 6 18" />,
   cloud: (
     <path d="M17.5 18.5H7a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5a4.5 4.5 0 0 1-.5 9Z" />
@@ -96,7 +117,21 @@ function Icon({ name, size = 18 }: { name: keyof typeof icons; size?: number }) 
   );
 }
 
-export function JukeboxRoom({ locale, t }: { locale: Locale; t: RoomMessages }) {
+export function JukeboxRoom({
+  locale,
+  locales,
+  languageLabel,
+  roomPath,
+  t,
+  themeCopy,
+}: {
+  locale: Locale;
+  locales: Locale[];
+  languageLabel: string;
+  roomPath: string;
+  t: RoomMessages;
+  themeCopy: ThemeCopy;
+}) {
   return (
     <div className="jb-room">
       {process.env['JUKEBOX_TEST_MODE'] === '1' ? (
@@ -118,14 +153,26 @@ export function JukeboxRoom({ locale, t }: { locale: Locale; t: RoomMessages }) 
             <span id="room-code">······</span>
             <Icon name="copy" size={13} />
           </button>
-          <span className="conn is-live" id="conn" title={t.connected}>
+          <span className="conn is-reconnecting" id="conn" title={t.connectingToRoom}>
             <span className="conn-dot" />
-            <span className="conn-label">{t.live}</span>
+            <span className="conn-label">{t.connecting}</span>
           </span>
         </div>
 
         <div className="room-header-right">
           <div className="presence" id="presence" role="group" aria-label={t.peopleInRoom} />
+          <div className="presence-popover" id="presence-popover" hidden />
+        </div>
+
+        <div className="room-header-actions">
+          <RoomLanguagePicker
+            locale={locale}
+            locales={locales}
+            label={languageLabel}
+            path={roomPath}
+            popoverId="room-lang-popover"
+          />
+          <ThemeToggle copy={themeCopy} variant="room" />
         </div>
       </header>
 
@@ -152,9 +199,20 @@ export function JukeboxRoom({ locale, t }: { locale: Locale; t: RoomMessages }) 
             </button>
           </div>
 
-          <div className="player-card">
+          <div
+            className="playlist-votes"
+            id="playlist-votes"
+            role="region"
+            aria-label={t.playlistVotesRegion}
+            hidden
+          />
+
+          <div className="player-card" id="player-card">
             <div className="player-frame" id="player-frame">
               <div className="youtube-player" id="youtube-player" />
+              <audio className="native-audio" id="native-audio" preload="auto" />
+              <video className="native-video" id="native-video" playsInline muted preload="auto" hidden />
+              <video className="pip-video" id="pip-video" playsInline muted aria-hidden="true" />
 
               <div className="audio-stage" id="audio-stage" hidden>
                 <img className="audio-backdrop" id="audio-backdrop" alt="" aria-hidden="true" />
@@ -171,7 +229,7 @@ export function JukeboxRoom({ locale, t }: { locale: Locale; t: RoomMessages }) 
                 </div>
                 <a className="audio-source" id="audio-source" href="#" target="_blank" rel="noopener noreferrer">
                   <Icon name="cloud" size={14} />
-                  <span>{t.soundCloud}</span>
+                  <span id="audio-source-label">{t.soundCloud}</span>
                 </a>
                 <div className="sc-host" id="soundcloud-host" aria-hidden="true" />
               </div>
@@ -223,6 +281,39 @@ export function JukeboxRoom({ locale, t }: { locale: Locale; t: RoomMessages }) 
                     />
                   </div>
                 </div>
+                <button
+                  className="icon-btn is-active"
+                  id="awake-btn"
+                  type="button"
+                  title={t.allowScreenLock}
+                  aria-label={t.allowScreenLock}
+                  aria-pressed="true"
+                  hidden
+                >
+                  <Icon name="sun" size={18} />
+                </button>
+                <button
+                  className="icon-btn"
+                  id="mini-btn"
+                  type="button"
+                  title={t.miniView}
+                  aria-label={t.miniView}
+                  aria-pressed="false"
+                  hidden
+                >
+                  <Icon name="mini" size={18} />
+                </button>
+                <button
+                  className="icon-btn"
+                  id="pip-btn"
+                  type="button"
+                  title={t.pictureInPicture}
+                  aria-label={t.pictureInPicture}
+                  aria-pressed="false"
+                  hidden
+                >
+                  <Icon name="pip" size={18} />
+                </button>
                 <button className="button is-small skip-btn" id="skip-btn" type="button" hidden>
                   <Icon name="skip" size={16} />
                   <span>{t.skip}</span>
@@ -329,13 +420,6 @@ export function JukeboxRoom({ locale, t }: { locale: Locale; t: RoomMessages }) 
         </aside>
       </div>
 
-      <footer className="room-footer">
-        <span>{t.footerNote}</span>
-        <a className="queue-source" href="https://github.com/kazuhikoarase/qrcode-generator" target="_blank" rel="noopener noreferrer">
-          {t.qrCredit}
-        </a>
-      </footer>
-
       <div className="notfound" id="notfound" hidden>
         <div className="notfound-card">
           <h1>{t.closedTitle}</h1>
@@ -346,12 +430,43 @@ export function JukeboxRoom({ locale, t }: { locale: Locale; t: RoomMessages }) 
         </div>
       </div>
 
+      <footer className="room-footer">
+        <div className="room-footer-meta">
+          <span>{t.footerNote}</span>
+          <a className="queue-source" href="https://github.com/kazuhikoarase/qrcode-generator" target="_blank" rel="noopener noreferrer">
+            {t.qrCredit}
+          </a>
+        </div>
+        <div className="room-footer-lang">
+          <span className="room-footer-lang-label" aria-hidden="true">
+            {languageLabel}
+          </span>
+          <LanguageSwitcher
+            locale={locale}
+            locales={locales}
+            label={languageLabel}
+            path={roomPath}
+            fullReload
+          />
+        </div>
+      </footer>
+
       <div className="modal-backdrop" id="name-modal" hidden>
         {/* role=dialog lives on the wrapper, because it is not allowed on a form. */}
         <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-          <button className="modal-close" id="modal-close" type="button" aria-label={t.close}>
-            <Icon name="close" size={16} />
-          </button>
+          <div className="modal-top-actions">
+            <RoomLanguagePicker
+              locale={locale}
+              locales={locales}
+              label={languageLabel}
+              path={roomPath}
+              popoverId="modal-lang-popover"
+              variant="modal"
+            />
+            <button className="modal-close" id="modal-close" type="button" aria-label={t.close}>
+              <Icon name="close" size={16} />
+            </button>
+          </div>
           <span className="modal-mark" aria-hidden="true">
             <Icon name="users" size={26} />
           </span>
@@ -403,6 +518,49 @@ export function JukeboxRoom({ locale, t }: { locale: Locale; t: RoomMessages }) 
           <p className="qr-local-note" id="qr-local-note" hidden>
             {t.qrLocalBefore} <code>localhost</code>. {t.qrLocalAfter}
           </p>
+        </div>
+      </div>
+
+      <div className="mini-player" id="mini-player" role="region" aria-label={t.miniPlayer} hidden>
+        <div className="mini-progress" aria-hidden="true">
+          <div className="mini-progress-fill" id="mini-progress-fill" />
+        </div>
+        <div className="mini-player-inner">
+          <button
+            className="mini-art-btn"
+            id="mini-art-btn"
+            type="button"
+            title={t.expandPlayer}
+            aria-label={t.expandPlayer}
+          >
+            <span className="mini-art-wrap is-missing" id="mini-art-wrap">
+              <img className="mini-art" id="mini-art" alt="" />
+              <span className="mini-art-note" aria-hidden="true">
+                <Icon name="play" size={15} />
+              </span>
+            </span>
+          </button>
+          <div className="mini-copy">
+            <p className="mini-title" id="mini-title">{t.nothingPlaying}</p>
+            <p className="mini-sub" id="mini-sub">{t.addToStart}</p>
+          </div>
+          <div className="mini-actions">
+            <button className="icon-btn mini-icon-btn" id="mini-play-btn" type="button" title={t.pause} aria-label={t.pause} hidden>
+              <Icon name="play" size={17} />
+            </button>
+            <button className="icon-btn mini-icon-btn" id="mini-mute-btn" type="button" title={t.mute} aria-label={t.mute} hidden>
+              <Icon name="volume" size={17} />
+            </button>
+            <button className="icon-btn mini-icon-btn" id="mini-skip-btn" type="button" title={t.skip} aria-label={t.skip} hidden>
+              <Icon name="skip" size={16} />
+            </button>
+            <button className="icon-btn mini-icon-btn" id="mini-pip-btn" type="button" title={t.pictureInPicture} aria-label={t.pictureInPicture} aria-pressed="false" hidden>
+              <Icon name="pip" size={16} />
+            </button>
+            <button className="icon-btn mini-icon-btn" id="mini-expand-btn" type="button" title={t.expandPlayer} aria-label={t.expandPlayer}>
+              <Icon name="expand" size={16} />
+            </button>
+          </div>
         </div>
       </div>
 

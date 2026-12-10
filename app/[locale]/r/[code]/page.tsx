@@ -16,5 +16,5 @@ export async function generateMetadata({ params }: RoomPageProps): Promise<Metad
 export default async function RoomPage({ params }: RoomPageProps) {
   const { locale, t } = await localeContext(params);
   const { code } = await params;
-  return <RoomBody locale={locale} t={t} />;
+  return <RoomBody locale={locale} t={t} code={code} />;
 }

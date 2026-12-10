@@ -11,6 +11,7 @@ import {
 import { availableLocales, getMessages } from '@/lib/i18n/messages';
 import { languageAlternates } from '@/lib/i18n/locales';
 import { SiteShell } from '@/components/site-shell';
+import { ThemeInitScript } from '@/components/theme-script';
 import { fontVariables } from '@/components/fonts';
 
 type LocaleLayoutProps = {
@@ -69,8 +70,8 @@ export async function generateMetadata({ params }: LocaleLayoutProps): Promise<M
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: dark)', color: '#110c17' },
-    { media: '(prefers-color-scheme: light)', color: '#f8f5fc' },
+    { media: '(prefers-color-scheme: light)', color: '#f1f5f8' },
+    { media: '(prefers-color-scheme: dark)', color: '#0d1018' },
   ],
 };
 
@@ -83,12 +84,10 @@ export default async function LocaleRootLayout({ params, children }: LocaleLayou
   const dir = LOCALE_INFO[locale].dir;
 
   return (
-    <html
-      lang={locale}
-      dir={dir}
-      data-theme={site.theme}
-      className={fontVariables}
-    >
+    <html lang={locale} dir={dir} className={fontVariables} suppressHydrationWarning>
+      <head>
+        <ThemeInitScript />
+      </head>
       <SiteShell locale={locale} dir={dir} t={t}>
         {children}
       </SiteShell>

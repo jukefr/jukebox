@@ -66,8 +66,10 @@ codeInput.addEventListener('keydown', (event) => {
   joinBtn.click();
 });
 
-form.addEventListener('submit', async (event) => {
-  event.preventDefault();
+let submitting = false;
+
+async function submitEntry(intent) {
+  if (submitting) return;
   clearError();
 
   const name = nameInput.value.replace(/\s+/g, ' ').trim().slice(0, 24);
@@ -77,7 +79,6 @@ form.addEventListener('submit', async (event) => {
     return;
   }
 
-  const intent = event.submitter?.value === 'join' ? 'join' : 'create';
   saveName(name);
 
   if (intent === 'join') {
@@ -91,6 +92,7 @@ form.addEventListener('submit', async (event) => {
     return;
   }
 
+  submitting = true;
   createBtn.classList.add('is-loading');
   joinBtn.disabled = true;
 
@@ -106,8 +108,22 @@ form.addEventListener('submit', async (event) => {
     }
     location.href = `${localePrefix}/r/${data.code}`;
   } catch (error) {
+    submitting = false;
     createBtn.classList.remove('is-loading');
     joinBtn.disabled = false;
     showError(error.message || t('serverUnreachable'));
   }
+}
+
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const intent = event.submitter?.value === 'join' ? 'join' : 'create';
+  submitEntry(intent);
 });
+
+window.__jbLandingReady = true;
+if (window.__jbPendingEntrySubmit) {
+  const pendingIntent = window.__jbPendingEntrySubmit;
+  delete window.__jbPendingEntrySubmit;
+  submitEntry(pendingIntent);
+}

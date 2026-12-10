@@ -1,9 +1,10 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 
 import en from '@/messages/en.json';
 import { site } from '@/site.config';
 import { NotFoundBody } from '@/components/pages/not-found';
 import { SiteShell } from '@/components/site-shell';
+import { ThemeInitScript } from '@/components/theme-script';
 import { fontVariables } from '@/components/fonts';
 
 /**
@@ -16,9 +17,19 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
+export const viewport: Viewport = {
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f1f5f8' },
+    { media: '(prefers-color-scheme: dark)', color: '#0d1018' },
+  ],
+};
+
 export default function GlobalNotFound() {
   return (
-    <html lang="en" dir="ltr" data-theme={site.theme} className={fontVariables}>
+    <html lang="en" dir="ltr" className={fontVariables} suppressHydrationWarning>
+      <head>
+        <ThemeInitScript />
+      </head>
       <SiteShell locale="en" dir="ltr" t={en}>
         <NotFoundBody />
       </SiteShell>

@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-export const MAX_QUEUE = 100;
+export const MAX_QUEUE = Infinity;
 export const ROOM_TTL_MS = 48 * 60 * 60 * 1000;
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -104,7 +104,7 @@ function cleanItem(raw) {
   } else {
     if (!SOUNDCLOUD_API_RE.test(sourceId) || sourceId.includes('/playlists/')) return null;
     if (!validSoundCloudPage(sourceUrl)) return null;
-    if (!validSoundCloudEmbed(embedUrl)) return null;
+    if (embedUrl && !validSoundCloudEmbed(embedUrl)) return null;
   }
 
   return {
@@ -232,9 +232,6 @@ export class RoomStore {
     addedBy,
     addedByName,
   }) {
-    if (room.queue.length + (room.nowPlaying ? 1 : 0) >= MAX_QUEUE) {
-      return { ok: false, error: 'The queue is full. Let a few play first.' };
-    }
     if (this.hasSource(room, provider, sourceId)) {
       return { ok: false, error: "That's already in the queue." };
     }
@@ -267,6 +264,94 @@ export class RoomStore {
 
     this.touch(room);
     return { ok: true, item };
+  }
+
+  filterFreshItems(room, items) {
+    if (!Array.isArray(items) || items.length === 0) return [];
+    const existing = new Set();
+    if (room.nowPlaying) {
+      existing.add(`${room.nowPlaying.provider}:${room.nowPlaying.sourceId}`);
+    }
+    for (const queued of room.queue) {
+      existing.add(`${queued.provider}:${queued.sourceId}`);
+    }
+
+    const fresh = [];
+    for (const entry of items) {
+      if (!entry || !entry.provider || !entry.sourceId) continue;
+      const key = `${entry.provider}:${entry.sourceId}`;
+      if (existing.has(key)) continue;
+      existing.add(key);
+      fresh.push(entry);
+    }
+    return fresh;
+  }
+
+  addItems(room, items) {
+    if (!Array.isArray(items) || items.length === 0) {
+      return { ok: false, added: [], skipped: 0, error: 'That playlist has no playable tracks.' };
+    }
+
+    const existing = new Set();
+    if (room.nowPlaying) {
+      existing.add(`${room.nowPlaying.provider}:${room.nowPlaying.sourceId}`);
+    }
+    for (const queued of room.queue) {
+      existing.add(`${queued.provider}:${queued.sourceId}`);
+    }
+
+    const added = [];
+    let skipped = 0;
+    const baseTime = Date.now();
+
+    for (const entry of items) {
+      if (!entry || !entry.provider || !entry.sourceId) {
+        skipped += 1;
+        continue;
+      }
+      const key = `${entry.provider}:${entry.sourceId}`;
+      if (existing.has(key)) {
+        skipped += 1;
+        continue;
+      }
+      existing.add(key);
+
+      const item = {
+        id: randomUUID(),
+        provider: entry.provider,
+        sourceId: entry.sourceId,
+        sourceUrl: entry.sourceUrl,
+        embedUrl: entry.embedUrl || '',
+        thumbnail: entry.thumbnail || '',
+        title: typeof entry.title === 'string' && entry.title.trim()
+          ? entry.title.trim().slice(0, 200)
+          : entry.provider === 'soundcloud' ? 'SoundCloud track' : 'YouTube video',
+        author: entry.author || '',
+        addedBy: entry.addedBy,
+        addedByName: entry.addedByName,
+        addedAt: baseTime,
+      };
+
+      if (!room.nowPlaying) {
+        room.nowPlaying = item;
+        room.playback = playbackAt(0, true);
+      } else if (room.shuffle && room.queue.length > 0) {
+        const index = Math.floor(Math.random() * (room.queue.length + 1));
+        room.queue.splice(index, 0, item);
+        room.shuffleBackup.push(item.id);
+      } else {
+        room.queue.push(item);
+        if (room.shuffle) room.shuffleBackup.push(item.id);
+      }
+
+      added.push(item);
+    }
+
+    if (added.length > 0) {
+      this.touch(room);
+    }
+
+    return { ok: true, added, skipped };
   }
 
   reorderQueue(room, order) {
@@ -366,7 +451,7 @@ export class RoomStore {
     } else {
       room.playback = {
         playing: Boolean(playing),
-        position: Math.max(0, Math.min(position, 60 * 60 * 12)),
+        position: Number.isFinite(position) ? Math.max(0, position) : 0,
         at: Date.now(),
       };
     }

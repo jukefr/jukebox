@@ -3,33 +3,34 @@
 The locked system. Every Hallmark run reads this first and pages share it. Change it on purpose; the file is the rule.
 
 ## System
-- Genre: atmospheric
-- Shape of the first page: Workbench
-- Theme: Ribbon (`nocturnal-plum` dark default per user purple preference; `alabaster-violet` light variant)
-- Axes: dark/grotesk-sans/violet · posture: committed
+- Genre: playful
+- Shape of the first page: Narrative Workflow
+- Theme: Overprint (`cotton-white` light default with trans sky-blue `#5bcefa` and trans bubblegum-pink `#f5a9b8` screenprint passes that multiply to periwinkle `#5789b5`; `midnight-stock` dark variant with the same trans passes screening to luminous white `#f9eefe`)
+- Axes: light/grotesk-heavy/cool · posture: full-palette
 
 ## Tokens
-`styles/tokens.css` is the source of truth. The dark (`nocturnal-plum`) roles:
+`styles/tokens.css` is the source of truth. The light (`cotton-white`) roles:
 ```css
 :root {
-  --color-paper: oklch(14.2% 0.026 298);  --color-paper-2: oklch(18.2% 0.028 298);  --color-paper-3: oklch(21.8% 0.027 298);
-  --color-ink: oklch(94.8% 0.010 300);  --color-ink-2: oklch(84.5% 0.014 298);  --color-muted: oklch(73.5% 0.024 296);  --color-rule: oklch(31% 0.030 298);
-  --color-accent: oklch(77% 0.145 296);  --color-accent-ink: oklch(16% 0.036 296);  --color-focus: oklch(83% 0.14 296);
-  --font-display: "Instrument Sans", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-body: "Figtree", "IBM Plex Sans", system-ui, sans-serif;
+  --color-paper: oklch(96.8% 0.006 250);  --color-paper-2: oklch(93.4% 0.011 255);  --color-paper-3: oklch(88.8% 0.016 255);
+  --color-ink: oklch(17% 0.014 265);  --color-ink-2: oklch(27% 0.014 265);  --color-muted: oklch(42% 0.016 265);  --color-rule: oklch(75% 0.018 255);
+  --color-accent: oklch(80.25% 0.120 226.5);  --color-accent-ink: oklch(17% 0.014 265);  --color-focus: oklch(48% 0.098 234);
+  --color-accent-2: oklch(81.18% 0.091 6.3);  --color-accent-2-ink: oklch(17% 0.014 265);  --color-mix: oklch(61.17% 0.086 246.7);
+  --font-display: "Anybody", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Archivo", "IBM Plex Sans", system-ui, sans-serif;
   --font-outlier: "JetBrains Mono", ui-monospace, monospace;
-  --radius-card: 20px;  --radius-part: 6px;  --radius-pill: 999px;  --rule-hair: 1px;  --shadow-card: none;
+  --radius-card: 0px;  --radius-pill: 0px;  --rule-hair: 1px;  --rule-ink: 2px;  --rule-bar: 4px;  --shadow-card: none;
 }
 ```
 The spacing scale, type scale, easings and durations live in `styles/tokens.css`, with base rules in `styles/base.css`.
 
 ## Controls
-- Primary: luminous violet pill (`--color-accent` fill, `--color-accent-ink` text, `--edge-light-accent`, `--shadow-part`) · `--radius-pill` · 48px marketing / 40px room UI
-- Secondary: machined plum-slate pill (`--color-paper-2` to `--color-paper-3` gradient, `--edge-light`, 1px `--color-rule` border) · same radius and height
-- Inputs: 48px height, constant 1px `--color-field-edge` border (>3:1 contrast), inset 2px `--color-focus` ring on `:focus-visible`
+- Primary: Pass-1 trans sky-blue square button (`--color-accent` fill, `--color-accent-ink` uppercase label, 2px `--color-ink` border; snaps to `--color-accent-2` trans bubblegum-pink on hover) · `0px` radius · 48px marketing / 44px room UI
+- Secondary: crisp 2px `--color-ink` outline on pure white (`--color-paper-bright`) · same radius and height
+- Inputs: 48px height, constant 2px `--color-field-edge` border, inset 2px `--color-focus` ring on `:focus-visible`
 
 ## Motion
-- Character: calm (`--dur-micro` 120ms, `--dur-short` 220ms, `--dur-long` 420ms on `--ease-out` / `--ease-in-out`); `transform` and `opacity` only; instant `:focus-visible`; under `prefers-reduced-motion: reduce` all motion collapses immediately.
+- Character: severe / press-direct (hover swaps ink passes at once without tweening; no page reveals or decorative loops; functional room toasts and mini-player entry collapse immediately under `prefers-reduced-motion: reduce`).
 
 ## Exports
 `styles/tokens.css` and `styles/base.css` in this project, bridged to Bulma 1.x via `styles/bulma-theme.css`.

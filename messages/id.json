@@ -3,6 +3,11 @@
     "tagline": "Antrean YouTube dan SoundCloud bersama, dengan ruang yang disimpan di server dan pemutaran di setiap peramban.",
     "description": "Mulai sebuah ruang, bagikan satu tautan, dan bangun antrean YouTube dan SoundCloud bersama. Setiap tamu memutar trek yang sama di peramban masing-masing, dan ruang tetap ada setelah server dimulai ulang.",
     "skipToContent": "Lewati ke konten",
+    "theme": {
+      "darkMode": "Mode gelap",
+      "switchToDark": "Beralih ke mode gelap",
+      "switchToLight": "Beralih ke mode terang"
+    },
     "nav": {
       "main": "Utama",
       "language": "Bahasa",
@@ -50,7 +55,7 @@
       "roomsLabel": "Ruang",
       "roomsValue": "Kedaluwarsa setelah 48 jam tanpa aktivitas",
       "queueLabel": "Antrean",
-      "queueValue": "100 item, 15 tambahan per menit",
+      "queueValue": "Tanpa batas item, bersama dalam ruang",
       "accountsLabel": "Akun",
       "accountsValue": "Tidak ada",
       "playbackLabel": "Pemutaran",
@@ -119,7 +124,7 @@
       },
       "add": {
         "q": "Apa yang bisa saya tambahkan?",
-        "a": "Video YouTube publik dan trek SoundCloud perorangan. Set dan playlist SoundCloud ditolak; tempel satu trek setiap kali."
+        "a": "Video YouTube publik, lagu SoundCloud, serta playlist YouTube atau SoundCloud. Menambahkan playlist membuka voting ya atau tidak yang membutuhkan suara mayoritas dari orang yang sedang masuk di ruangan."
       },
       "audio": {
         "q": "Mengapa setiap peramban memutar audionya sendiri?",
@@ -151,7 +156,7 @@
       },
       "add": {
         "q": "Apa yang bisa saya tambahkan ke ruang?",
-        "a": "Video YouTube publik dan trek SoundCloud perorangan. Set, playlist, dan trek privat SoundCloud ditolak. Video YouTube yang tidak mengizinkan penyematan akan gagal di pemutar."
+        "a": "Video YouTube publik, lagu SoundCloud, dan playlist YouTube atau SoundCloud, termasuk unggahan tanpa embed iframe (diputar lewat proxy media ruangan). Playlist membuka voting ya atau tidak dan ditambahkan begitu mayoritas pendengar yang sedang terhubung setuju. Video privat, dibatasi usia, dan siaran langsung yang diblokir embed ditolak."
       },
       "muted": {
         "q": "Mengapa setiap peramban mulai dalam keadaan senyap?",
@@ -167,7 +172,7 @@
       },
       "limits": {
         "q": "Berapa banyak item yang bisa ditampung sebuah ruang?",
-        "a": "100 item termasuk item yang sedang diputar, dan 15 tambahan per orang per menit per ruang. Batasnya per ruang, bukan per akun."
+        "a": "Tidak ada batas panjang antrean tetap. Tambahkan video YouTube dan trek SoundCloud sebanyak yang kamu mau; ruang kedaluwarsa setelah 48 jam tanpa aktivitas."
       },
       "phone": {
         "q": "Bisakah saya memakainya di ponsel?",
@@ -194,7 +199,7 @@
     "eyebrow": "Tentang",
     "title": "Antrean untuk ruangan penuh *perangkat yang berbeda*.",
     "lede": "Jukebox menyimpan satu antrean dan satu posisi pemutaran di server. Setiap peramban menjalankan pemutar YouTube atau SoundCloud sendiri, jadi kelompoknya tetap bersama tanpa aliran audio bersama.",
-    "body": "## Apa yang dilakukannya\n\nSatu orang memulai ruang dan membagikan kode enam karakter atau sebuah tautan. Siapa pun yang punya tautan bisa menambahkan video YouTube publik dan trek SoundCloud perorangan. Antrean, item saat ini, dan jangkar pemutaran disimpan di server lalu dikirim ke setiap klien yang terhubung lewat Socket.IO.\n\nPemutar hos adalah jamnya. Pemutar itu melaporkan putar, jeda, geser, dan akhir trek. Tamu mengikuti jangkar itu dan mengoreksi selisihnya. Setiap tamu tetap punya volume sendiri dan harus mengetuk sekali sebelum peramban mengizinkan suara.\n\n## Mengapa pemutaran tidak dialirkan\n\nAliran bersama berarti mengunduh atau menyandikan ulang media penyedia di server lalu mengirimkannya ke setiap pendengar. Itu menambah bandwidth, pertanyaan lisensi, dan satu titik kegagalan. Itu juga merusak pemutar resmi penyedia. Jukebox mengambil jalur yang lebih kecil: server menyimpan status, peramban menyimpan medianya.\n\n## Apa yang disimpan\n\nRuang hidup dalam file JSON di server, ditulis secara atomik agar crash tidak meninggalkan file setengah jadi. Tidak ada basis data dan tidak ada tabel akun. Nama tampilan dan tautan yang Anda tambahkan adalah bagian dari ruang dan terlihat oleh siapa pun yang punya kode ruang. Ruang dihapus setelah 48 jam tanpa aktivitas.\n\n## Apa yang sengaja ditinggalkan\n\n- Tanpa akun, kata sandi, atau profil.\n- Tanpa unduhan media di sisi server atau hosting ulang.\n- Tanpa playlist atau set. Satu trek per tautan.\n- Tanpa moderasi selain peran hos. Tautan adalah undangannya.\n- Tanpa analitik atau iklan selama situs masih dibangun.\n\n## Asalnya\n\nJukebox adalah pembangunan ulang pihak pertama untuk bagian ruang mendengarkan dari Katebox. Server ruang, aturan antrean, dan pemutar peramban dipindahkan dengan izin pemegang hak. File pemberitahuan mencatat revisi dan dua pustaka MIT yang disertakan.\n\nBaca [cara memulai ruang](/guides/start-a-listening-room) atau [kirim catatan](/contact)."
+    "body": "## Apa yang dilakukannya\n\nSatu orang memulai ruang dan membagikan kode enam karakter atau sebuah tautan. Siapa pun yang punya tautan bisa menambahkan video YouTube publik dan trek SoundCloud, atau mengusulkan playlist YouTube dan SoundCloud untuk dipilih bersama oleh ruang. Antrean, item saat ini, dan jangkar pemutaran disimpan di server lalu dikirim ke setiap klien yang terhubung lewat Socket.IO.\n\nPemutar hos adalah jamnya. Pemutar itu melaporkan putar, jeda, geser, dan akhir trek. Tamu mengikuti jangkar itu dan mengoreksi selisihnya. Setiap tamu tetap punya volume sendiri dan harus mengetuk sekali sebelum peramban mengizinkan suara.\n\n## Mengapa pemutaran tidak dialirkan\n\nAliran bersama berarti mengunduh atau menyandikan ulang media penyedia di server lalu mengirimkannya ke setiap pendengar. Itu menambah bandwidth, pertanyaan lisensi, dan satu titik kegagalan. Itu juga merusak pemutar resmi penyedia. Jukebox mengambil jalur yang lebih kecil: server menyimpan status, peramban menyimpan medianya.\n\n## Apa yang disimpan\n\nRuang hidup dalam file JSON di server, ditulis secara atomik agar crash tidak meninggalkan file setengah jadi. Tidak ada basis data dan tidak ada tabel akun. Nama tampilan dan tautan yang Anda tambahkan adalah bagian dari ruang dan terlihat oleh siapa pun yang punya kode ruang. Ruang dihapus setelah 48 jam tanpa aktivitas.\n\n## Apa yang sengaja ditinggalkan\n\n- Tanpa akun, kata sandi, atau profil.\n- Tanpa unduhan media di sisi server atau hosting ulang.\n- Tanpa playlist atau set. Satu trek per tautan.\n- Tanpa moderasi selain peran hos. Tautan adalah undangannya.\n- Tanpa analitik atau iklan selama situs masih dibangun.\n\n## Asalnya\n\nJukebox adalah pembangunan ulang pihak pertama untuk bagian ruang mendengarkan dari Katebox. Server ruang, aturan antrean, dan pemutar peramban dipindahkan dengan izin pemegang hak. File pemberitahuan mencatat revisi dan dua pustaka MIT yang disertakan.\n\nBaca [cara memulai ruang](/guides/start-a-listening-room) atau [kirim catatan](/contact)."
   },
   "contact": {
     "metaTitle": "Kontak · {name}",
@@ -238,12 +243,12 @@
       "share-a-music-queue": {
         "title": "Bagikan antrean musik",
         "description": "Tambahkan tautan YouTube dan SoundCloud, ubah urutan dengan seret atau papan ketik, dan pakai acak tanpa kehilangan urutannya.",
-        "body": "Antrean adalah bagian yang disentuh semua orang. Aturannya sedikit, tetapi aturan itu menjelaskan sebagian besar kebingungan di ruang yang ramai.\n\n## Tambahkan tautan\n\nTempel tautan YouTube jenis tonton, bagikan, shorts, atau live. Id video sebelas karakter tanpa apa pun juga bisa. Untuk SoundCloud, tempel satu halaman trek, bukan set atau playlist.\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://youtu.be/dQw4w9WgXcQ\nhttps://soundcloud.com/forss/flickermood\n```\n\nServer menanyakan judul, penulis, dan sampul ke penyedia. Tidak ada kunci API yang terlibat. Item pertama di ruang kosong langsung diputar. Item berikutnya menunggu di antrean.\n\nDuplikat ditolak berdasarkan penyedia dan id sumber, bukan berdasarkan URL persisnya. Tautan bagikan dengan parameter pelacak tetap trek yang sama.\n\n## Ubah urutan dengan seret atau papan ketik\n\nSeret pegangan atau sampulnya untuk memindahkan item. Di ponsel, tekan dan tahan sebentar sebelum menyeret. Pegangan yang difokuskan juga merespons `ArrowUp` dan `ArrowDown`, dan itulah satu-satunya cara mengubah urutan dari papan ketik.\n\nUrutan baru dikirim ke server dan diteruskan ke setiap klien. Jika antrean berubah saat Anda menyeret, server menolak urutan yang basi dan daftarnya kembali ke tempat semula.\n\n## Acak\n\nAcak mengacak antrean yang menunggu dan menyimpan urutan lama di memori. Mematikannya memulihkan urutan itu. Item yang ditambahkan saat acak menyala berada di ujung antrean yang dipulihkan. Menyeret item dengan tangan keluar dari acak dan mempertahankan urutan yang Anda pilih.\n\n## Hapus item\n\nTamu dapat menghapus apa pun yang ia tambahkan. Hos dapat menghapus apa pun. Menghapus item saat ini maju ke item berikutnya. Menghapus item yang masih dalam antrean tidak mengganggu trek saat ini.\n\n## Batas\n\n- 100 item per ruang, termasuk item yang sedang diputar.\n- 15 tambahan per orang per menit per ruang.\n- Ruang kedaluwarsa setelah 48 jam tanpa aktivitas.\n\nBatas itu ada agar satu orang tidak memenuhi antrean atau menghantam endpoint oEmbed penyedia. Itu bukan sistem moderasi. Perlakukan tautan ruang seperti undangan pesta.\n\nBerikutnya: [perbaiki pemutaran tersemat](/guides/fix-embedded-playback), atau kembali ke [memulai ruang](/guides/start-a-listening-room)."
+        "body": "Antrean adalah bagian yang disentuh semua orang. Aturannya sedikit, tetapi aturan itu menjelaskan sebagian besar kebingungan di ruang yang ramai.\n\n## Tambahkan tautan\n\nTempel tautan YouTube jenis watch, share, shorts, live, atau playlist. Id video sebelas karakter tanpa apa pun juga bisa. Untuk SoundCloud, tempel halaman trek atau tautan set.\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://www.youtube.com/playlist?list=PL...\nhttps://soundcloud.com/forss/flickermood\nhttps://soundcloud.com/forss/sets/soulhack\n```\n\nServer menanyakan judul, penulis, dan sampul ke penyedia. Tidak ada kunci API yang terlibat. Trek tunggal langsung masuk ke antrean, dan item pertama di ruang kosong langsung diputar. Playlist membuka voting ya atau tidak bagi semua orang yang sedang terhubung di ruang, lalu trek ditambahkan setelah mayoritas mutlak setuju.\n\nDuplikat ditolak berdasarkan penyedia dan id sumber, bukan berdasarkan URL persisnya. Tautan bagikan dengan parameter pelacak tetap trek yang sama.\n\n## Ubah urutan dengan seret atau papan ketik\n\nSeret pegangan atau sampulnya untuk memindahkan item. Di ponsel, tekan dan tahan sebentar sebelum menyeret. Pegangan yang difokuskan juga merespons `ArrowUp` dan `ArrowDown`, dan itulah satu-satunya cara mengubah urutan dari papan ketik.\n\nUrutan baru dikirim ke server dan diteruskan ke setiap klien. Jika antrean berubah saat Anda menyeret, server menolak urutan yang basi dan daftarnya kembali ke tempat semula.\n\n## Acak\n\nAcak mengacak antrean yang menunggu dan menyimpan urutan lama di memori. Mematikannya memulihkan urutan itu. Item yang ditambahkan saat acak menyala berada di ujung antrean yang dipulihkan. Menyeret item dengan tangan keluar dari acak dan mempertahankan urutan yang Anda pilih.\n\n## Hapus item\n\nTamu dapat menghapus apa pun yang ia tambahkan. Hos dapat menghapus apa pun. Menghapus item saat ini maju ke item berikutnya. Menghapus item yang masih dalam antrean tidak mengganggu trek saat ini.\n\n## Batas\n\n- Tidak ada batas panjang antrean tetap.\n- Ruang kedaluwarsa setelah 48 jam tanpa aktivitas.\n\nTidak ada sistem moderasi di luar peran tuan rumah. Perlakukan tautan ruang seperti undangan pesta.\n\nBerikutnya: [perbaiki pemutaran tersemat](/guides/fix-embedded-playback), atau kembali ke [memulai ruang](/guides/start-a-listening-room)."
       },
       "fix-embedded-playback": {
         "title": "Perbaiki pemutaran tersemat",
         "description": "Mengapa sebuah trek tetap senyap, mengapa sebuah video menolak disematkan, dan apa yang perlu dicoba sebelum melewatinya.",
-        "body": "Sebagian besar keluhan pemutaran berasal dari peramban, bukan dari antrean. Berikut yang umum, dalam urutan yang layak diperiksa.\n\n## Ruangnya memutar, tetapi peramban ini senyap\n\nPeramban memblokir audio sampai halaman mendapat klik atau ketukan sungguhan. Jukebox memulai setiap pemutar dalam keadaan senyap dan menampilkan pil **Ketuk untuk suara** di atas panggung. Tekan sekali di setiap perangkat. Setelah itu, putar dan jeda mengikuti ruang.\n\nPenggeser volume berlaku per perangkat dan diingat di penyimpanan lokal. Periksa itu sebelum menyalahkan treknya.\n\n## YouTube bilang pemiliknya tidak mengizinkan penyematan\n\nSebagian video dibatasi hanya untuk halaman YouTube. Ruang tidak bisa menimpanya. Pemutar hos melaporkan kesalahannya dan melewati ke item berikutnya setelah beberapa saat. Jika seluruh antrean dibatasi, tambahkan unggahan lain dari video yang sama atau pakai trek SoundCloud.\n\nVideo privat, yang sudah dihapus, dan yang dibatasi usia gagal dengan cara yang sama. Video yang berputar di tab biasa tetap bisa menolak iframe.\n\n## Tautan SoundCloud ditolak\n\nSet dan playlist tidak didukung. Pakai halaman trek perorangan. Trek privat atau yang tidak dapat disematkan ditolak saat server meminta data oEmbed-nya. Antrean melaporkan mana dari keduanya yang terjadi di kesalahan formulir.\n\n## Tab hos tertutup\n\nPemutaran membeku saat hos terputus. Antreannya tetap ada. Tamu dapat menekan **Ambil alih** dan menekan putar untuk melanjutkan dari posisi yang membeku. Setelah 30 detik, tamu yang paling lama hadir otomatis dijadikan hos.\n\n## Ponsel tidak bisa membuka undangan\n\nKode QR yang mengarah ke `localhost` atau `127.0.0.1` hanya berfungsi di mesin yang menjalankan server. Gunakan alamat jaringan mesin itu di Wi-Fi yang sama, atau alamat HTTPS publik. Modal QR memberi peringatan saat alamatnya lokal.\n\n## SoundCloud perlu satu ketukan lagi\n\nWidget SoundCloud adalah iframe. Sebagian peramban perlu interaksi kedua setelah ketukan pertama, terutama di iOS. Jika treknya termuat tetapi tidak mulai, tekan kontrol putar sekali. Setelah itu ruang akan menjaganya tetap sinkron.\n\n## Masih macet\n\nLewati itemnya dan tambahkan lagi. Jika gagal dua kali, hampir pasti sumbernya, bukan ruangnya. [FAQ](/faq) punya versi lebih singkat dari jawaban ini.\n\nKembali ke [membagikan antrean musik](/guides/share-a-music-queue)."
+        "body": "Sebagian besar keluhan pemutaran berasal dari peramban, bukan dari antrean. Berikut yang umum, dalam urutan yang layak diperiksa.\n\n## Ruangnya memutar, tetapi peramban ini senyap\n\nPeramban memblokir audio sampai halaman mendapat klik atau ketukan sungguhan. Jukebox memulai setiap pemutar dalam keadaan senyap dan menampilkan pil **Ketuk untuk suara** di atas panggung. Tekan sekali di setiap perangkat. Setelah itu, putar dan jeda mengikuti ruang.\n\nPenggeser volume berlaku per perangkat dan diingat di penyimpanan lokal. Periksa itu sebelum menyalahkan treknya.\n\n## YouTube bilang pemiliknya tidak mengizinkan penyematan\n\nVideo YouTube publik yang menonaktifkan penyematan iframe diputar lewat proxy media ruang, bukan iframe YouTube. Hanya video privat, dihapus, dibatasi usia atau wilayah, atau siaran langsung yang memblokir penyematan yang gagal. Saat itu terjadi, hos melaporkan kesalahannya dan melewati ke item berikutnya setelah beberapa saat.\n\n## Tautan SoundCloud ditolak\n\nTrek dan set SoundCloud publik didukung. Set publik membuka voting ruang agar mayoritas pendengar yang terhubung menyetujui sebelum trek dimasukkan ke antrean. Trek publik yang menonaktifkan penyematan tetap masuk antrean dan diputar lewat proxy media ruang selama format alirannya tersedia. Trek privat, dihapus, diblokir, atau hanya DRM ditolak beserta alasannya di kesalahan formulir.\n\n## Tab hos tertutup\n\nPemutaran membeku saat hos terputus. Antreannya tetap ada. Tamu dapat menekan **Ambil alih** dan menekan putar untuk melanjutkan dari posisi yang membeku. Setelah 30 detik, tamu yang paling lama hadir otomatis dijadikan hos.\n\n## Ponsel tidak bisa membuka undangan\n\nKode QR yang mengarah ke `localhost` atau `127.0.0.1` hanya berfungsi di mesin yang menjalankan server. Gunakan alamat jaringan mesin itu di Wi-Fi yang sama, atau alamat HTTPS publik. Modal QR memberi peringatan saat alamatnya lokal.\n\n## SoundCloud perlu satu ketukan lagi\n\nWidget SoundCloud adalah iframe. Sebagian peramban perlu interaksi kedua setelah ketukan pertama, terutama di iOS. Jika treknya termuat tetapi tidak mulai, tekan kontrol putar sekali. Setelah itu ruang akan menjaganya tetap sinkron.\n\n## Masih macet\n\nLewati itemnya dan tambahkan lagi. Jika gagal dua kali, hampir pasti sumbernya, bukan ruangnya. [FAQ](/faq) punya versi lebih singkat dari jawaban ini.\n\nKembali ke [membagikan antrean musik](/guides/share-a-music-queue)."
       }
     }
   },
@@ -276,7 +281,7 @@
     "youtubeVideo": "Video YouTube",
     "artwork": "sampul",
     "stageYours": "Panggung milik Anda",
-    "stageSub": "Tempel tautan YouTube atau SoundCloud di antrean dan lagu akan mulai diputar di sini.",
+    "stageSub": "Tempel tautan atau playlist YouTube atau SoundCloud di antrean dan pemutaran akan dimulai di sini.",
     "tapForSound": "Ketuk untuk suara",
     "tapToPlay": "Ketuk untuk memutar",
     "nowPlaying": "Sedang diputar",
@@ -299,11 +304,11 @@
     "useNetworkAddress": "Gunakan alamat jaringan atau publik",
     "tapToEnlarge": "Ketuk untuk memperbesar",
     "showLargerQr": "Tampilkan kode QR lebih besar",
-    "linkPlaceholder": "Tautan YouTube atau SoundCloud...",
-    "linkLabel": "Tautan YouTube atau SoundCloud",
+    "linkPlaceholder": "Tautan atau playlist YouTube atau SoundCloud...",
+    "linkLabel": "Tautan atau playlist YouTube atau SoundCloud",
     "addToQueue": "Tambahkan ke antrean",
     "queueEmptyTitle": "Antrean kosong",
-    "queueEmptyBody": "Tempel tautan YouTube atau SoundCloud di atas. Siapa pun di ruang ini bisa menambahkannya.",
+    "queueEmptyBody": "Tempel tautan atau playlist YouTube atau SoundCloud di atas. Siapa saja di ruangan bisa menambahkan.",
     "everyoneCanAdd": "Semua orang bisa menambah dan mengubah urutan.",
     "hostControls": "Hos mengendalikan pemutaran.",
     "youControl": "Anda mengendalikan pemutaran.",
@@ -367,6 +372,9 @@
     "hostTitle": "{name} (hos)",
     "avatarTitle": "{name} · hos",
     "avatarSelf": " (Anda). Klik untuk mengubah nama Anda",
+    "hostBadge": "Hos",
+    "youBadge": "Anda",
+    "morePeopleAria": "{count} lainnya di ruang ini",
     "dragToReorder": "Seret untuk mengubah urutan",
     "reorderAria": "Ubah urutan {title}. Gunakan tombol panah atas dan bawah untuk memindahkannya.",
     "playNow": "Putar ini sekarang",
@@ -378,6 +386,45 @@
     "queueWaiting": {
       "one": "{count} lagu menunggu",
       "other": "{count} lagu menunggu"
-    }
+    },
+    "youtube": "YouTube",
+    "miniPlayer": "Pemutar mini",
+    "miniView": "Tampilan mini",
+    "expandPlayer": "Perbesar pemutar",
+    "pictureInPicture": "Gambar dalam gambar",
+    "exitPictureInPicture": "Keluar dari gambar dalam gambar",
+    "pipFailed": "Tidak dapat membuka mode gambar dalam gambar.",
+    "keepAwake": "Biarkan layar tetap menyala",
+    "allowScreenLock": "Izinkan layar terkunci",
+    "keepAwakeEnabled": "Layar tetap menyala saat musik diputar.",
+    "keepAwakeDisabled": "Layar dapat terkunci seperti biasa.",
+    "playlistVotesRegion": "Voting playlist",
+    "playlistVoteEyebrow": "Voting playlist",
+    "playlistFallback": "Playlist",
+    "playlistProposedBy": "Diusulkan oleh {name}",
+    "playlistUpFirst": "Di awal: {titles}",
+    "playlistTrackCount": {
+      "one": "{count} lagu",
+      "other": "{count} lagu"
+    },
+    "playlistVoteProgress": "{yes} dari {needed} ya dibutuhkan · {no} tidak · {total} di ruangan",
+    "playlistVoteYes": "Ya",
+    "playlistVoteNo": "Tidak",
+    "playlistVoteYesAria": "Pilih ya untuk menambahkan {title}",
+    "playlistVoteNoAria": "Pilih tidak untuk menolak {title}",
+    "playlistVoteSecondsLeft": "{seconds}d",
+    "playlistVoteStarted": "Voting dimulai untuk menambahkan {title}.",
+    "playlistVoteFailed": "Suara Anda tidak dapat disimpan.",
+    "playlistAddedTracks": {
+      "one": "Menambahkan {count} lagu dari {title}.",
+      "other": "Menambahkan {count} lagu dari {title}."
+    },
+    "playlistVoteAccepted": {
+      "one": "Playlist disetujui: {count} lagu dari {title} ditambahkan.",
+      "other": "Playlist disetujui: {count} lagu dari {title} ditambahkan."
+    },
+    "playlistVoteAllQueued": "Playlist disetujui, tetapi semua lagu dari {title} sudah ada di antrean.",
+    "playlistVoteRejected": "Playlist ditolak: {title} tidak ditambahkan.",
+    "playlistVoteExpired": "Waktu voting habis: {title} tidak ditambahkan."
   }
 }

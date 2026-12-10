@@ -115,6 +115,9 @@ function isRoomPath(url = '') {
   return url === '/api/rooms'
     || url.startsWith('/api/rooms?')
     || url.startsWith('/api/rooms/')
+    || url === '/api/media'
+    || url.startsWith('/api/media?')
+    || url.startsWith('/api/media/')
     || url === '/healthz'
     || url.startsWith('/healthz?')
     || url === '/socket.io'
@@ -133,13 +136,26 @@ function proxyHttp(req, res) {
     },
     (response) => {
       res.writeHead(response.statusCode || 502, response.headers);
+      response.on('error', () => {
+        if (!res.writableEnded) res.destroy();
+      });
+      response.on('aborted', () => {
+        if (!res.writableEnded) res.destroy();
+      });
       response.pipe(res);
     },
   );
 
   upstream.on('error', () => {
-    if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Room service is not available.' }));
+    if (!res.headersSent) {
+      res.writeHead(502, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Room service is not available.' }));
+    } else if (!res.writableEnded) {
+      res.destroy();
+    }
+  });
+  res.on('close', () => {
+    if (!res.writableEnded) upstream.destroy();
   });
   req.pipe(upstream);
 }

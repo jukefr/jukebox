@@ -12,6 +12,30 @@ const YOUTUBE = new Map([
   ['aqz-KE-bpKQ', { title: 'Big Buck Bunny', author: 'Blender Foundation' }],
   ['dQw4w9WgXcQ', { title: 'Never Gonna Give You Up', author: 'Rick Astley' }],
   ['M7lc1UVf-VE', { title: 'YouTube Developers Live', author: 'Google Developers' }],
+  ['ytpl0000001', { title: 'Midnight Cruiser', author: 'Jukebox FM' }],
+  ['ytpl0000002', { title: 'Neon Horizon', author: 'Jukebox FM' }],
+  ['ytpl0000003', { title: 'Starlight Exit', author: 'Jukebox FM' }],
+  ['ytpl0000004', { title: 'Fresh Track One', author: 'Jukebox FM' }],
+  ['ytpl0000005', { title: 'Fresh Track Two', author: 'Jukebox FM' }],
+]);
+
+const YOUTUBE_PLAYLISTS = new Map([
+  [
+    'PLjukeboxtest01',
+    {
+      title: 'Synthwave Night Drive',
+      author: 'Jukebox FM',
+      videoIds: ['ytpl0000001', 'ytpl0000002', 'ytpl0000003'],
+    },
+  ],
+  [
+    'PLjukeboxoverlap',
+    {
+      title: 'Overlap Mix',
+      author: 'Jukebox FM',
+      videoIds: ['aqz-KE-bpKQ', 'ytpl0000004', 'ytpl0000005'],
+    },
+  ],
 ]);
 
 const SOUNDCLOUD = new Map([
@@ -26,6 +50,26 @@ const SOUNDCLOUD = new Map([
   [
     'https://soundcloud.com/tycho/awake',
     { id: 100003, title: 'Awake', author: 'Tycho' },
+  ],
+  [
+    'https://soundcloud.com/forss/no-embed',
+    { id: 100004, title: 'No Embed Track', author: 'Forss', embeddable: false },
+  ],
+]);
+
+const SOUNDCLOUD_PLAYLISTS = new Map([
+  [
+    'https://soundcloud.com/forss/sets/soulhack',
+    {
+      id: 200001,
+      title: 'Soulhack Sessions',
+      author: 'Forss',
+      urls: [
+        'https://soundcloud.com/forss/flickermood',
+        'https://soundcloud.com/forss/soulhack',
+        'https://soundcloud.com/tycho/awake',
+      ],
+    },
   ],
 ]);
 
@@ -47,24 +91,82 @@ function soundCloudEmbed(apiUrl) {
   url.searchParams.set('show_user', 'true');
   url.searchParams.set('show_reposts', 'false');
   url.searchParams.set('show_teaser', 'false');
-  url.searchParams.set('color', '#c8f56a');
+  url.searchParams.set('color', '#f5a9b8');
   return url.href;
 }
 
-function youtubeFixture(candidate) {
-  const meta = YOUTUBE.get(candidate.sourceId) || {
-    title: 'YouTube video',
-    author: 'YouTube',
+function makeYouTubeTrack(videoId, fallbackTitle = 'YouTube video', fallbackAuthor = 'YouTube') {
+  const meta = YOUTUBE.get(videoId) || {
+    title: fallbackTitle,
+    author: fallbackAuthor,
   };
   return {
-    ok: true,
     provider: 'youtube',
-    sourceId: candidate.sourceId,
-    sourceUrl: `https://www.youtube.com/watch?v=${candidate.sourceId}`,
+    sourceId: videoId,
+    sourceUrl: `https://www.youtube.com/watch?v=${videoId}`,
     embedUrl: '',
     title: meta.title,
     author: meta.author,
-    thumbnail: `https://i.ytimg.com/vi/${candidate.sourceId}/mqdefault.jpg`,
+    thumbnail: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+  };
+}
+
+function makeSoundCloudTrack(pageUrl, fallbackIndex = 0) {
+  const meta = SOUNDCLOUD.get(pageUrl) || {
+    id: stableNumber(pageUrl),
+    title: fallbackIndex ? `SoundCloud track ${fallbackIndex}` : 'SoundCloud track',
+    author: 'SoundCloud',
+  };
+  const apiUrl = `https://api.soundcloud.com/tracks/${meta.id}`;
+  return {
+    provider: 'soundcloud',
+    sourceId: apiUrl,
+    sourceUrl: pageUrl,
+    embedUrl: meta.embeddable === false ? '' : soundCloudEmbed(apiUrl),
+    title: meta.title,
+    author: meta.author,
+    thumbnail: `https://i1.sndcdn.com/artworks-${meta.id}-t500x500.jpg`,
+  };
+}
+
+function youtubeFixture(candidate) {
+  if (candidate.playlist) {
+    const playlistId = String(candidate.playlistId || '');
+    if (playlistId === 'PLjukeboxempty' || playlistId === 'WL' || playlistId === 'LL') {
+      return { ok: false, error: 'That YouTube playlist is empty, private, or unavailable.' };
+    }
+    const preset = YOUTUBE_PLAYLISTS.get(playlistId);
+    let title;
+    let author;
+    let tracks;
+    if (preset) {
+      title = preset.title;
+      author = preset.author;
+      tracks = preset.videoIds.map((id) => makeYouTubeTrack(id));
+    } else {
+      const base = stableNumber(playlistId, 100000, 899999);
+      title = `YouTube playlist ${playlistId.slice(0, 12)}`;
+      author = 'YouTube';
+      tracks = [1, 2, 3].map((i) =>
+        makeYouTubeTrack(`pl${String(base + i).padStart(9, '0').slice(-9)}`, `Playlist track ${i}`, 'YouTube'),
+      );
+    }
+    return {
+      ok: true,
+      kind: 'playlist',
+      provider: 'youtube',
+      playlistId,
+      sourceUrl: `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
+      title,
+      author,
+      thumbnail: tracks[0].thumbnail,
+      tracks,
+    };
+  }
+
+  return {
+    ok: true,
+    ...makeYouTubeTrack(candidate.sourceId),
   };
 }
 
@@ -75,30 +177,48 @@ function soundCloudFixture(candidate) {
       error: "That SoundCloud link couldn't be resolved in fixture mode.",
     };
   }
+
+  const pageUrl = String(candidate.pageUrl || '');
+
   if (candidate.playlist) {
+    if (pageUrl.endsWith('/sets/empty-set')) {
+      return { ok: false, error: 'That SoundCloud playlist is empty, private, or unavailable.' };
+    }
+    const preset = SOUNDCLOUD_PLAYLISTS.get(pageUrl);
+    let playlistId;
+    let title;
+    let author;
+    let tracks;
+    if (preset) {
+      playlistId = preset.id;
+      title = preset.title;
+      author = preset.author;
+      tracks = preset.urls.map((url) => makeSoundCloudTrack(url));
+    } else {
+      const base = stableNumber(pageUrl, 200100, 899999);
+      playlistId = base;
+      title = 'SoundCloud playlist';
+      author = 'SoundCloud';
+      tracks = [1, 2, 3].map((i) =>
+        makeSoundCloudTrack(`https://soundcloud.com/fixture/track-${base + i}`, i),
+      );
+    }
     return {
-      ok: false,
-      error: "SoundCloud playlists aren't supported yet. Paste an individual track link.",
+      ok: true,
+      kind: 'playlist',
+      provider: 'soundcloud',
+      playlistId: `https://api.soundcloud.com/playlists/${playlistId}`,
+      sourceUrl: pageUrl,
+      title,
+      author,
+      thumbnail: tracks[0].thumbnail,
+      tracks,
     };
   }
 
-  const pageUrl = String(candidate.pageUrl || '');
-  const meta = SOUNDCLOUD.get(pageUrl) || {
-    id: stableNumber(pageUrl),
-    title: 'SoundCloud track',
-    author: 'SoundCloud',
-  };
-  const apiUrl = `https://api.soundcloud.com/tracks/${meta.id}`;
-
   return {
     ok: true,
-    provider: 'soundcloud',
-    sourceId: apiUrl,
-    sourceUrl: pageUrl,
-    embedUrl: soundCloudEmbed(apiUrl),
-    title: meta.title,
-    author: meta.author,
-    thumbnail: `https://i1.sndcdn.com/artworks-${meta.id}-t500x500.jpg`,
+    ...makeSoundCloudTrack(pageUrl),
   };
 }
 

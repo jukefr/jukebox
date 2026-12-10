@@ -3,6 +3,11 @@
     "tagline": "Una cola compartida de YouTube y SoundCloud, con salas en el servidor y reproducción en cada navegador.",
     "description": "Crea una sala, comparte un enlace y arma una cola compartida de YouTube y SoundCloud. Cada invitado reproduce la misma canción en su navegador, y las salas sobreviven a un reinicio.",
     "skipToContent": "Saltar al contenido",
+    "theme": {
+      "darkMode": "Modo oscuro",
+      "switchToDark": "Cambiar al modo oscuro",
+      "switchToLight": "Cambiar al modo claro"
+    },
     "nav": {
       "main": "Principal",
       "language": "Idioma",
@@ -50,7 +55,7 @@
       "roomsLabel": "Salas",
       "roomsValue": "Caducan tras 48 horas sin actividad",
       "queueLabel": "Cola",
-      "queueValue": "100 elementos, 15 añadidos por minuto",
+      "queueValue": "Sin límite de elementos, compartida en la sala",
       "accountsLabel": "Cuentas",
       "accountsValue": "Ninguna",
       "playbackLabel": "Reproducción",
@@ -119,7 +124,7 @@
       },
       "add": {
         "q": "¿Qué puedo añadir?",
-        "a": "Vídeos públicos de YouTube y canciones concretas de SoundCloud. Los sets y las listas de SoundCloud se rechazan; pega una canción cada vez."
+        "a": "Vídeos públicos de YouTube, pistas de SoundCloud y listas de reproducción de YouTube o SoundCloud. Añadir una lista abre una votación de sí o no que necesita mayoría entre quienes están actualmente en la sala."
       },
       "audio": {
         "q": "¿Por qué cada navegador reproduce su propio audio?",
@@ -151,7 +156,7 @@
       },
       "add": {
         "q": "¿Qué puedo añadir a una sala?",
-        "a": "Vídeos públicos de YouTube y canciones concretas de SoundCloud. Los sets, las listas y las canciones privadas de SoundCloud se rechazan. Los vídeos de YouTube que no permiten la inserción fallarán en el reproductor."
+        "a": "Vídeos públicos de YouTube, pistas de SoundCloud y listas de YouTube o SoundCloud, incluidos los que desactivan la inserción (se reproducen mediante el proxy de medios de la sala). Las listas abren una votación de sí o no y se añaden cuando la mayoría de las personas conectadas acepta. Se rechazan vídeos privados, con restricción de edad y directos sin inserción."
       },
       "muted": {
         "q": "¿Por qué cada navegador empieza silenciado?",
@@ -167,7 +172,7 @@
       },
       "limits": {
         "q": "¿Cuántos elementos caben en una sala?",
-        "a": "100 elementos, contando el actual, y 15 añadidos por persona y minuto en cada sala. Los límites son por sala, no por cuenta."
+        "a": "No hay un límite fijo en el largo de la cola. Añade tantos vídeos de YouTube y pistas de SoundCloud como quieras; las salas caducan tras 48 horas sin actividad."
       },
       "phone": {
         "q": "¿Puedo usarlo en el móvil?",
@@ -194,7 +199,7 @@
     "eyebrow": "Acerca de",
     "title": "Una cola para una sala llena de *dispositivos distintos*.",
     "lede": "Jukebox guarda una sola cola y una sola posición de reproducción en el servidor. Cada navegador ejecuta su propio reproductor de YouTube o SoundCloud, así el grupo sigue junto sin un flujo de audio compartido.",
-    "body": "## Qué hace\n\nUna persona crea una sala y comparte un código de seis caracteres o un enlace. Cualquiera que tenga el enlace puede añadir vídeos públicos de YouTube y canciones concretas de SoundCloud. La cola, el elemento actual y la referencia de reproducción se guardan en el servidor y se envían a todos los clientes conectados por Socket.IO.\n\nEl reproductor del anfitrión es el reloj. Informa de reproducir, pausar, saltar a un punto y del final de una canción. Los invitados siguen esa referencia y corrigen la desviación. Cada invitado sigue teniendo su propio volumen y tiene que tocar una vez antes de que el navegador permita el sonido.\n\n## Por qué la reproducción no se emite\n\nUn flujo compartido obligaría a descargar o recodificar el contenido multimedia del proveedor en el servidor y enviarlo a cada oyente. Eso añade ancho de banda, dudas de licencias y un punto único de fallo. También rompe los reproductores de los propios proveedores. Jukebox toma el camino más pequeño: el servidor guarda el estado, el navegador guarda el contenido.\n\n## Qué se guarda\n\nLas salas viven en un archivo JSON en el servidor, escrito de forma atómica para que un fallo no deje un archivo a medias. No hay base de datos ni tabla de cuentas. Los nombres visibles y los enlaces que añades forman parte de la sala y los ve cualquiera que tenga el código. Una sala se elimina tras 48 horas sin actividad.\n\n## Qué deja fuera a propósito\n\n- Sin cuentas, contraseñas ni perfiles.\n- Sin descargas ni realojamiento de contenido en el servidor.\n- Sin listas ni sets. Una canción por enlace.\n- Sin moderación más allá del rol de anfitrión. El enlace es la invitación.\n- Sin analítica ni publicidad mientras se construye el sitio.\n\n## De dónde viene\n\nJukebox es una reconstrucción propia de las partes de sala de escucha de Katebox. El servidor de salas, las reglas de la cola y el reproductor del navegador se portaron con el permiso del titular de los derechos. El archivo de avisos registra la revisión y las dos bibliotecas MIT incluidas.\n\nLee [cómo crear una sala](/guides/start-a-listening-room) o [manda un mensaje](/contact)."
+    "body": "## Qué hace\n\nUna persona crea una sala y comparte un código de seis caracteres o un enlace. Cualquiera que tenga el enlace puede añadir vídeos públicos de YouTube y canciones de SoundCloud, o proponer listas de YouTube y SoundCloud para que la sala las vote. La cola, el elemento actual y la referencia de reproducción se guardan en el servidor y se envían a todos los clientes conectados por Socket.IO.\n\nEl reproductor del anfitrión es el reloj. Informa de reproducir, pausar, saltar a un punto y del final de una canción. Los invitados siguen esa referencia y corrigen la desviación. Cada invitado sigue teniendo su propio volumen y tiene que tocar una vez antes de que el navegador permita el sonido.\n\n## Por qué la reproducción no se emite\n\nUn flujo compartido obligaría a descargar o recodificar el contenido multimedia del proveedor en el servidor y enviarlo a cada oyente. Eso añade ancho de banda, dudas de licencias y un punto único de fallo. También rompe los reproductores de los propios proveedores. Jukebox toma el camino más pequeño: el servidor guarda el estado, el navegador guarda el contenido.\n\n## Qué se guarda\n\nLas salas viven en un archivo JSON en el servidor, escrito de forma atómica para que un fallo no deje un archivo a medias. No hay base de datos ni tabla de cuentas. Los nombres visibles y los enlaces que añades forman parte de la sala y los ve cualquiera que tenga el código. Una sala se elimina tras 48 horas sin actividad.\n\n## Qué deja fuera a propósito\n\n- Sin cuentas, contraseñas ni perfiles.\n- Sin descargas ni realojamiento de contenido en el servidor.\n- Sin listas ni sets. Una canción por enlace.\n- Sin moderación más allá del rol de anfitrión. El enlace es la invitación.\n- Sin analítica ni publicidad mientras se construye el sitio.\n\n## De dónde viene\n\nJukebox es una reconstrucción propia de las partes de sala de escucha de Katebox. El servidor de salas, las reglas de la cola y el reproductor del navegador se portaron con el permiso del titular de los derechos. El archivo de avisos registra la revisión y las dos bibliotecas MIT incluidas.\n\nLee [cómo crear una sala](/guides/start-a-listening-room) o [manda un mensaje](/contact)."
   },
   "contact": {
     "metaTitle": "Contacto · {name}",
@@ -238,12 +243,12 @@
       "share-a-music-queue": {
         "title": "Compartir una cola de música",
         "description": "Añade enlaces de YouTube y SoundCloud, reordena arrastrando o con el teclado y usa la mezcla sin perder el orden.",
-        "body": "La cola es la parte que todos tocan. Las reglas son pocas, pero explican casi toda la confusión de una sala concurrida.\n\n## Añadir un enlace\n\nPega un enlace de YouTube de tipo watch, share, shorts o live. También sirve un identificador de vídeo de once caracteres. Para SoundCloud, pega la página de una canción, no un set ni una lista.\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://youtu.be/dQw4w9WgXcQ\nhttps://soundcloud.com/forss/flickermood\n```\n\nEl servidor pide al proveedor el título, el autor y la portada. No hay ninguna clave de API de por medio. El primer elemento de una sala vacía empieza a sonar de inmediato. Los siguientes esperan en la cola.\n\nUn duplicado se rechaza por proveedor e identificador de origen, no por la URL exacta. Un enlace share con parámetros de seguimiento sigue siendo la misma canción.\n\n## Reordenar arrastrando o con el teclado\n\nArrastra el asa o la portada para mover un elemento. En un móvil, mantén pulsado un momento antes de arrastrar. El asa con el foco también responde a `ArrowUp` y `ArrowDown`, que es la única forma de reordenar con el teclado.\n\nEl nuevo orden se envía al servidor y se reenvía a todos los clientes. Si la cola cambió mientras arrastrabas, el servidor rechaza el orden obsoleto y la lista vuelve a su sitio.\n\n## Mezcla\n\nLa mezcla desordena la cola de espera y guarda el orden anterior en memoria. Al desactivarla, se restaura ese orden. Los elementos añadidos con la mezcla activa quedan al final de la cola restaurada. Si arrastras un elemento a mano, sales de la mezcla y se mantiene el orden que elegiste.\n\n## Quitar un elemento\n\nUn invitado puede quitar cualquier cosa que haya añadido. El anfitrión puede quitarlo todo. Quitar el elemento actual pasa al siguiente. Quitar un elemento en cola no toca la canción actual.\n\n## Límites\n\n- 100 elementos por sala, contando el actual.\n- 15 añadidos por persona y minuto en cada sala.\n- Las salas caducan tras 48 horas sin actividad.\n\nLos límites existen para que una persona no llene la cola ni sature el endpoint oEmbed de un proveedor. No son un sistema de moderación. Trata el enlace de la sala como una invitación a una fiesta.\n\nSiguiente: [arregla la reproducción integrada](/guides/fix-embedded-playback), o vuelve a [crear una sala](/guides/start-a-listening-room)."
+        "body": "La cola es la parte que todos tocan. Las reglas son pocas, pero explican casi toda la confusión de una sala concurrida.\n\n## Añadir un enlace\n\nPega un enlace de YouTube de tipo watch, share, shorts, live o playlist. También sirve un identificador de vídeo de once caracteres. Para SoundCloud, pega la página de una canción o un enlace de set.\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://www.youtube.com/playlist?list=PL...\nhttps://soundcloud.com/forss/flickermood\nhttps://soundcloud.com/forss/sets/soulhack\n```\n\nEl servidor pide al proveedor el título, el autor y la portada. No hay ninguna clave de API de por medio. Las canciones individuales entran directamente en la cola y el primer elemento de una sala vacía empieza a sonar de inmediato. Las listas abren una votación de sí o no para todos los conectados en la sala y se añaden cuando una mayoría estricta acepta.\n\nUn duplicado se rechaza por proveedor e identificador de origen, no por la URL exacta. Un enlace share con parámetros de seguimiento sigue siendo la misma canción.\n\n## Reordenar arrastrando o con el teclado\n\nArrastra el asa o la portada para mover un elemento. En un móvil, mantén pulsado un momento antes de arrastrar. El asa con el foco también responde a `ArrowUp` y `ArrowDown`, que es la única forma de reordenar con el teclado.\n\nEl nuevo orden se envía al servidor y se reenvía a todos los clientes. Si la cola cambió mientras arrastrabas, el servidor rechaza el orden obsoleto y la lista vuelve a su sitio.\n\n## Mezcla\n\nLa mezcla desordena la cola de espera y guarda el orden anterior en memoria. Al desactivarla, se restaura ese orden. Los elementos añadidos con la mezcla activa quedan al final de la cola restaurada. Si arrastras un elemento a mano, sales de la mezcla y se mantiene el orden que elegiste.\n\n## Quitar un elemento\n\nUn invitado puede quitar cualquier cosa que haya añadido. El anfitrión puede quitarlo todo. Quitar el elemento actual pasa al siguiente. Quitar un elemento en cola no toca la canción actual.\n\n## Límites\n\n- Sin límite fijo de elementos en la cola.\n- Las salas caducan tras 48 horas sin actividad.\n\nNo hay un sistema de moderación más allá del rol de anfitrión. Trata el enlace de la sala como una invitación a una fiesta.\n\nSiguiente: [arregla la reproducción integrada](/guides/fix-embedded-playback), o vuelve a [crear una sala](/guides/start-a-listening-room)."
       },
       "fix-embedded-playback": {
         "title": "Arreglar la reproducción integrada",
         "description": "Por qué una canción se queda en silencio, por qué un vídeo se niega a insertarse y qué probar antes de pasar al siguiente.",
-        "body": "La mayoría de las quejas de reproducción vienen del navegador, no de la cola. Aquí están las habituales, en el orden en que conviene comprobarlas.\n\n## La sala suena, pero este navegador está en silencio\n\nLos navegadores bloquean el audio hasta que la página recibe un clic o un toque de verdad. Jukebox inicia todos los reproductores silenciados y muestra una etiqueta **Toca para oír** sobre el escenario. Púlsala una vez en cada dispositivo. A partir de ahí, reproducir y pausar siguen a la sala.\n\nEl control de volumen es por dispositivo y se recuerda en el almacenamiento local. Compruébalo antes de culpar a la canción.\n\n## YouTube dice que el propietario no permite la inserción\n\nAlgunos vídeos están restringidos a la página de YouTube. La sala no puede saltarse eso. El reproductor del anfitrión informa del error y pasa al siguiente elemento al cabo de un momento. Si toda la cola está restringida, añade otra subida del mismo vídeo o usa una canción de SoundCloud.\n\nLos vídeos privados, eliminados y con restricción de edad fallan igual. Un vídeo que suena en una pestaña normal puede negarse a cargar en un iframe.\n\n## Se rechaza un enlace de SoundCloud\n\nLos sets y las listas no son compatibles. Usa la página de una canción concreta. Una canción privada o no insertable se rechaza cuando el servidor pide sus datos oEmbed. La cola indica cuál de los dos casos ocurrió en el error del formulario.\n\n## Se cerró la pestaña del anfitrión\n\nLa reproducción se congela cuando el anfitrión se desconecta. La cola se queda. Un invitado puede pulsar **Tomar el control** y reproducir para continuar desde la posición congelada. Tras 30 segundos, el invitado presente desde hace más tiempo pasa a ser anfitrión automáticamente.\n\n## El móvil no puede abrir la invitación\n\nUn código QR que apunta a `localhost` o `127.0.0.1` solo funciona en la máquina que ejecuta el servidor. Usa la dirección de red de la máquina en la misma Wi-Fi o la dirección HTTPS pública. La ventana del QR avisa cuando la dirección es local.\n\n## SoundCloud necesita otro toque\n\nEl widget de SoundCloud es un iframe. Algunos navegadores necesitan una segunda interacción después del primer toque, sobre todo en iOS. Si la canción carga pero no empieza, pulsa el control de reproducción una vez. La sala la mantendrá sincronizada a partir de ahí.\n\n## Sigue atascado\n\nPasa el elemento y añádelo otra vez. Si falla dos veces, casi seguro que es la fuente, no la sala. Las [preguntas frecuentes](/faq) tienen la versión corta de estas respuestas.\n\nVuelve a [compartir una cola de música](/guides/share-a-music-queue)."
+        "body": "La mayoría de las quejas de reproducción vienen del navegador, no de la cola. Aquí están las habituales, en el orden en que conviene comprobarlas.\n\n## La sala suena, pero este navegador está en silencio\n\nLos navegadores bloquean el audio hasta que la página recibe un clic o un toque de verdad. Jukebox inicia todos los reproductores silenciados y muestra una etiqueta **Toca para oír** sobre el escenario. Púlsala una vez en cada dispositivo. A partir de ahí, reproducir y pausar siguen a la sala.\n\nEl control de volumen es por dispositivo y se recuerda en el almacenamiento local. Compruébalo antes de culpar a la canción.\n\n## YouTube dice que el propietario no permite la inserción\n\nLos vídeos públicos de YouTube que desactivan la inserción en iframe se reproducen a través del proxy multimedia de la sala en lugar del iframe de YouTube. Solo fallan los vídeos privados, eliminados, con restricción de edad o región, o los directos que bloquean la inserción. Cuando ocurre, el anfitrión informa del error y pasa al siguiente elemento al cabo de un momento.\n\n## Se rechaza un enlace de SoundCloud\n\nSe admiten canciones y sets públicos de SoundCloud. Los sets públicos abren una votación en la sala para que la mayoría de los oyentes conectados los apruebe antes de añadir las pistas a la cola. Las canciones públicas sin inserción también entran en la cola y suenan mediante el proxy multimedia si tienen un formato reproducible. Las canciones privadas, eliminadas, bloqueadas o solo con DRM se rechazan con el motivo en el error del formulario.\n\n## Se cerró la pestaña del anfitrión\n\nLa reproducción se congela cuando el anfitrión se desconecta. La cola se queda. Un invitado puede pulsar **Tomar el control** y reproducir para continuar desde la posición congelada. Tras 30 segundos, el invitado presente desde hace más tiempo pasa a ser anfitrión automáticamente.\n\n## El móvil no puede abrir la invitación\n\nUn código QR que apunta a `localhost` o `127.0.0.1` solo funciona en la máquina que ejecuta el servidor. Usa la dirección de red de la máquina en la misma Wi-Fi o la dirección HTTPS pública. La ventana del QR avisa cuando la dirección es local.\n\n## SoundCloud necesita otro toque\n\nEl widget de SoundCloud es un iframe. Algunos navegadores necesitan una segunda interacción después del primer toque, sobre todo en iOS. Si la canción carga pero no empieza, pulsa el control de reproducción una vez. La sala la mantendrá sincronizada a partir de ahí.\n\n## Sigue atascado\n\nPasa el elemento y añádelo otra vez. Si falla dos veces, casi seguro que es la fuente, no la sala. Las [preguntas frecuentes](/faq) tienen la versión corta de estas respuestas.\n\nVuelve a [compartir una cola de música](/guides/share-a-music-queue)."
       }
     }
   },
@@ -276,7 +281,7 @@
     "youtubeVideo": "Vídeo de YouTube",
     "artwork": "portada",
     "stageYours": "El escenario es tuyo",
-    "stageSub": "Pega un enlace de YouTube o SoundCloud en la cola y empezará a sonar aquí.",
+    "stageSub": "Pega un enlace o una lista de YouTube o SoundCloud en la cola y empezará a sonar aquí.",
     "tapForSound": "Toca para oír",
     "tapToPlay": "Toca para reproducir",
     "nowPlaying": "Sonando ahora",
@@ -299,11 +304,11 @@
     "useNetworkAddress": "Usa una dirección de red o pública",
     "tapToEnlarge": "Toca para ampliar",
     "showLargerQr": "Ver el código QR más grande",
-    "linkPlaceholder": "Enlace de YouTube o SoundCloud...",
-    "linkLabel": "Enlace de YouTube o SoundCloud",
+    "linkPlaceholder": "Enlace o lista de YouTube o SoundCloud...",
+    "linkLabel": "Enlace o lista de YouTube o SoundCloud",
     "addToQueue": "Añadir a la cola",
     "queueEmptyTitle": "La cola está vacía",
-    "queueEmptyBody": "Suelta un enlace de YouTube o SoundCloud arriba. Cualquiera de la sala puede añadir uno.",
+    "queueEmptyBody": "Pega arriba un enlace o lista de YouTube o SoundCloud. Cualquiera en la sala puede añadir contenido.",
     "everyoneCanAdd": "Todos pueden añadir y reordenar.",
     "hostControls": "El anfitrión controla la reproducción.",
     "youControl": "Tú controlas la reproducción.",
@@ -367,6 +372,9 @@
     "hostTitle": "{name} (anfitrión)",
     "avatarTitle": "{name} · anfitrión",
     "avatarSelf": " (tú). Clic para cambiar tu nombre",
+    "hostBadge": "Anfitrión",
+    "youBadge": "Tú",
+    "morePeopleAria": "{count} más en esta sala",
     "dragToReorder": "Arrastra para reordenar",
     "reorderAria": "Reordena {title}. Usa las flechas arriba y abajo para moverlo.",
     "playNow": "Reproducir ahora",
@@ -378,6 +386,45 @@
     "queueWaiting": {
       "one": "{count} canción en espera",
       "other": "{count} canciones en espera"
-    }
+    },
+    "youtube": "YouTube",
+    "miniPlayer": "Minirreproductor",
+    "miniView": "Vista compacta",
+    "expandPlayer": "Ampliar reproductor",
+    "pictureInPicture": "Imagen en imagen",
+    "exitPictureInPicture": "Salir de imagen en imagen",
+    "pipFailed": "No se pudo abrir imagen en imagen.",
+    "keepAwake": "Mantener pantalla encendida",
+    "allowScreenLock": "Permitir bloqueo de pantalla",
+    "keepAwakeEnabled": "La pantalla seguirá encendida durante la reproducción.",
+    "keepAwakeDisabled": "La pantalla puede bloquearse con normalidad.",
+    "playlistVotesRegion": "Votaciones de listas",
+    "playlistVoteEyebrow": "Votación de lista",
+    "playlistFallback": "Lista",
+    "playlistProposedBy": "Propuesta por {name}",
+    "playlistUpFirst": "Primero: {titles}",
+    "playlistTrackCount": {
+      "one": "{count} pista",
+      "other": "{count} pistas"
+    },
+    "playlistVoteProgress": "{yes} de {needed} sí necesarios · {no} no · {total} en la sala",
+    "playlistVoteYes": "Sí",
+    "playlistVoteNo": "No",
+    "playlistVoteYesAria": "Votar sí para añadir {title}",
+    "playlistVoteNoAria": "Votar no para rechazar {title}",
+    "playlistVoteSecondsLeft": "{seconds}s",
+    "playlistVoteStarted": "Se inició la votación para añadir {title}.",
+    "playlistVoteFailed": "No se pudo registrar tu voto.",
+    "playlistAddedTracks": {
+      "one": "Se añadió {count} pista de {title}.",
+      "other": "Se añadieron {count} pistas de {title}."
+    },
+    "playlistVoteAccepted": {
+      "one": "Lista aprobada: se añadió {count} pista de {title}.",
+      "other": "Lista aprobada: se añadieron {count} pistas de {title}."
+    },
+    "playlistVoteAllQueued": "Lista aprobada, pero todas las pistas de {title} ya están en la cola.",
+    "playlistVoteRejected": "Lista rechazada: no se añadió {title}.",
+    "playlistVoteExpired": "Tiempo agotado: no se añadió {title}."
   }
 }

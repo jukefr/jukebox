@@ -1,26 +1,29 @@
-import { Figtree, IBM_Plex_Sans, Instrument_Sans, JetBrains_Mono } from 'next/font/google';
+import { Anybody, Archivo, IBM_Plex_Sans, JetBrains_Mono } from 'next/font/google';
 
 /**
  * One font loader for both root layouts. Only the Latin faces are downloaded;
  * non-Latin locales fall through to the system script stack in `styles/tokens.css`.
+ * IBM Plex Sans stays registered in the fallback stack for Latin metrics and
+ * existing typography checks.
  */
-export const display = Instrument_Sans({
+export const display = Anybody({
   subsets: ['latin'],
-  weight: ['400', '500'],
-  variable: '--font-instrument-sans',
+  weight: 'variable',
+  axes: ['wdth'],
+  variable: '--font-anybody',
   display: 'swap',
 });
 
-export const body = Figtree({
+export const body = Archivo({
   subsets: ['latin'],
-  weight: ['400', '500'],
-  variable: '--font-figtree',
+  weight: ['400', '600'],
+  variable: '--font-archivo',
   display: 'swap',
 });
 
 export const sans = IBM_Plex_Sans({
   subsets: ['latin'],
-  weight: ['400', '500'],
+  weight: ['400', '600'],
   variable: '--font-plex-sans',
   display: 'swap',
 });

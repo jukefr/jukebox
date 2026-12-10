@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 import { site } from '@/site.config';
+import { ThemeToggle, type ThemeCopy } from '@/components/theme-toggle';
 
 export type HeaderItem = {
   /** Already locale-prefixed, e.g. "/fr/guides". */
@@ -20,7 +21,15 @@ function isActive(pathname: string, item: HeaderItem) {
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
-export function SiteHeader({ items, label }: { items: HeaderItem[]; label: string }) {
+export function SiteHeader({
+  items,
+  label,
+  themeCopy,
+}: {
+  items: HeaderItem[];
+  label: string;
+  themeCopy: ThemeCopy;
+}) {
   const pathname = usePathname();
 
   return (
@@ -30,19 +39,23 @@ export function SiteHeader({ items, label }: { items: HeaderItem[]; label: strin
           {site.name}
         </Link>
 
-        <nav className="site-nav" aria-label={label}>
-          {items.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="site-nav__link"
-              aria-current={isActive(pathname, item) ? 'page' : undefined}
-              data-optional={item.optional ? '' : undefined}
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
+        <div className="site-head__controls">
+          <nav className="site-nav" aria-label={label}>
+            {items.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="site-nav__link"
+                aria-current={isActive(pathname, item) ? 'page' : undefined}
+                data-optional={item.optional ? '' : undefined}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+
+          <ThemeToggle copy={themeCopy} />
+        </div>
       </div>
     </header>
   );

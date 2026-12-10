@@ -1,17 +1,18 @@
 /* ==========================================================================
-   Design tokens — Ribbon nocturnal plum (dark default) & alabaster violet (light)
+   Design tokens — Overprint trans-flag passes on cotton-white (light) & midnight stock (dark)
    Every colour, font, spacing, radius and motion value lives here.
    ========================================================================== */
 
 :root {
-  /* Type families: Instrument Sans (display), Figtree (body), JetBrains Mono (outlier).
-     IBM Plex Sans remains in the fallback stack for Latin metrics and compatibility;
+  /* Type families: Anybody (wide heavy display), Archivo (body),
+     JetBrains Mono (outlier: code & room codes).
+     IBM Plex Sans stays in the fallback stack for Latin metrics and compatibility;
      non-Latin scripts fall through to the system faces below. */
-  --font-display: var(--font-instrument-sans), var(--font-plex-sans), ui-sans-serif, system-ui,
+  --font-display: var(--font-anybody), var(--font-plex-sans), ui-sans-serif, system-ui,
     -apple-system, 'Segoe UI', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei',
     'Noto Sans Devanagari', 'Nirmala UI', 'Noto Sans Bengali', 'Noto Sans Arabic', 'Geeza Pro',
     sans-serif;
-  --font-body: var(--font-figtree), var(--font-plex-sans), system-ui, -apple-system, 'Segoe UI',
+  --font-body: var(--font-archivo), var(--font-plex-sans), system-ui, -apple-system, 'Segoe UI',
     'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans Devanagari', 'Nirmala UI',
     'Noto Sans Bengali', 'Noto Sans Arabic', 'Geeza Pro', sans-serif;
   --font-outlier: var(--font-jetbrains-mono), ui-monospace, 'SF Mono', Menlo, monospace;
@@ -29,16 +30,17 @@
   --text-xl: 1.5625rem;
   --text-2xl: 1.953rem;
   --text-3xl: 2.441rem;
-  --text-display-s: clamp(2.25rem, 4vw + 0.5rem, 3.75rem);
-  --text-display: clamp(2.75rem, 5vw + 1rem, 5.25rem);
-  --text-section: clamp(2rem, 2.5vw + 1rem, 3.35rem);
-  --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.5625rem);
+  --text-display-s: clamp(2rem, 3.4vw + 0.5rem, 3.35rem);
+  --text-display: clamp(2.35rem, 4.4vw + 0.75rem, 4.5rem);
+  --text-section: clamp(1.85rem, 2.3vw + 0.85rem, 3.15rem);
+  --text-title: clamp(1.2rem, 0.7vw + 0.85rem, 1.5rem);
   --text-lead: clamp(1.0625rem, 0.35vw + 0.95rem, 1.3125rem);
 
-  --tracking-display: -0.035em;
-  --display-weight: 400;
-  --leading-tight: 1.04;
-  --leading-normal: 1.6;
+  --tracking-display: -0.01em;
+  --display-weight: 900;
+  --display-stretch: 132%;
+  --leading-tight: 1.02;
+  --leading-normal: 1.55;
 
   /* Spacing scale (4px base) */
   --space-3xs: 2px;
@@ -75,18 +77,24 @@
   --prose: 65ch;
   --nav-height: 72px;
 
-  /* Radii & rules */
-  --radius-card: 20px;
-  --radius-part: 6px;
-  --radius-pill: 999px;
-  --radius-input: 12px;
-  --radius-sm: 6px;
-  --radius: 12px;
-  --radius-lg: 20px;
+  /* Radii & rules: Overprint is flat and square in register */
+  --radius-card: 0px;
+  --radius-part: 0px;
+  --radius-pill: 0px;
+  --radius-input: 0px;
+  --radius-sm: 0px;
+  --radius: 0px;
+  --radius-lg: 0px;
   --rule-hair: 1px;
+  --rule-ink: 2px;
+  --rule-bar: 4px;
   --shadow-card: none;
 
-  /* Motion */
+  /* Print stock grain texture */
+  --texture-opacity: 0.06;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9 -4'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+
+  /* Motion: press does not tween; tokens kept for functional UI */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
@@ -109,54 +117,69 @@
 }
 
 /* --------------------------------------------------------------------------
-   Dark theme (default) — Smoked plum & luminous violet
+   Light theme (default) — Overprint cotton-white stock, trans blue + pink passes
    -------------------------------------------------------------------------- */
 
-[data-theme='dark'],
-:root {
-  --color-paper: oklch(14.2% 0.026 298);
-  --color-paper-2: oklch(18.2% 0.028 298);
-  --color-paper-3: oklch(21.8% 0.027 298);
-  --color-paper-deep: oklch(11.2% 0.022 298);
-  --color-sky-hi: oklch(22.5% 0.052 296);
-  --color-sky-mid: oklch(16.8% 0.036 298);
-  --color-sky-lo: oklch(11.2% 0.022 298);
-  --color-ink: oklch(94.8% 0.010 300);
-  --color-ink-2: oklch(84.5% 0.014 298);
-  --color-muted: oklch(73.5% 0.024 296);
-  --color-rule: oklch(31% 0.030 298);
-  --color-rule-2: oklch(24.5% 0.026 298);
-  --color-field-edge: oklch(54% 0.034 296);
-  --color-accent: oklch(77% 0.145 296);
-  --color-accent-soft: oklch(25% 0.062 296);
-  --color-accent-line: oklch(68% 0.115 296 / 0.52);
-  --color-accent-ink: oklch(16% 0.036 296);
-  --color-focus: oklch(83% 0.14 296);
-  --color-band: oklch(16% 0.032 298);
-  --color-band-ink: oklch(94.8% 0.010 300);
-  --color-slot: oklch(22.5% 0.032 298);
+:root,
+[data-theme='light'] {
+  --color-paper: oklch(96.8% 0.006 250);
+  --color-paper-2: oklch(93.4% 0.011 255);
+  --color-paper-3: oklch(88.8% 0.016 255);
+  --color-paper-deep: oklch(91.5% 0.013 255);
+  --color-paper-bright: oklch(98.6% 0.006 245);
+  --color-pass-stock: var(--color-paper-bright);
 
-  --color-error: oklch(74% 0.15 24);
-  --color-success: oklch(79% 0.13 152);
-  --color-warn: oklch(84% 0.13 85);
-  --color-pink: oklch(78% 0.10 330);
+  --color-ink: oklch(17% 0.014 265);
+  --color-ink-2: oklch(27% 0.014 265);
+  --color-muted: oklch(42% 0.016 265);
+  --color-rule: oklch(75% 0.018 255);
+  --color-rule-2: oklch(84% 0.014 255);
+  --color-field-edge: oklch(24% 0.014 265);
 
-  --color-media-bg: oklch(9.5% 0.018 298);
-  --color-scrim: oklch(8.5% 0.022 298 / 0.74);
-  --color-overlay-ink: oklch(95% 0.008 300);
-  --color-qr-paper: oklch(96.5% 0.008 300);
-  --color-qr-ink: oklch(14% 0.020 298);
-  --color-horizon-glow: oklch(34% 0.078 296 / 0.44);
-  --color-horizon-amber: oklch(74% 0.13 296 / 0.22);
-  --color-frame-outline: oklch(94% 0.016 298 / 0.14);
+  /* Pass 1: Trans Sky Blue (#5bcefa) */
+  --color-accent: oklch(80.25% 0.120 226.5);
+  --color-accent-ink: oklch(17% 0.014 265);
+  --color-accent-soft: oklch(93% 0.036 226.5);
+  --color-accent-line: oklch(52% 0.098 228);
+  --color-focus: oklch(48% 0.098 234);
 
-  --metal-hi: oklch(44% 0.022 298);
-  --metal-lo: oklch(26% 0.022 298);
-  --edge-light: inset 0 1px 0 oklch(96% 0.018 298 / 0.15);
-  --edge-light-accent: inset 0 1px 0 oklch(96% 0.030 296 / 0.48);
-  --shadow-part: 0 1px 0 oklch(4% 0.014 298 / 0.55), 0 10px 20px -6px oklch(4% 0.016 298 / 0.68);
-  --shadow-panel: 0 1px 0 oklch(4% 0.014 298 / 0.45), 0 28px 56px -16px oklch(4% 0.024 298 / 0.78);
-  --shadow-well: inset 0 2px 8px oklch(4% 0.020 298 / 0.72);
+  /* Pass 2: Trans Bubblegum Pink (#f5a9b8) */
+  --color-accent-2: oklch(81.18% 0.091 6.3);
+  --color-accent-2-ink: oklch(17% 0.014 265);
+  --color-accent-2-soft: oklch(94% 0.028 6.3);
+
+  /* Overprint multiply mix (periwinkle printed where pass 1 & pass 2 cross) */
+  --color-mix: oklch(61.17% 0.086 246.7);
+  --blend: multiply;
+
+  /* Press-ink midnight band & footer stock */
+  --color-band: oklch(16.5% 0.016 265);
+  --color-band-2: oklch(22.5% 0.018 265);
+  --color-band-ink: oklch(97.5% 0.006 250);
+  --color-band-muted: oklch(78% 0.014 255);
+  --color-band-rule: oklch(35% 0.018 265);
+  --color-slot: oklch(89.5% 0.016 255);
+
+  --color-error: oklch(47% 0.175 18);
+  --color-error-soft: oklch(93% 0.032 18);
+  --color-success: oklch(42% 0.072 175);
+  --color-success-soft: oklch(92% 0.045 175);
+  --color-warn: oklch(46% 0.108 55);
+  --color-warn-soft: oklch(93% 0.055 75);
+  --color-pink: oklch(54% 0.16 355);
+
+  --color-stage-canvas: oklch(14.5% 0.015 265);
+  --color-scrim: oklch(13% 0.015 265 / 0.72);
+  --color-overlay-ink: oklch(97.8% 0.006 250);
+  --color-qr-paper: oklch(98.6% 0.006 245);
+  --color-qr-ink: oklch(15% 0.014 265);
+  --color-frame-outline: oklch(17% 0.014 265 / 0.14);
+
+  --shadow-part: none;
+  --shadow-panel: none;
+  --shadow-well: none;
+  --edge-light: none;
+  --edge-light-accent: none;
 
   /* Semantic aliases for existing components & Bulma bridge */
   --c-bg: var(--color-paper);
@@ -179,87 +202,192 @@
   --c-danger: var(--color-error);
   --c-ok: var(--color-success);
   --border: var(--rule-hair) solid var(--color-rule);
-  --border-strong: var(--rule-hair) solid var(--color-field-edge);
-  --shadow-pop: var(--shadow-panel);
-  --selection: oklch(77% 0.145 296 / 0.28);
-  --grid-line: oklch(94% 0.012 298 / 0.045);
+  --border-strong: var(--rule-ink) solid var(--color-ink);
+  --shadow-pop: none;
+  --selection: color-mix(in oklab, var(--color-accent-2) 52%, transparent);
+  --grid-line: oklch(17% 0.014 265 / 0.06);
 
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 /* --------------------------------------------------------------------------
-   Light theme — Soft alabaster paper & deep royal violet
+   Dark theme — Overprint midnight stock, trans blue + pink passes (screen blend)
    -------------------------------------------------------------------------- */
 
-[data-theme='light'] {
-  --color-paper: oklch(97.8% 0.008 298);
-  --color-paper-2: oklch(95.2% 0.012 298);
-  --color-paper-3: oklch(91.8% 0.016 298);
-  --color-paper-deep: oklch(93.6% 0.013 298);
-  --color-sky-hi: oklch(94.5% 0.018 298);
-  --color-sky-mid: oklch(97.8% 0.008 298);
-  --color-sky-lo: oklch(93.6% 0.013 298);
-  --color-ink: oklch(18% 0.016 298);
-  --color-ink-2: oklch(30% 0.016 298);
-  --color-muted: oklch(45% 0.020 298);
-  --color-rule: oklch(87% 0.015 298);
-  --color-rule-2: oklch(91.5% 0.012 298);
-  --color-field-edge: oklch(54% 0.020 298);
-  --color-accent: oklch(47% 0.165 295);
-  --color-accent-soft: oklch(92% 0.036 296);
-  --color-accent-line: oklch(47% 0.165 295 / 0.36);
-  --color-accent-ink: oklch(98% 0.006 300);
-  --color-focus: oklch(52% 0.18 295);
-  --color-band: oklch(24% 0.048 298);
-  --color-band-ink: oklch(95% 0.010 300);
-  --color-slot: oklch(72% 0.040 298);
+@media screen {
+  [data-theme='dark'] {
+    --color-paper: oklch(17.5% 0.016 268);
+    --color-paper-2: oklch(22.5% 0.018 268);
+    --color-paper-3: oklch(27.5% 0.020 268);
+    --color-paper-deep: oklch(13.5% 0.014 268);
+    --color-paper-bright: oklch(24% 0.018 268);
+    --color-pass-stock: var(--color-paper-deep);
 
-  --color-error: oklch(50% 0.18 27);
-  --color-success: oklch(46% 0.12 150);
-  --color-warn: oklch(55% 0.13 78);
-  --color-pink: oklch(48% 0.14 335);
+    --color-ink: oklch(97.8% 0.006 250);
+    --color-ink-2: oklch(89% 0.008 250);
+    --color-muted: oklch(75% 0.012 255);
+    --color-rule: oklch(37% 0.020 268);
+    --color-rule-2: oklch(29% 0.018 268);
+    --color-field-edge: oklch(76% 0.012 255);
 
-  --color-media-bg: oklch(14% 0.022 298);
-  --color-scrim: oklch(14% 0.020 298 / 0.62);
-  --color-overlay-ink: oklch(98% 0.006 300);
-  --color-qr-paper: oklch(98.5% 0.006 300);
-  --color-qr-ink: oklch(16% 0.016 298);
-  --color-horizon-glow: oklch(88% 0.030 296 / 0.35);
-  --color-horizon-amber: oklch(86% 0.035 296 / 0.25);
-  --color-frame-outline: oklch(18% 0.016 298 / 0.12);
+    /* Pass 1: Trans Sky Blue (#5bcefa) */
+    --color-accent: oklch(80.25% 0.120 226.5);
+    --color-accent-ink: oklch(15% 0.015 268);
+    --color-accent-soft: oklch(31% 0.055 226.5);
+    --color-accent-line: oklch(80.25% 0.120 226.5);
+    --color-focus: oklch(80.25% 0.120 226.5);
 
-  --metal-hi: oklch(97% 0.008 298);
-  --metal-lo: oklch(85% 0.014 298);
-  --edge-light: inset 0 1px 0 oklch(99% 0.004 300 / 0.65);
-  --edge-light-accent: inset 0 1px 0 oklch(98% 0.014 296 / 0.28);
-  --shadow-part: 0 1px 0 oklch(20% 0.016 298 / 0.22), 0 10px 18px -6px oklch(20% 0.016 298 / 0.24);
-  --shadow-panel: 0 1px 0 oklch(20% 0.016 298 / 0.18), 0 24px 48px -16px oklch(20% 0.022 298 / 0.28);
-  --shadow-well: inset 0 2px 6px oklch(20% 0.016 298 / 0.14);
+    /* Pass 2: Trans Bubblegum Pink (#f5a9b8) */
+    --color-accent-2: oklch(81.18% 0.091 6.3);
+    --color-accent-2-ink: oklch(15% 0.015 268);
+    --color-accent-2-soft: oklch(32% 0.048 6.3);
 
-  --c-bg: var(--color-paper);
-  --c-bg-deep: var(--color-paper-deep);
-  --c-surface: var(--color-paper-2);
-  --c-surface-alt: var(--color-paper-3);
-  --c-line: var(--color-rule);
-  --c-line-soft: var(--color-rule-2);
-  --c-line-strong: var(--color-field-edge);
-  --c-text: var(--color-ink-2);
-  --c-text-strong: var(--color-ink);
-  --c-muted: var(--color-muted);
-  --c-faint: var(--color-muted);
-  --c-accent: var(--color-accent);
-  --c-accent-ink: var(--color-accent-ink);
-  --c-accent-soft: var(--color-accent-soft);
-  --c-accent-line: var(--color-accent-line);
-  --c-pink: var(--color-pink);
-  --c-warn: var(--color-warn);
-  --c-danger: var(--color-error);
-  --c-ok: var(--color-success);
-  --border: var(--rule-hair) solid var(--color-rule);
-  --border-strong: var(--rule-hair) solid var(--color-field-edge);
-  --shadow-pop: var(--shadow-panel);
-  --selection: oklch(47% 0.165 295 / 0.18);
-  --grid-line: oklch(20% 0.016 298 / 0.05);
+    /* Overprint screen mix (luminous white-lilac where pass 1 & pass 2 cross) */
+    --color-mix: oklch(96.28% 0.023 314.7);
+    --blend: screen;
 
-  color-scheme: light;
+    --color-band: oklch(13% 0.014 268);
+    --color-band-2: oklch(18% 0.016 268);
+    --color-band-ink: oklch(97.8% 0.006 250);
+    --color-band-muted: oklch(76% 0.012 255);
+    --color-band-rule: oklch(35% 0.018 268);
+    --color-slot: oklch(24% 0.018 268);
+
+    --color-error: oklch(76% 0.130 18);
+    --color-error-soft: oklch(28% 0.07 18);
+    --color-success: oklch(78% 0.12 175);
+    --color-success-soft: oklch(28% 0.048 175);
+    --color-warn: oklch(85% 0.125 75);
+    --color-warn-soft: oklch(30% 0.06 75);
+    --color-pink: oklch(81.18% 0.091 6.3);
+
+    --color-stage-canvas: oklch(12% 0.014 268);
+    --color-scrim: oklch(10% 0.014 268 / 0.78);
+    --color-overlay-ink: oklch(97.8% 0.006 250);
+    --color-qr-paper: oklch(98.6% 0.006 245);
+    --color-qr-ink: oklch(15% 0.014 265);
+    --color-frame-outline: oklch(97.8% 0.006 250 / 0.18);
+
+    --shadow-part: none;
+    --shadow-panel: none;
+    --shadow-well: none;
+    --edge-light: none;
+    --edge-light-accent: none;
+
+    --c-bg: var(--color-paper);
+    --c-bg-deep: var(--color-paper-deep);
+    --c-surface: var(--color-paper-2);
+    --c-surface-alt: var(--color-paper-3);
+    --c-line: var(--color-rule);
+    --c-line-soft: var(--color-rule-2);
+    --c-line-strong: var(--color-field-edge);
+    --c-text: var(--color-ink-2);
+    --c-text-strong: var(--color-ink);
+    --c-muted: var(--color-muted);
+    --c-faint: var(--color-muted);
+    --c-accent: var(--color-accent);
+    --c-accent-ink: var(--color-accent-ink);
+    --c-accent-soft: var(--color-accent-soft);
+    --c-accent-line: var(--color-accent-line);
+    --c-pink: var(--color-pink);
+    --c-warn: var(--color-warn);
+    --c-danger: var(--color-error);
+    --c-ok: var(--color-success);
+    --border: var(--rule-hair) solid var(--color-rule);
+    --border-strong: var(--rule-ink) solid var(--color-ink);
+    --shadow-pop: none;
+    --selection: color-mix(in oklab, var(--color-accent-2) 34%, transparent);
+    --grid-line: oklch(97.8% 0.006 250 / 0.06);
+
+    color-scheme: dark;
+  }
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --color-paper: oklch(17.5% 0.016 268);
+    --color-paper-2: oklch(22.5% 0.018 268);
+    --color-paper-3: oklch(27.5% 0.020 268);
+    --color-paper-deep: oklch(13.5% 0.014 268);
+    --color-paper-bright: oklch(24% 0.018 268);
+    --color-pass-stock: var(--color-paper-deep);
+
+    --color-ink: oklch(97.8% 0.006 250);
+    --color-ink-2: oklch(89% 0.008 250);
+    --color-muted: oklch(75% 0.012 255);
+    --color-rule: oklch(37% 0.020 268);
+    --color-rule-2: oklch(29% 0.018 268);
+    --color-field-edge: oklch(76% 0.012 255);
+
+    /* Pass 1: Trans Sky Blue (#5bcefa) */
+    --color-accent: oklch(80.25% 0.120 226.5);
+    --color-accent-ink: oklch(15% 0.015 268);
+    --color-accent-soft: oklch(31% 0.055 226.5);
+    --color-accent-line: oklch(80.25% 0.120 226.5);
+    --color-focus: oklch(80.25% 0.120 226.5);
+
+    /* Pass 2: Trans Bubblegum Pink (#f5a9b8) */
+    --color-accent-2: oklch(81.18% 0.091 6.3);
+    --color-accent-2-ink: oklch(15% 0.015 268);
+    --color-accent-2-soft: oklch(32% 0.048 6.3);
+
+    /* Overprint screen mix (luminous white-lilac where pass 1 & pass 2 cross) */
+    --color-mix: oklch(96.28% 0.023 314.7);
+    --blend: screen;
+
+    --color-band: oklch(13% 0.014 268);
+    --color-band-2: oklch(18% 0.016 268);
+    --color-band-ink: oklch(97.8% 0.006 250);
+    --color-band-muted: oklch(76% 0.012 255);
+    --color-band-rule: oklch(35% 0.018 268);
+    --color-slot: oklch(24% 0.018 268);
+
+    --color-error: oklch(76% 0.130 18);
+    --color-error-soft: oklch(28% 0.07 18);
+    --color-success: oklch(78% 0.12 175);
+    --color-success-soft: oklch(28% 0.048 175);
+    --color-warn: oklch(85% 0.125 75);
+    --color-warn-soft: oklch(30% 0.06 75);
+    --color-pink: oklch(81.18% 0.091 6.3);
+
+    --color-stage-canvas: oklch(12% 0.014 268);
+    --color-scrim: oklch(10% 0.014 268 / 0.78);
+    --color-overlay-ink: oklch(97.8% 0.006 250);
+    --color-qr-paper: oklch(98.6% 0.006 245);
+    --color-qr-ink: oklch(15% 0.014 265);
+    --color-frame-outline: oklch(97.8% 0.006 250 / 0.18);
+
+    --shadow-part: none;
+    --shadow-panel: none;
+    --shadow-well: none;
+    --edge-light: none;
+    --edge-light-accent: none;
+
+    --c-bg: var(--color-paper);
+    --c-bg-deep: var(--color-paper-deep);
+    --c-surface: var(--color-paper-2);
+    --c-surface-alt: var(--color-paper-3);
+    --c-line: var(--color-rule);
+    --c-line-soft: var(--color-rule-2);
+    --c-line-strong: var(--color-field-edge);
+    --c-text: var(--color-ink-2);
+    --c-text-strong: var(--color-ink);
+    --c-muted: var(--color-muted);
+    --c-faint: var(--color-muted);
+    --c-accent: var(--color-accent);
+    --c-accent-ink: var(--color-accent-ink);
+    --c-accent-soft: var(--color-accent-soft);
+    --c-accent-line: var(--color-accent-line);
+    --c-pink: var(--color-pink);
+    --c-warn: var(--color-warn);
+    --c-danger: var(--color-error);
+    --c-ok: var(--color-success);
+    --border: var(--rule-hair) solid var(--color-rule);
+    --border-strong: var(--rule-ink) solid var(--color-ink);
+    --shadow-pop: none;
+    --selection: color-mix(in oklab, var(--color-accent-2) 34%, transparent);
+    --grid-line: oklch(97.8% 0.006 250 / 0.06);
+
+    color-scheme: dark;
+  }
 }

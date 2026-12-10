@@ -293,6 +293,30 @@ async function roomContract() {
   assert('SoundCloud keeps an API source id', /^https:\/\/api\.soundcloud\.com\/tracks\/\d+$/.test(soundcloud.item?.sourceId || ''), soundcloud.item?.sourceId);
   assert('SoundCloud keeps embed artwork', /sndcdn\.com/.test(soundcloud.item?.thumbnail || ''), soundcloud.item?.thumbnail);
 
+  // Verify rapid adds past the old 15/minute limit succeed.
+  let rapidOk = true;
+  for (let i = 0; i < 18; i += 1) {
+    const id = `smk${String(i).padStart(8, '0')}`;
+    const res = await emitAck(guest, 'queue:add', { url: `https://www.youtube.com/watch?v=${id}` });
+    if (!res?.ok) {
+      rapidOk = false;
+      break;
+    }
+  }
+  assert('rapid queue additions past 15 per minute succeed', rapidOk, 'rapid add was rejected');
+
+  // Verify media proxy routes through the local launcher with Range support.
+  const ytResolve = await fetch(`${BASE}/api/media/resolve?provider=youtube&id=aqz-KE-bpKQ`).then((r) => r.json());
+  assert('media proxy resolves YouTube audio', ytResolve.ok === true && Boolean(ytResolve.audioUrl), JSON.stringify(ytResolve));
+  const ytRange = await fetch(`${BASE}${ytResolve.audioUrl}`, { headers: { range: 'bytes=0-43' } });
+  assert('media proxy serves HTTP 206 Range audio', ytRange.status === 206, `status ${ytRange.status}`);
+  ytRange.body?.cancel();
+
+  const scHls = await fetch(`${BASE}/api/media/resolve?provider=soundcloud&id=100002`).then((r) => r.json());
+  assert('media proxy resolves SoundCloud HLS', scHls.ok === true && scHls.kind === 'hls', JSON.stringify(scHls));
+  const scM3u8 = await fetch(`${BASE}${scHls.hlsUrl}`);
+  assert('media proxy serves rewritten HLS playlist', scM3u8.status === 200 && (await scM3u8.text()).includes('#EXTM3U'), `status ${scM3u8.status}`);
+
   const frozen = waitForPlayback(guest, (playback) => playback.playing === false);
   host.disconnect();
   await frozen;
@@ -307,7 +331,7 @@ async function roomContract() {
   await new Promise((resolve) => setTimeout(resolve, 600));
   guest.disconnect();
 
-  return { code, expectedQueue: 2 };
+  return { code, expectedQueue: 20 };
 }
 
 async function persistenceCheck(code, expectedQueue) {

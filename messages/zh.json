@@ -3,6 +3,11 @@
     "tagline": "共享的 YouTube 和 SoundCloud 队列，房间保存在服务器上，每个浏览器各自播放。",
     "description": "开一个房间，分享一条链接，一起攒一个 YouTube 和 SoundCloud 队列。每位访客都在自己的浏览器里播放同一首曲子，房间在重启后依然存在。",
     "skipToContent": "跳到主要内容",
+    "theme": {
+      "darkMode": "深色模式",
+      "switchToDark": "切换到深色模式",
+      "switchToLight": "切换到浅色模式"
+    },
     "nav": {
       "main": "主导航",
       "language": "语言",
@@ -50,7 +55,7 @@
       "roomsLabel": "房间",
       "roomsValue": "闲置 48 小时后过期",
       "queueLabel": "队列",
-      "queueValue": "100 项，每分钟最多添加 15 次",
+      "queueValue": "不限数量，全房间共享",
       "accountsLabel": "账号",
       "accountsValue": "不需要",
       "playbackLabel": "播放",
@@ -119,7 +124,7 @@
       },
       "add": {
         "q": "我可以添加什么？",
-        "a": "公开的 YouTube 视频和单首 SoundCloud 曲目。SoundCloud 的 set 和播放列表会被拒绝；一次粘贴一首曲目。"
+        "a": "公开的 YouTube 视频、SoundCloud 曲目以及 YouTube 或 SoundCloud 播放列表。添加播放列表会发起是否同意的房间投票，需要当前在房间内的多数人同意。"
       },
       "audio": {
         "q": "为什么每个浏览器各放各的声音？",
@@ -151,7 +156,7 @@
       },
       "add": {
         "q": "我可以往房间里添加什么？",
-        "a": "公开的 YouTube 视频和单首 SoundCloud 曲目。SoundCloud 的 set、播放列表和私密曲目会被拒绝。不允许嵌入的 YouTube 视频会在播放器里失败。"
+        "a": "公开的 YouTube 视频、SoundCloud 曲目以及 YouTube 或 SoundCloud 播放列表，包括禁止 iframe 嵌入的作品（通过房间媒体代理播放）。播放列表会发起同意或拒绝投票，当前在线人数的多数同意后才会加入队列。私密、年龄受限视频以及禁止嵌入的直播会被拒绝。"
       },
       "muted": {
         "q": "为什么每个浏览器都以静音开始？",
@@ -167,7 +172,7 @@
       },
       "limits": {
         "q": "一个房间能放多少项？",
-        "a": "包括当前项在内共 100 项，每个人在每个房间每分钟最多添加 15 次。限制按房间算，不按账号算。"
+        "a": "没有固定的队列长度限制。你可以随意添加 YouTube 视频和 SoundCloud 曲目；房间在 48 小时无活动后过期。"
       },
       "phone": {
         "q": "手机上能用吗？",
@@ -194,7 +199,7 @@
     "eyebrow": "关于",
     "title": "给一屋子*各种设备*用的队列。",
     "lede": "Jukebox 在服务器上保存一个队列和一个播放位置。每个浏览器运行自己的 YouTube 或 SoundCloud 播放器，所以一群人能保持同步，又不需要共享音频流。",
-    "body": "## 它做什么\n\n一个人开一个房间，分享六位代码或一条链接。拿到链接的人都可以添加公开的 YouTube 视频和单首 SoundCloud 曲目。队列、当前项和播放基准点保存在服务器上，通过 Socket.IO 推送到每个连接的客户端。\n\n主持人的播放器就是时钟。它报告播放、暂停、跳转和曲目结束。访客跟随这个基准点并校正偏差。每位访客仍有自己的音量，并且在浏览器允许出声前必须先点一下。\n\n## 为什么播放不走流媒体\n\n共享音频流意味着要在服务器上下载或重新编码服务商的媒体，再发给每个听众。那会带来带宽、授权问题和一个单点故障。它还会破坏服务商自己的播放器。Jukebox 走的是更小的一条路：服务器保留状态，浏览器保留媒体。\n\n## 存了什么\n\n房间保存在服务器上的一个 JSON 文件里，以原子方式写入，所以崩溃不会留下半个文件。没有数据库，也没有账号表。显示名称和你添加的链接属于房间的一部分，拿到房间代码的人都能看到。房间在 48 小时没有活动后被移除。\n\n## 刻意省掉的东西\n\n- 没有账号、密码或个人资料。\n- 服务器端不下载、不重新托管媒体。\n- 没有播放列表或 set。一条链接一首曲目。\n- 除了主持人角色没有别的管理手段。链接就是邀请。\n- 站点建设期间没有分析统计，也没有广告。\n\n## 它从哪来\n\nJukebox 是对 Katebox 收听房间部分的重建，由本站自己维护。房间服务、队列规则和浏览器播放器经权利人许可后移植。NOTICE 文件记录了修订版本和两个随附的 MIT 库。\n\n阅读[怎么开一个收听房间](/guides/start-a-listening-room)，或者[写个信说一下](/contact)。"
+    "body": "## 它做什么\n\n一个人开一个房间，分享六位代码或一条链接。拿到链接的人都可以添加公开的 YouTube 视频和 SoundCloud 曲目，或提议 YouTube 和 SoundCloud 播放列表交由房间投票决定。队列、当前项和播放基准点保存在服务器上，通过 Socket.IO 推送到每个连接的客户端。\n\n主持人的播放器就是时钟。它报告播放、暂停、跳转和曲目结束。访客跟随这个基准点并校正偏差。每位访客仍有自己的音量，并且在浏览器允许出声前必须先点一下。\n\n## 为什么播放不走流媒体\n\n共享音频流意味着要在服务器上下载或重新编码服务商的媒体，再发给每个听众。那会带来带宽、授权问题和一个单点故障。它还会破坏服务商自己的播放器。Jukebox 走的是更小的一条路：服务器保留状态，浏览器保留媒体。\n\n## 存了什么\n\n房间保存在服务器上的一个 JSON 文件里，以原子方式写入，所以崩溃不会留下半个文件。没有数据库，也没有账号表。显示名称和你添加的链接属于房间的一部分，拿到房间代码的人都能看到。房间在 48 小时没有活动后被移除。\n\n## 刻意省掉的东西\n\n- 没有账号、密码或个人资料。\n- 服务器端不下载、不重新托管媒体。\n- 没有播放列表或 set。一条链接一首曲目。\n- 除了主持人角色没有别的管理手段。链接就是邀请。\n- 站点建设期间没有分析统计，也没有广告。\n\n## 它从哪来\n\nJukebox 是对 Katebox 收听房间部分的重建，由本站自己维护。房间服务、队列规则和浏览器播放器经权利人许可后移植。NOTICE 文件记录了修订版本和两个随附的 MIT 库。\n\n阅读[怎么开一个收听房间](/guides/start-a-listening-room)，或者[写个信说一下](/contact)。"
   },
   "contact": {
     "metaTitle": "联系 · {name}",
@@ -238,12 +243,12 @@
       "share-a-music-queue": {
         "title": "共享一个音乐队列",
         "description": "添加 YouTube 和 SoundCloud 链接，用拖动或键盘调整顺序，用随机播放又不丢掉原顺序。",
-        "body": "队列是每个人都会碰的部分。规则不多，但能解释热闹房间里的大部分困惑。\n\n## 添加链接\n\n粘贴 YouTube 的 watch、share、shorts 或直播链接。单独一个十一位的视频 ID 也可以。SoundCloud 请粘贴单首曲目页面，不要粘贴 set 或播放列表。\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://youtu.be/dQw4w9WgXcQ\nhttps://soundcloud.com/forss/flickermood\n```\n\n服务器会向服务商查询标题、作者和封面。不涉及 API 密钥。空房间里的第一项会立刻开始播放。后面的项在队列里等待。\n\n重复项按服务商和源 ID 判断，而不是按完全相同的 URL。带跟踪参数的分享链接仍然是同一首曲子。\n\n## 用拖动或键盘调整顺序\n\n拖动把手或封面可以移动一项。在手机上，拖之前先短暂按住。获得焦点的把手也响应 `ArrowUp` 和 `ArrowDown`，这是用键盘调整顺序的唯一方式。\n\n新顺序会发送到服务器，并推送到每个客户端。如果你拖动期间队列变了，服务器会拒绝过期的顺序，列表会弹回去。\n\n## 随机播放\n\n随机播放会打乱等待中的队列，并把旧顺序留在内存里。关掉它就恢复那个顺序。随机播放开启时添加的项，会排在恢复后队列的末尾。手动拖动某一项会退出随机播放，并保留你选择的顺序。\n\n## 移除一项\n\n访客可以移除自己添加的任何东西。主持人可以移除任何东西。移除当前项会前进到下一项。移除排队中的项不会动当前曲目。\n\n## 限制\n\n- 每个房间 100 项，包括当前项。\n- 每个人在每个房间每分钟最多添加 15 次。\n- 房间在 48 小时没有活动后过期。\n\n这些限制是为了防止一个人把队列塞满，或者反复请求服务商的 oEmbed 接口。它们不是管理机制。把房间链接当作聚会邀请来对待。\n\n下一篇：[修复嵌入播放](/guides/fix-embedded-playback)，或者回到[开一个房间](/guides/start-a-listening-room)。"
+        "body": "队列是每个人都会碰的部分。规则不多，但能解释热闹房间里的大部分困惑。\n\n## 添加链接\n\n粘贴 YouTube 的 watch、share、shorts、直播或播放列表链接。单独一个十一位的视频 ID 也可以。SoundCloud 可粘贴单首曲目页面或合集（set）链接。\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://www.youtube.com/playlist?list=PL...\nhttps://soundcloud.com/forss/flickermood\nhttps://soundcloud.com/forss/sets/soulhack\n```\n\n服务器会向服务商查询标题、作者和封面。不涉及 API 密钥。单首曲目会直接进入队列，空房间里的第一项会立刻开始播放。播放列表会向当前在线的所有人发起同意或拒绝投票，获得过半数同意后曲目才会加入队列。\n\n重复项按服务商和源 ID 判断，而不是按完全相同的 URL。带跟踪参数的分享链接仍然是同一首曲子。\n\n## 用拖动或键盘调整顺序\n\n拖动把手或封面可以移动一项。在手机上，拖之前先短暂按住。获得焦点的把手也响应 `ArrowUp` 和 `ArrowDown`，这是用键盘调整顺序的唯一方式。\n\n新顺序会发送到服务器，并推送到每个客户端。如果你拖动期间队列变了，服务器会拒绝过期的顺序，列表会弹回去。\n\n## 随机播放\n\n随机播放会打乱等待中的队列，并把旧顺序留在内存里。关掉它就恢复那个顺序。随机播放开启时添加的项，会排在恢复后队列的末尾。手动拖动某一项会退出随机播放，并保留你选择的顺序。\n\n## 移除一项\n\n访客可以移除自己添加的任何东西。主持人可以移除任何东西。移除当前项会前进到下一项。移除排队中的项不会动当前曲目。\n\n## 限制\n\n- 没有固定的队列长度限制。\n- 房间在 48 小时没有活动后过期。\n\n除了房主角色外没有管理机制。把房间链接当作聚会邀请来对待。\n\n下一篇：[修复嵌入播放](/guides/fix-embedded-playback)，或者回到[开一个房间](/guides/start-a-listening-room)。"
       },
       "fix-embedded-playback": {
         "title": "修复嵌入播放",
         "description": "为什么一首曲子没有声音，为什么一个视频拒绝嵌入，以及跳过它之前可以试什么。",
-        "body": "大多数播放问题来自浏览器，而不是队列。下面是常见的几种，按值得检查的顺序排列。\n\n## 房间在放，但这个浏览器没声音\n\n浏览器会拦截声音，直到页面有过真实的点击或触摸。Jukebox 让每个播放器以静音开始，并在舞台上显示一个 **点击开启声音** 的胶囊按钮。每台设备按一次。之后播放和暂停就跟着房间走。\n\n音量滑块按设备保存，记在本地存储里。在怪罪曲目之前先看看它。\n\n## YouTube 说所有者不允许嵌入\n\n有些视频只限在 YouTube 页面上播放。房间无法覆盖这一点。主持人的播放器会报告错误，过一会儿跳到下一项。如果整个队列都受限，换一个同一视频的其他上传，或者用一首 SoundCloud 曲目。\n\n私密、已移除和年龄限制的视频也会以同样方式失败。在普通标签页里能放的视频，仍然可能拒绝 iframe。\n\n## SoundCloud 链接被拒绝\n\n不支持 set 和播放列表。请使用单首曲目的页面。服务器查询 oEmbed 数据时，私密或不可嵌入的曲目会被拒绝。表单错误里会说明是这两种中的哪一种。\n\n## 主持人的标签页关了\n\n主持人断线时播放会冻结。队列还在。访客可以按 **接管** 再按播放，从冻结的位置继续。30 秒后，在场最久的访客会自动成为主持人。\n\n## 手机打不开邀请\n\n指向 `localhost` 或 `127.0.0.1` 的二维码只在运行服务器的那台机器上有效。用那台机器在同一 Wi-Fi 下的网络地址，或者公开的 HTTPS 地址。地址是本机地址时，二维码弹窗会给出提示。\n\n## SoundCloud 还要多点一下\n\nSoundCloud 组件是一个 iframe。有些浏览器在第一次点击后还需要第二次交互，iOS 上尤其如此。如果曲目加载了但不开始，按一下播放控件。之后房间会让它保持同步。\n\n## 仍然卡住\n\n跳过这一项，再重新添加。如果两次都失败，几乎可以肯定是源头的问题，不是房间的问题。[常见问题](/faq) 里有这些答案的简短版本。\n\n回到[共享一个音乐队列](/guides/share-a-music-queue)。"
+        "body": "大多数播放问题来自浏览器，而不是队列。下面是常见的几种，按值得检查的顺序排列。\n\n## 房间在放，但这个浏览器没声音\n\n浏览器会拦截声音，直到页面有过真实的点击或触摸。Jukebox 让每个播放器以静音开始，并在舞台上显示一个 **点击开启声音** 的胶囊按钮。每台设备按一次。之后播放和暂停就跟着房间走。\n\n音量滑块按设备保存，记在本地存储里。在怪罪曲目之前先看看它。\n\n## YouTube 说所有者不允许嵌入\n\n禁止 iframe 嵌入的公开 YouTube 视频会通过房间媒体代理播放，不再依赖 YouTube iframe。只有私密、已移除、年龄限制、地区受限，或禁止嵌入的直播流会失败。遇到这些情况时，主持人的播放器会报告错误，并在片刻后跳到下一项。\n\n## SoundCloud 链接被拒绝\n\n支持公开的 SoundCloud 曲目与合集（set）。公开合集会发起房间投票，由当前在线听众过半数同意后再将曲目加入队列。即使禁止了嵌入，只要存在可串流的格式，公开曲目仍然可以加入队列并通过房间媒体代理播放。私密、已移除、被封锁或仅限加密流的曲目会被拒绝，表单错误会说明原因。\n\n## 主持人的标签页关了\n\n主持人断线时播放会冻结。队列还在。访客可以按 **接管** 再按播放，从冻结的位置继续。30 秒后，在场最久的访客会自动成为主持人。\n\n## 手机打不开邀请\n\n指向 `localhost` 或 `127.0.0.1` 的二维码只在运行服务器的那台机器上有效。用那台机器在同一 Wi-Fi 下的网络地址，或者公开的 HTTPS 地址。地址是本机地址时，二维码弹窗会给出提示。\n\n## SoundCloud 还要多点一下\n\nSoundCloud 组件是一个 iframe。有些浏览器在第一次点击后还需要第二次交互，iOS 上尤其如此。如果曲目加载了但不开始，按一下播放控件。之后房间会让它保持同步。\n\n## 仍然卡住\n\n跳过这一项，再重新添加。如果两次都失败，几乎可以肯定是源头的问题，不是房间的问题。[常见问题](/faq) 里有这些答案的简短版本。\n\n回到[共享一个音乐队列](/guides/share-a-music-queue)。"
       }
     }
   },
@@ -276,7 +281,7 @@
     "youtubeVideo": "YouTube 视频",
     "artwork": "封面",
     "stageYours": "舞台归你了",
-    "stageSub": "在队列里粘贴 YouTube 或 SoundCloud 链接，它会在这里开始播放。",
+    "stageSub": "在队列中粘贴 YouTube 或 SoundCloud 链接或播放列表，这里就会开始播放。",
     "tapForSound": "点击开启声音",
     "tapToPlay": "点击播放",
     "nowPlaying": "正在播放",
@@ -299,11 +304,11 @@
     "useNetworkAddress": "使用网络地址或公开地址",
     "tapToEnlarge": "点击放大",
     "showLargerQr": "显示更大的二维码",
-    "linkPlaceholder": "YouTube 或 SoundCloud 链接…",
-    "linkLabel": "YouTube 或 SoundCloud 链接",
+    "linkPlaceholder": "YouTube 或 SoundCloud 链接或播放列表...",
+    "linkLabel": "YouTube 或 SoundCloud 链接或播放列表",
     "addToQueue": "加入队列",
     "queueEmptyTitle": "队列是空的",
-    "queueEmptyBody": "在上面粘贴一条 YouTube 或 SoundCloud 链接。房间里的任何人都可以添加。",
+    "queueEmptyBody": "在上方粘贴 YouTube 或 SoundCloud 链接或播放列表。房间里的任何人都可以添加。",
     "everyoneCanAdd": "谁都可以添加和排序。",
     "hostControls": "播放由主持人控制。",
     "youControl": "播放由你控制。",
@@ -367,6 +372,9 @@
     "hostTitle": "{name}（主持人）",
     "avatarTitle": "{name} · 主持人",
     "avatarSelf": "（你）。点击修改名字",
+    "hostBadge": "主持人",
+    "youBadge": "你",
+    "morePeopleAria": "房间里还有 {count} 人",
     "dragToReorder": "拖动以排序",
     "reorderAria": "调整 {title} 的顺序。用上下方向键移动。",
     "playNow": "立即播放",
@@ -378,6 +386,45 @@
     "queueWaiting": {
       "one": "{count} 首歌在排队",
       "other": "{count} 首歌在排队"
-    }
+    },
+    "youtube": "YouTube",
+    "miniPlayer": "迷你播放器",
+    "miniView": "小窗视图",
+    "expandPlayer": "展开播放器",
+    "pictureInPicture": "画中画",
+    "exitPictureInPicture": "退出画中画",
+    "pipFailed": "无法打开画中画。",
+    "keepAwake": "保持屏幕常亮",
+    "allowScreenLock": "允许自动锁屏",
+    "keepAwakeEnabled": "播放期间屏幕将保持常亮。",
+    "keepAwakeDisabled": "屏幕可以正常自动锁屏。",
+    "playlistVotesRegion": "播放列表投票",
+    "playlistVoteEyebrow": "播放列表投票",
+    "playlistFallback": "播放列表",
+    "playlistProposedBy": "由 {name} 提议",
+    "playlistUpFirst": "首批曲目：{titles}",
+    "playlistTrackCount": {
+      "one": "{count} 首曲目",
+      "other": "{count} 首曲目"
+    },
+    "playlistVoteProgress": "需要 {needed} 票同意（当前 {yes} 同意 · {no} 拒绝 · 房间内 {total} 人）",
+    "playlistVoteYes": "同意",
+    "playlistVoteNo": "拒绝",
+    "playlistVoteYesAria": "投票同意添加 {title}",
+    "playlistVoteNoAria": "投票拒绝添加 {title}",
+    "playlistVoteSecondsLeft": "{seconds}秒",
+    "playlistVoteStarted": "已发起添加 {title} 的投票。",
+    "playlistVoteFailed": "无法记录你的投票。",
+    "playlistAddedTracks": {
+      "one": "已从 {title} 添加 {count} 首曲目。",
+      "other": "已从 {title} 添加 {count} 首曲目。"
+    },
+    "playlistVoteAccepted": {
+      "one": "播放列表已通过：已从 {title} 添加 {count} 首曲目。",
+      "other": "播放列表已通过：已从 {title} 添加 {count} 首曲目。"
+    },
+    "playlistVoteAllQueued": "播放列表已通过，但 {title} 中的所有曲目都已在队列中。",
+    "playlistVoteRejected": "播放列表未通过：未添加 {title}。",
+    "playlistVoteExpired": "投票已超时：未添加 {title}。"
   }
 }

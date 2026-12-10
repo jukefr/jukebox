@@ -123,4 +123,337 @@ test.describe('accessibility', () => {
     expect(await audit(frenchPage, frenchPage.url())).toEqual([]);
     await french.close();
   });
+
+  test('no axe violations when the mini-player is open', async ({ page }) => {
+    await startRoom(page, 'Axe host');
+    await page.locator('#add-input').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+    await page.locator('#add-btn').click();
+    await expect(page.locator('#now-title')).toHaveText('Big Buck Bunny');
+    await page.locator('#mini-btn').click();
+    await expect(page.locator('#mini-player')).toBeVisible();
+
+    await page.addScriptTag({ path: path.join(process.cwd(), 'node_modules/axe-core/axe.min.js') });
+    const violations = await page.evaluate(async () => {
+      const axe = (window as unknown as { axe: { run: (doc: Document) => Promise<unknown> } }).axe;
+      const result = (await axe.run(document)) as {
+        violations: Array<{ id: string; impact?: string; nodes: Array<{ target: string[] }> }>;
+      };
+      return result.violations.map(
+        (v) => `${v.id} (${v.impact}) on ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      );
+    });
+    expect(violations).toEqual([]);
+  });
+
+  test('no axe violations on /styleguide and dark-stock pages', async ({ page }) => {
+    expect(await audit(page, '/styleguide')).toEqual([]);
+
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.addScriptTag({ path: path.join(process.cwd(), 'node_modules/axe-core/axe.min.js') });
+    const homeDarkViolations = await page.evaluate(async () => {
+      const axe = (window as unknown as { axe: { run: (doc: Document) => Promise<unknown> } }).axe;
+      const result = (await axe.run(document)) as {
+        violations: Array<{ id: string; impact?: string; nodes: Array<{ target: string[] }> }>;
+      };
+      return result.violations.map(
+        (v) => `${v.id} (${v.impact}) on ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      );
+    });
+    expect(homeDarkViolations).toEqual([]);
+
+    await startRoom(page, 'Dark host');
+    await page.evaluate(() => {
+      document.documentElement.setAttribute('data-theme', 'dark');
+      const banner = document.getElementById('host-banner');
+      if (banner) banner.hidden = false;
+    });
+    await page.addScriptTag({ path: path.join(process.cwd(), 'node_modules/axe-core/axe.min.js') });
+    const roomDarkViolations = await page.evaluate(async () => {
+      const axe = (window as unknown as { axe: { run: (doc: Document) => Promise<unknown> } }).axe;
+      const result = (await axe.run(document)) as {
+        violations: Array<{ id: string; impact?: string; nodes: Array<{ target: string[] }> }>;
+      };
+      return result.violations.map(
+        (v) => `${v.id} (${v.impact}) on ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      );
+    });
+    expect(roomDarkViolations).toEqual([]);
+  });
+
+  test('no axe violations when the presence popover is open on mobile in light, dark, and RTL', async ({ page }) => {
+    const code = await startRoom(page, 'Maya Lin');
+    const guestA = await page.context().browser()!.newContext({ viewport: { width: 390, height: 844 } });
+    const guestB = await page.context().browser()!.newContext();
+    const guestAPage = await guestA.newPage();
+    const guestBPage = await guestB.newPage();
+
+    await guestAPage.goto(`/r/${code}`);
+    await guestAPage.locator('#name-input').fill('Samira Patel');
+    await guestAPage.locator('#name-form').getByRole('button', { name: 'Join room' }).click();
+    await expect(guestAPage.locator('#conn')).toContainText('Live');
+
+    await guestBPage.goto(`/r/${code}`);
+    await guestBPage.locator('#name-input').fill('Tessa Park');
+    await guestBPage.locator('#name-form').getByRole('button', { name: 'Join room' }).click();
+    await expect(guestBPage.locator('#conn')).toContainText('Live');
+
+    await expect(guestAPage.locator('#presence .avatar.is-more')).toBeVisible();
+    await guestAPage.locator('#presence .avatar.is-host').click();
+    await expect(guestAPage.locator('#presence-popover')).toBeVisible();
+
+    await guestAPage.addScriptTag({ path: path.join(process.cwd(), 'node_modules/axe-core/axe.min.js') });
+    const runAxe = async (target: Page) =>
+      target.evaluate(async () => {
+        const axe = (window as unknown as { axe: { run: (doc: Document) => Promise<unknown> } }).axe;
+        const result = (await axe.run(document)) as {
+          violations: Array<{ id: string; impact?: string; nodes: Array<{ target: string[] }> }>;
+        };
+        return result.violations.map(
+          (v) => `${v.id} (${v.impact}) on ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+        );
+      });
+
+    expect(await runAxe(guestAPage)).toEqual([]);
+
+    // Roster popover (+1) in dark mode on mobile.
+    await guestAPage.locator('#presence .avatar.is-more').click();
+    await expect(guestAPage.locator('#presence-popover')).toContainText('Tessa Park');
+    await guestAPage.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    expect(await runAxe(guestAPage)).toEqual([]);
+
+    // Arabic RTL mobile room with popover open stays inside viewport and axe-clean.
+    const arContext = await page.context().browser()!.newContext({ viewport: { width: 390, height: 844 } });
+    const arPage = await arContext.newPage();
+    await arPage.goto(`/ar/r/${code}`);
+    await arPage.locator('#name-input').fill('ليلى');
+    await arPage.locator('#modal-submit').click();
+    await expect(arPage.locator('#name-modal')).toBeHidden();
+    await expect(arPage.locator('#presence .avatar.is-host')).toBeVisible();
+    await arPage.locator('#presence .avatar.is-host').click();
+    await expect(arPage.locator('#presence-popover')).toBeVisible();
+    const arBox = await arPage.locator('#presence-popover').boundingBox();
+    expect(arBox).not.toBeNull();
+    expect(arBox!.x).toBeGreaterThanOrEqual(0);
+    expect(arBox!.x + arBox!.width).toBeLessThanOrEqual(390);
+    await arPage.addScriptTag({ path: path.join(process.cwd(), 'node_modules/axe-core/axe.min.js') });
+    expect(await runAxe(arPage)).toEqual([]);
+
+    await arContext.close();
+    await guestA.close();
+    await guestB.close();
+  });
+
+  test('no axe violations after toggling dark mode via the real header and room controls', async ({
+    page,
+  }) => {
+    const runAxe = async () => {
+      await page.addScriptTag({
+        path: path.join(process.cwd(), 'node_modules/axe-core/axe.min.js'),
+      });
+      return page.evaluate(async () => {
+        const axe = (window as unknown as { axe: { run: (doc: Document) => Promise<unknown> } }).axe;
+        const result = (await axe.run(document)) as {
+          violations: Array<{ id: string; impact?: string; nodes: Array<{ target: string[] }> }>;
+        };
+        return result.violations.map(
+          (v) => `${v.id} (${v.impact}) on ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+        );
+      });
+    };
+
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Dark mode' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    expect(await runAxe()).toEqual([]);
+
+    await page.goto('/guides/share-a-music-queue', { waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    expect(await runAxe()).toEqual([]);
+
+    await page.goto('/styleguide', { waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    expect(await runAxe()).toEqual([]);
+
+    await startRoom(page, 'Dark Toggle Host');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.locator('#add-input').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+    await page.locator('#add-btn').click();
+    await expect(page.locator('#now-title')).toHaveText('Big Buck Bunny');
+    await page.locator('#mini-btn').click();
+    await expect(page.locator('#mini-player')).toBeVisible();
+    expect(await runAxe()).toEqual([]);
+
+    // Toggle back to light inside the room and verify clean state.
+    await page.getByRole('button', { name: 'Dark mode' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    expect(await runAxe()).toEqual([]);
+  });
+
+  test('no axe violations with an active playlist vote in light, dark, mobile 320px, and Arabic RTL', async ({
+    page,
+  }) => {
+    const code = await startRoom(page, 'Vote Host');
+    const guestCtx = await page.context().browser()!.newContext({ viewport: { width: 320, height: 640 } });
+    const guestPage = await guestCtx.newPage();
+
+    const runAxeOn = async (target: Page) => {
+      await target.addScriptTag({
+        path: path.join(process.cwd(), 'node_modules/axe-core/axe.min.js'),
+      });
+      return target.evaluate(async () => {
+        const axe = (window as unknown as { axe: { run: (doc: Document) => Promise<unknown> } }).axe;
+        const result = (await axe.run(document)) as {
+          violations: Array<{ id: string; impact?: string; nodes: Array<{ target: string[] }> }>;
+        };
+        return result.violations.map(
+          (v) => `${v.id} (${v.impact}) on ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+        );
+      });
+    };
+
+    const arCtx = await page.context().browser()!.newContext({ viewport: { width: 390, height: 844 } });
+    const arPage = await arCtx.newPage();
+
+    try {
+      await guestPage.goto(`/r/${code}`);
+      await guestPage.locator('#name-input').fill('Mobile Voter');
+      await guestPage.locator('#modal-submit').click();
+      await expect(guestPage.locator('#conn')).toContainText('Live');
+
+      await arPage.goto(`/ar/r/${code}`);
+      await arPage.locator('#name-input').fill('سارة');
+      await arPage.locator('#modal-submit').click();
+      await expect(arPage.locator('#name-modal')).toBeHidden();
+      await expect(page.locator('#presence')).toHaveAttribute('title', /سارة/);
+
+      // Open 2 concurrent playlist votes (YouTube + SoundCloud) and cast a No vote on the second
+      // so both Yes-selected and No-selected states + stacked cards are audited together.
+      await page.locator('#add-input').fill('https://www.youtube.com/playlist?list=PLjukeboxtest01');
+      await page.locator('#add-btn').click();
+      await expect(page.locator('#playlist-votes .playlist-vote-card')).toHaveCount(1);
+
+      await page.locator('#add-input').fill('https://soundcloud.com/forss/sets/soulhack');
+      await page.locator('#add-btn').click();
+      await expect(page.locator('#playlist-votes .playlist-vote-card')).toHaveCount(2);
+      await expect(guestPage.locator('#playlist-votes .playlist-vote-card')).toHaveCount(2);
+      await expect(arPage.locator('#playlist-votes .playlist-vote-card')).toHaveCount(2);
+
+      await guestPage.locator('#playlist-votes .playlist-vote-card').nth(1).locator('.pv-btn--no').click();
+      await expect(guestPage.locator('#playlist-votes .playlist-vote-card').nth(1).locator('.pv-btn--no')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+
+      // Verify countdown timers are NOT inside a live region (avoiding 1s screen-reader spam).
+      await expect(page.locator('#playlist-votes')).not.toHaveAttribute('aria-live', /.+/);
+      await expect(page.locator('#playlist-votes .pv-timer').first()).toHaveAttribute('aria-live', 'off');
+      await expect(page.locator('#playlist-votes .pv-tally-text').first()).toHaveAttribute('aria-live', 'polite');
+
+      // Desktop light + dark.
+      expect(await runAxeOn(page)).toEqual([]);
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      expect(await runAxeOn(page)).toEqual([]);
+
+      // Mobile 320px dark + zero horizontal overflow with 2 stacked vote cards.
+      await guestPage.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      const overflow320 = await guestPage.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow320).toBeLessThanOrEqual(0);
+      expect(await runAxeOn(guestPage)).toEqual([]);
+
+      // Arabic RTL mobile 390px with 2 stacked vote cards + zero horizontal overflow.
+      const arOverflow = await arPage.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(arOverflow).toBeLessThanOrEqual(0);
+      expect(await runAxeOn(arPage)).toEqual([]);
+    } finally {
+      await arCtx.close();
+      await guestCtx.close();
+    }
+  });
+
+  test('no axe violations with the room language selector open in light, dark, mobile 320px, and Arabic RTL', async ({
+    page,
+  }) => {
+    const code = await startRoom(page, 'Lang Axe Host');
+
+    const runAxeOn = async (target: Page) => {
+      await target.addScriptTag({
+        path: path.join(process.cwd(), 'node_modules/axe-core/axe.min.js'),
+      });
+      return target.evaluate(async () => {
+        const axe = (window as unknown as { axe: { run: (doc: Document) => Promise<unknown> } }).axe;
+        const result = (await axe.run(document)) as {
+          violations: Array<{ id: string; impact?: string; nodes: Array<{ target: string[] }> }>;
+        };
+        return result.violations.map(
+          (v) => `${v.id} (${v.impact}) on ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+        );
+      });
+    };
+
+    const mobileCtx = await page.context().browser()!.newContext({ viewport: { width: 320, height: 640 } });
+    const mobilePage = await mobileCtx.newPage();
+    const arCtx = await page.context().browser()!.newContext({ viewport: { width: 390, height: 844 } });
+    const arPage = await arCtx.newPage();
+
+    try {
+      // Desktop light + dark with header popover open.
+      await page.locator('.room-header [data-room-lang-toggle]').click();
+      await expect(page.locator('#room-lang-popover')).toBeVisible();
+      expect(await runAxeOn(page)).toEqual([]);
+
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      expect(await runAxeOn(page)).toEqual([]);
+
+      // Mobile 320px dark: #name-modal with #modal-lang-popover open, then joined with header popover open.
+      await mobilePage.goto(`/r/${code}`);
+      await expect(mobilePage.locator('#name-modal')).toBeVisible();
+      await mobilePage.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      await mobilePage.locator('#name-modal [data-room-lang-toggle]').click();
+      await expect(mobilePage.locator('#modal-lang-popover')).toBeVisible();
+      expect(await runAxeOn(mobilePage)).toEqual([]);
+      await mobilePage.keyboard.press('Escape');
+      await expect(mobilePage.locator('#modal-lang-popover')).toBeHidden();
+
+      await mobilePage.locator('#name-input').fill('Mobile Axe');
+      await mobilePage.locator('#modal-submit').click();
+      await expect(mobilePage.locator('#conn')).toContainText('Live');
+      await mobilePage.locator('.room-header [data-room-lang-toggle]').click();
+      await expect(mobilePage.locator('#room-lang-popover')).toBeVisible();
+      expect(await runAxeOn(mobilePage)).toEqual([]);
+
+      // Arabic RTL mobile 390px: #name-modal with #modal-lang-popover open, then joined with header popover open.
+      await arPage.goto(`/ar/r/${code}`);
+      await expect(arPage.locator('#name-modal')).toBeVisible();
+      await arPage.locator('#name-modal [data-room-lang-toggle]').click();
+      await expect(arPage.locator('#modal-lang-popover')).toBeVisible();
+      expect(await runAxeOn(arPage)).toEqual([]);
+      await arPage.keyboard.press('Escape');
+      await expect(arPage.locator('#modal-lang-popover')).toBeHidden();
+
+      await arPage.locator('#name-input').fill('نور');
+      await arPage.locator('#modal-submit').click();
+      await expect(arPage.locator('#name-modal')).toBeHidden();
+      await arPage.locator('.room-header [data-room-lang-toggle]').click();
+      await expect(arPage.locator('#room-lang-popover')).toBeVisible();
+      expect(await runAxeOn(arPage)).toEqual([]);
+
+      // Closed room (#notfound) with header popover open in light and dark mode.
+      await page.goto('/r/NOPE99');
+      await expect(page.locator('#notfound')).toBeVisible();
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+      await page.locator('.room-header [data-room-lang-toggle]').click();
+      await expect(page.locator('#room-lang-popover')).toBeVisible();
+      expect(await runAxeOn(page)).toEqual([]);
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      expect(await runAxeOn(page)).toEqual([]);
+    } finally {
+      await arCtx.close();
+      await mobileCtx.close();
+    }
+  });
 });

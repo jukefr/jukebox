@@ -12,5 +12,5 @@ export async function generateMetadata({ params }: RoomPageProps) {
 
 export default async function RoomPage({ params }: RoomPageProps) {
   const { code } = await params;
-  return <RoomBody locale="en" t={en} />;
+  return <RoomBody locale="en" t={en} code={code} />;
 }

@@ -24,12 +24,21 @@ export function saveName(name) {
 export function initials(name) {
   const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
-  const first = parts[0][0] || '';
-  const last = parts.length > 1 ? parts[parts.length - 1][0] : '';
+  const first = Array.from(parts[0])[0] || '';
+  const last = parts.length > 1 ? Array.from(parts[parts.length - 1])[0] || '' : '';
   return (first + last).toUpperCase();
 }
 
-const AVATAR_HUES = [196, 210, 226, 246, 262, 280, 305, 324, 338, 350, 172];
+const AVATAR_SWATCHES = [
+  { bg: 'oklch(80.25% 0.120 226.5)', fg: 'oklch(17% 0.014 265)' },
+  { bg: 'oklch(81.18% 0.091 6.3)', fg: 'oklch(17% 0.014 265)' },
+  { bg: 'oklch(98.6% 0.006 245)', fg: 'oklch(17% 0.014 265)' },
+  { bg: 'oklch(80% 0.085 262)', fg: 'oklch(17% 0.014 265)' },
+  { bg: 'oklch(87% 0.062 4)', fg: 'oklch(17% 0.014 265)' },
+  { bg: 'oklch(87.5% 0.078 224)', fg: 'oklch(17% 0.014 265)' },
+  { bg: 'oklch(82% 0.075 316)', fg: 'oklch(17% 0.014 265)' },
+  { bg: 'oklch(94.5% 0.026 6)', fg: 'oklch(17% 0.014 265)' },
+];
 
 export function avatarColors(name) {
   let hash = 0;
@@ -37,11 +46,11 @@ export function avatarColors(name) {
   for (let i = 0; i < text.length; i += 1) {
     hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
   }
-  const hue = AVATAR_HUES[hash % AVATAR_HUES.length];
+  const swatch = AVATAR_SWATCHES[hash % AVATAR_SWATCHES.length];
   return {
-    bg: `hsl(${hue} 42% 21%)`,
-    fg: `hsl(${hue} 82% 78%)`,
-    ring: `hsl(${hue} 65% 45% / 0.45)`,
+    bg: swatch.bg,
+    fg: swatch.fg,
+    ring: 'oklch(17% 0.014 265)',
   };
 }
 
@@ -111,6 +120,9 @@ export function icon(name, size = 20) {
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/>',
     crown: '<path d="m3 8 4.5 3L12 4l4.5 7L21 8l-2 11H5L3 8Z"/>',
     check: '<path d="m5 12 5 5L20 7"/>',
+    mini: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="11" y="11" width="7" height="6" rx="1" fill="currentColor" stroke="none"/>',
+    pip: '<path d="M21 9V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5"/><rect x="12" y="12" width="9" height="7" rx="1.5"/>',
+    expand: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
   };
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ''}</svg>`;
 }

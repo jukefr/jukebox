@@ -10,6 +10,7 @@ const roomOrigin = `http://127.0.0.1:${process.env.ROOM_PORT || 3101}`;
 
 const nextConfig: NextConfig = {
   ...(standalone ? { output: 'standalone' as const } : {}),
+  agentRules: false,
   poweredByHeader: false,
   reactStrictMode: true,
   experimental: {
@@ -22,6 +23,8 @@ const nextConfig: NextConfig = {
     return [
       { source: '/api/rooms', destination: `${roomOrigin}/api/rooms` },
       { source: '/api/rooms/:path*', destination: `${roomOrigin}/api/rooms/:path*` },
+      { source: '/api/media', destination: `${roomOrigin}/api/media` },
+      { source: '/api/media/:path*', destination: `${roomOrigin}/api/media/:path*` },
       { source: '/healthz', destination: `${roomOrigin}/healthz` },
       { source: '/socket.io', destination: `${roomOrigin}/socket.io` },
       { source: '/socket.io/:path*', destination: `${roomOrigin}/socket.io/:path*` },

@@ -3,6 +3,11 @@
     "tagline": "Une file d'attente YouTube et SoundCloud partagée, des salles tenues par le serveur et la lecture dans chaque navigateur.",
     "description": "Créez une salle, partagez un lien et construisez une file d'attente YouTube et SoundCloud partagée. Chaque invité lit le même morceau dans son propre navigateur, et les salles survivent à un redémarrage.",
     "skipToContent": "Aller au contenu",
+    "theme": {
+      "darkMode": "Mode sombre",
+      "switchToDark": "Passer en mode sombre",
+      "switchToLight": "Passer en mode clair"
+    },
     "nav": {
       "main": "Principal",
       "language": "Langue",
@@ -50,7 +55,7 @@
       "roomsLabel": "Salles",
       "roomsValue": "Expirent après 48 heures d'inactivité",
       "queueLabel": "File d'attente",
-      "queueValue": "100 éléments, 15 ajouts par minute",
+      "queueValue": "Sans limite de titres, partagée dans la salle",
       "accountsLabel": "Comptes",
       "accountsValue": "Aucun",
       "playbackLabel": "Lecture",
@@ -119,7 +124,7 @@
       },
       "add": {
         "q": "Que puis-je ajouter ?",
-        "a": "Des vidéos YouTube publiques et des morceaux SoundCloud individuels. Les sets et les playlists SoundCloud sont refusés ; collez un morceau à la fois."
+        "a": "Des vidéos YouTube publiques, des titres SoundCloud et des playlists YouTube ou SoundCloud. Ajouter une playlist ouvre un vote oui ou non qui demande la majorité des personnes connectées dans la salle."
       },
       "audio": {
         "q": "Pourquoi chaque navigateur lit-il son propre son ?",
@@ -151,7 +156,7 @@
       },
       "add": {
         "q": "Que puis-je ajouter à une salle ?",
-        "a": "Des vidéos YouTube publiques et des morceaux SoundCloud individuels. Les sets, les playlists et les morceaux privés SoundCloud sont refusés. Les vidéos YouTube qui n'autorisent pas l'intégration échoueront dans le lecteur."
+        "a": "Des vidéos YouTube publiques, des titres SoundCloud et des playlists YouTube ou SoundCloud, y compris les contenus sans intégration iframe (diffusés via le proxy média de la salle). Les playlists lancent un vote oui ou non et sont ajoutées dès que la majorité des personnes présentes accepte. Les vidéos privées, restreintes par âge et directs bloqués sont refusés."
       },
       "muted": {
         "q": "Pourquoi chaque navigateur démarre-t-il en sourdine ?",
@@ -167,7 +172,7 @@
       },
       "limits": {
         "q": "Combien d'éléments une salle peut-elle contenir ?",
-        "a": "100 éléments, l'élément en cours compris, et 15 ajouts par personne et par minute et par salle. Les limites sont par salle, pas par compte."
+        "a": "Il n'y a pas de limite fixe sur la longueur de la file. Ajoutez autant de vidéos YouTube et de pistes SoundCloud que vous voulez ; les salles expirent après 48 heures sans activité."
       },
       "phone": {
         "q": "Puis-je l'utiliser sur mon téléphone ?",
@@ -194,7 +199,7 @@
     "eyebrow": "À propos",
     "title": "Une file d'attente pour une salle pleine d'*appareils différents*.",
     "lede": "Jukebox garde une seule file d'attente et une seule position de lecture sur le serveur. Chaque navigateur fait tourner son propre lecteur YouTube ou SoundCloud, donc le groupe reste ensemble sans flux audio partagé.",
-    "body": "## Ce qu'il fait\n\nUne personne crée une salle et partage un code de six caractères ou un lien. Quiconque a le lien peut ajouter des vidéos YouTube publiques et des morceaux SoundCloud individuels. La file d'attente, l'élément en cours et le point d'ancrage de lecture sont stockés sur le serveur et poussés vers chaque client connecté via Socket.IO.\n\nLe lecteur de l'hôte est l'horloge. Il signale lecture, pause, déplacement et la fin d'un morceau. Les invités suivent ce point d'ancrage et corrigent la dérive. Chaque invité garde son propre volume et doit toucher une fois avant que le navigateur autorise le son.\n\n## Pourquoi la lecture n'est pas diffusée\n\nUn flux partagé voudrait dire télécharger ou réencoder les médias de la plateforme sur le serveur et les envoyer à chaque auditeur. Cela ajoute de la bande passante, des questions de licence et un point de défaillance unique. Cela casse aussi les lecteurs des plateformes. Jukebox prend le chemin plus court : le serveur garde l'état, le navigateur garde le média.\n\n## Ce qui est stocké\n\nLes salles vivent dans un fichier JSON sur le serveur, écrit de façon atomique pour qu'un plantage ne laisse pas un fichier à moitié écrit. Il n'y a ni base de données ni table de comptes. Les noms affichés et les liens que vous ajoutez font partie de la salle et sont visibles par quiconque a le code. Une salle est supprimée après 48 heures sans activité.\n\n## Ce qui est volontairement laissé de côté\n\n- Pas de comptes, de mots de passe ni de profils.\n- Pas de téléchargement ni de réhébergement des médias côté serveur.\n- Pas de playlists ni de sets. Un morceau par lien.\n- Pas de modération au-delà du rôle d'hôte. Le lien est l'invitation.\n- Pas de mesure d'audience ni de publicité pendant la construction du site.\n\n## D'où il vient\n\nJukebox est une reconstruction maison des parties « salle d'écoute » de Katebox. Le serveur de salle, les règles de la file d'attente et le lecteur du navigateur ont été portés avec l'accord du détenteur des droits. Le fichier de mentions consigne la révision et les deux bibliothèques MIT embarquées.\n\nLisez [comment créer une salle](/guides/start-a-listening-room) ou [envoyez un mot](/contact)."
+    "body": "## Ce qu'il fait\n\nUne personne crée une salle et partage un code de six caractères ou un lien. Quiconque a le lien peut ajouter des vidéos YouTube publiques et des morceaux SoundCloud, ou proposer des playlists YouTube et SoundCloud au vote de la salle. La file d'attente, l'élément en cours et le point d'ancrage de lecture sont stockés sur le serveur et poussés vers chaque client connecté via Socket.IO.\n\nLe lecteur de l'hôte est l'horloge. Il signale lecture, pause, déplacement et la fin d'un morceau. Les invités suivent ce point d'ancrage et corrigent la dérive. Chaque invité garde son propre volume et doit toucher une fois avant que le navigateur autorise le son.\n\n## Pourquoi la lecture n'est pas diffusée\n\nUn flux partagé voudrait dire télécharger ou réencoder les médias de la plateforme sur le serveur et les envoyer à chaque auditeur. Cela ajoute de la bande passante, des questions de licence et un point de défaillance unique. Cela casse aussi les lecteurs des plateformes. Jukebox prend le chemin plus court : le serveur garde l'état, le navigateur garde le média.\n\n## Ce qui est stocké\n\nLes salles vivent dans un fichier JSON sur le serveur, écrit de façon atomique pour qu'un plantage ne laisse pas un fichier à moitié écrit. Il n'y a ni base de données ni table de comptes. Les noms affichés et les liens que vous ajoutez font partie de la salle et sont visibles par quiconque a le code. Une salle est supprimée après 48 heures sans activité.\n\n## Ce qui est volontairement laissé de côté\n\n- Pas de comptes, de mots de passe ni de profils.\n- Pas de téléchargement ni de réhébergement des médias côté serveur.\n- Pas de playlists ni de sets. Un morceau par lien.\n- Pas de modération au-delà du rôle d'hôte. Le lien est l'invitation.\n- Pas de mesure d'audience ni de publicité pendant la construction du site.\n\n## D'où il vient\n\nJukebox est une reconstruction maison des parties « salle d'écoute » de Katebox. Le serveur de salle, les règles de la file d'attente et le lecteur du navigateur ont été portés avec l'accord du détenteur des droits. Le fichier de mentions consigne la révision et les deux bibliothèques MIT embarquées.\n\nLisez [comment créer une salle](/guides/start-a-listening-room) ou [envoyez un mot](/contact)."
   },
   "contact": {
     "metaTitle": "Contact · {name}",
@@ -238,12 +243,12 @@
       "share-a-music-queue": {
         "title": "Partager une file d'attente musicale",
         "description": "Ajoutez des liens YouTube et SoundCloud, réordonnez au glisser ou au clavier et utilisez la lecture aléatoire sans perdre l'ordre.",
-        "body": "La file d'attente est la partie que tout le monde touche. Les règles sont courtes, mais elles expliquent l'essentiel de la confusion dans une salle animée.\n\n## Ajouter un lien\n\nCollez un lien YouTube de type watch, share, shorts ou live. Un identifiant vidéo brut de onze caractères fonctionne aussi. Pour SoundCloud, collez la page d'un morceau, pas un set ni une playlist.\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://youtu.be/dQw4w9WgXcQ\nhttps://soundcloud.com/forss/flickermood\n```\n\nLe serveur demande à la plateforme le titre, l'auteur et la pochette. Aucune clé d'API n'intervient. Le premier élément d'une salle vide démarre tout de suite. Les suivants attendent dans la file.\n\nUn doublon est refusé d'après la plateforme et l'identifiant source, pas d'après l'URL exacte. Un lien de partage avec des paramètres de suivi reste le même morceau.\n\n## Réordonner au glisser ou au clavier\n\nFaites glisser la poignée ou la pochette pour déplacer un élément. Sur un téléphone, maintenez brièvement avant de glisser. La poignée sélectionnée répond aussi à `ArrowUp` et `ArrowDown`, ce qui est le seul moyen de réordonner au clavier.\n\nLe nouvel ordre est envoyé au serveur et poussé vers chaque client. Si la file a changé pendant votre glisser, le serveur refuse l'ordre périmé et la liste revient en place.\n\n## Lecture aléatoire\n\nLa lecture aléatoire mélange la file en attente et garde l'ancien ordre en mémoire. La désactiver rétablit cet ordre. Les éléments ajoutés pendant qu'elle est active se placent à la fin de la file rétablie. Glisser un élément à la main quitte la lecture aléatoire et garde l'ordre que vous avez choisi.\n\n## Retirer un élément\n\nUn invité peut retirer tout ce qu'il a ajouté. L'hôte peut tout retirer. Retirer l'élément en cours passe au suivant. Retirer un élément en attente ne touche pas au morceau en cours.\n\n## Limites\n\n- 100 éléments par salle, l'élément en cours compris.\n- 15 ajouts par personne et par minute et par salle.\n- Les salles expirent après 48 heures sans activité.\n\nCes limites empêchent une personne de remplir la file ou de marteler le point d'accès oEmbed d'une plateforme. Ce n'est pas un système de modération. Traitez le lien de la salle comme une invitation à une fête.\n\nEnsuite : [réparer la lecture intégrée](/guides/fix-embedded-playback), ou revenez à [la création d'une salle](/guides/start-a-listening-room)."
+        "body": "La file d'attente est la partie que tout le monde touche. Les règles sont courtes, mais elles expliquent l'essentiel de la confusion dans une salle animée.\n\n## Ajouter un lien\n\nCollez un lien YouTube de type watch, share, shorts, live ou playlist. Un identifiant vidéo brut de onze caractères fonctionne aussi. Pour SoundCloud, collez la page d'un morceau ou le lien d'un set.\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://www.youtube.com/playlist?list=PL...\nhttps://soundcloud.com/forss/flickermood\nhttps://soundcloud.com/forss/sets/soulhack\n```\n\nLe serveur demande à la plateforme le titre, l'auteur et la pochette. Aucune clé d'API n'intervient. Les morceaux individuels entrent directement dans la file et le premier élément d'une salle vide démarre tout de suite. Les playlists ouvrent un vote oui ou non pour toutes les personnes connectées dans la salle et leurs titres sont ajoutés dès qu'une majorité stricte accepte.\n\nUn doublon est refusé d'après la plateforme et l'identifiant source, pas d'après l'URL exacte. Un lien de partage avec des paramètres de suivi reste le même morceau.\n\n## Réordonner au glisser ou au clavier\n\nFaites glisser la poignée ou la pochette pour déplacer un élément. Sur un téléphone, maintenez brièvement avant de glisser. La poignée sélectionnée répond aussi à `ArrowUp` et `ArrowDown`, ce qui est le seul moyen de réordonner au clavier.\n\nLe nouvel ordre est envoyé au serveur et poussé vers chaque client. Si la file a changé pendant votre glisser, le serveur refuse l'ordre périmé et la liste revient en place.\n\n## Lecture aléatoire\n\nLa lecture aléatoire mélange la file en attente et garde l'ancien ordre en mémoire. La désactiver rétablit cet ordre. Les éléments ajoutés pendant qu'elle est active se placent à la fin de la file rétablie. Glisser un élément à la main quitte la lecture aléatoire et garde l'ordre que vous avez choisi.\n\n## Retirer un élément\n\nUn invité peut retirer tout ce qu'il a ajouté. L'hôte peut tout retirer. Retirer l'élément en cours passe au suivant. Retirer un élément en attente ne touche pas au morceau en cours.\n\n## Limites\n\n- Pas de limite fixe sur la longueur de la file.\n- Les salles expirent après 48 heures sans activité.\n\nIl n'y a pas de modération au-delà du rôle d'hôte. Traitez le lien de la salle comme une invitation à une fête.\n\nEnsuite : [réparer la lecture intégrée](/guides/fix-embedded-playback), ou revenez à [la création d'une salle](/guides/start-a-listening-room)."
       },
       "fix-embedded-playback": {
         "title": "Réparer la lecture intégrée",
         "description": "Pourquoi un morceau reste silencieux, pourquoi une vidéo refuse d'être intégrée et quoi essayer avant de passer.",
-        "body": "La plupart des plaintes de lecture viennent du navigateur, pas de la file d'attente. Voici les cas courants, dans l'ordre où il vaut la peine de les vérifier.\n\n## La salle joue, mais ce navigateur est muet\n\nLes navigateurs bloquent l'audio tant que la page n'a pas reçu un vrai clic ou un vrai toucher. Jukebox démarre chaque lecteur en sourdine et affiche une pastille **Touchez pour le son** au-dessus de la scène. Appuyez dessus une fois sur chaque appareil. Ensuite, lecture et pause suivent la salle.\n\nLe curseur de volume est propre à chaque appareil et mémorisé dans le stockage local. Vérifiez-le avant de blâmer le morceau.\n\n## YouTube dit que le propriétaire n'autorise pas l'intégration\n\nCertaines vidéos sont réservées à la page YouTube. La salle ne peut pas passer outre. Le lecteur de l'hôte signale l'erreur et passe à l'élément suivant au bout d'un moment. Si toute la file est concernée, ajoutez un autre envoi de la même vidéo ou utilisez un morceau SoundCloud.\n\nLes vidéos privées, supprimées et réservées aux adultes échouent de la même façon. Une vidéo qui joue dans un onglet normal peut quand même refuser une iframe.\n\n## Un lien SoundCloud est refusé\n\nLes sets et les playlists ne sont pas pris en charge. Utilisez la page du morceau. Un morceau privé ou non intégrable est refusé quand le serveur demande ses données oEmbed. La file indique laquelle des deux causes s'applique dans l'erreur du formulaire.\n\n## L'onglet de l'hôte s'est fermé\n\nLa lecture se fige quand l'hôte se déconnecte. La file reste. Un invité peut appuyer sur **Prendre la main** et sur lecture pour reprendre depuis la position figée. Après 30 secondes, l'invité présent depuis le plus longtemps devient hôte automatiquement.\n\n## Le téléphone n'ouvre pas l'invitation\n\nUn QR code qui pointe vers `localhost` ou `127.0.0.1` ne fonctionne que sur la machine qui fait tourner le serveur. Utilisez l'adresse réseau de la machine sur le même Wi-Fi, ou l'adresse HTTPS publique. La fenêtre QR prévient quand l'adresse est locale.\n\n## SoundCloud a besoin d'un toucher de plus\n\nLe widget SoundCloud est une iframe. Certains navigateurs demandent une seconde interaction après le premier toucher, surtout sur iOS. Si le morceau se charge mais ne démarre pas, appuyez une fois sur la commande de lecture. La salle le gardera synchronisé ensuite.\n\n## Toujours bloqué\n\nPassez l'élément et ajoutez-le de nouveau. S'il échoue deux fois, c'est presque sûrement la source, pas la salle. La [FAQ](/faq) a la version courte de ces réponses.\n\nRetour à [partager une file d'attente musicale](/guides/share-a-music-queue)."
+        "body": "La plupart des plaintes de lecture viennent du navigateur, pas de la file d'attente. Voici les cas courants, dans l'ordre où il vaut la peine de les vérifier.\n\n## La salle joue, mais ce navigateur est muet\n\nLes navigateurs bloquent l'audio tant que la page n'a pas reçu un vrai clic ou un vrai toucher. Jukebox démarre chaque lecteur en sourdine et affiche une pastille **Touchez pour le son** au-dessus de la scène. Appuyez dessus une fois sur chaque appareil. Ensuite, lecture et pause suivent la salle.\n\nLe curseur de volume est propre à chaque appareil et mémorisé dans le stockage local. Vérifiez-le avant de blâmer le morceau.\n\n## YouTube dit que le propriétaire n'autorise pas l'intégration\n\nLes vidéos YouTube publiques qui bloquent l'intégration en iframe passent par le proxy média de la salle au lieu de l'iframe YouTube. Seules les vidéos privées, supprimées, limitées par l'âge ou la région, ou les directs non intégrables échouent. Dans ce cas, l'hôte signale l'erreur et passe à l'élément suivant après un instant.\n\n## Un lien SoundCloud est refusé\n\nLes morceaux et sets publics de SoundCloud sont pris en charge. Les sets publics ouvrent un vote dans la salle afin qu'une majorité des auditeurs connectés approuve avant d'ajouter les titres à la file. Les morceaux publics dont l'intégration est désactivée sont quand même ajoutés et lus via le proxy média s'un flux lisible existe. Les morceaux privés, supprimés, bloqués ou chiffrés uniquement sont refusés avec le motif dans l'erreur du formulaire.\n\n## L'onglet de l'hôte s'est fermé\n\nLa lecture se fige quand l'hôte se déconnecte. La file reste. Un invité peut appuyer sur **Prendre la main** et sur lecture pour reprendre depuis la position figée. Après 30 secondes, l'invité présent depuis le plus longtemps devient hôte automatiquement.\n\n## Le téléphone n'ouvre pas l'invitation\n\nUn QR code qui pointe vers `localhost` ou `127.0.0.1` ne fonctionne que sur la machine qui fait tourner le serveur. Utilisez l'adresse réseau de la machine sur le même Wi-Fi, ou l'adresse HTTPS publique. La fenêtre QR prévient quand l'adresse est locale.\n\n## SoundCloud a besoin d'un toucher de plus\n\nLe widget SoundCloud est une iframe. Certains navigateurs demandent une seconde interaction après le premier toucher, surtout sur iOS. Si le morceau se charge mais ne démarre pas, appuyez une fois sur la commande de lecture. La salle le gardera synchronisé ensuite.\n\n## Toujours bloqué\n\nPassez l'élément et ajoutez-le de nouveau. S'il échoue deux fois, c'est presque sûrement la source, pas la salle. La [FAQ](/faq) a la version courte de ces réponses.\n\nRetour à [partager une file d'attente musicale](/guides/share-a-music-queue)."
       }
     }
   },
@@ -276,7 +281,7 @@
     "youtubeVideo": "Vidéo YouTube",
     "artwork": "pochette",
     "stageYours": "La scène est à vous",
-    "stageSub": "Collez un lien YouTube ou SoundCloud dans la file et il démarrera ici.",
+    "stageSub": "Collez un lien ou une playlist YouTube ou SoundCloud dans la file et la lecture commencera ici.",
     "tapForSound": "Touchez pour le son",
     "tapToPlay": "Touchez pour lire",
     "nowPlaying": "En cours",
@@ -299,11 +304,11 @@
     "useNetworkAddress": "Utilisez une adresse réseau ou publique",
     "tapToEnlarge": "Touchez pour agrandir",
     "showLargerQr": "Afficher un QR code plus grand",
-    "linkPlaceholder": "Lien YouTube ou SoundCloud…",
-    "linkLabel": "Lien YouTube ou SoundCloud",
+    "linkPlaceholder": "Lien ou playlist YouTube ou SoundCloud...",
+    "linkLabel": "Lien ou playlist YouTube ou SoundCloud",
     "addToQueue": "Ajouter à la file",
     "queueEmptyTitle": "La file est vide",
-    "queueEmptyBody": "Déposez un lien YouTube ou SoundCloud ci-dessus. N'importe qui dans la salle peut en ajouter un.",
+    "queueEmptyBody": "Collez un lien ou une playlist YouTube ou SoundCloud ci-dessus. Tout le monde dans la salle peut en ajouter.",
     "everyoneCanAdd": "Chacun peut ajouter et réordonner.",
     "hostControls": "L'hôte commande la lecture.",
     "youControl": "Vous commandez la lecture.",
@@ -367,6 +372,9 @@
     "hostTitle": "{name} (hôte)",
     "avatarTitle": "{name} · hôte",
     "avatarSelf": " (vous). Cliquez pour changer de nom",
+    "hostBadge": "Hôte",
+    "youBadge": "Vous",
+    "morePeopleAria": "{count} autres dans cette salle",
     "dragToReorder": "Glisser pour réordonner",
     "reorderAria": "Réordonner {title}. Utilisez les flèches haut et bas pour le déplacer.",
     "playNow": "Lire maintenant",
@@ -378,6 +386,45 @@
     "queueWaiting": {
       "one": "{count} morceau en attente",
       "other": "{count} morceaux en attente"
-    }
+    },
+    "youtube": "YouTube",
+    "miniPlayer": "Mini-lecteur",
+    "miniView": "Vue compacte",
+    "expandPlayer": "Agrandir le lecteur",
+    "pictureInPicture": "Image dans l'image",
+    "exitPictureInPicture": "Quitter l'image dans l'image",
+    "pipFailed": "Impossible d'ouvrir le mode image dans l'image.",
+    "keepAwake": "Garder l'écran allumé",
+    "allowScreenLock": "Autoriser le verrouillage de l'écran",
+    "keepAwakeEnabled": "L'écran reste allumé pendant la lecture.",
+    "keepAwakeDisabled": "L'écran peut se verrouiller normalement.",
+    "playlistVotesRegion": "Votes de playlists",
+    "playlistVoteEyebrow": "Vote de playlist",
+    "playlistFallback": "Playlist",
+    "playlistProposedBy": "Proposée par {name}",
+    "playlistUpFirst": "En tête : {titles}",
+    "playlistTrackCount": {
+      "one": "{count} titre",
+      "other": "{count} titres"
+    },
+    "playlistVoteProgress": "{yes} sur {needed} oui requis · {no} non · {total} dans la salle",
+    "playlistVoteYes": "Oui",
+    "playlistVoteNo": "Non",
+    "playlistVoteYesAria": "Voter oui pour ajouter {title}",
+    "playlistVoteNoAria": "Voter non pour refuser {title}",
+    "playlistVoteSecondsLeft": "{seconds}s",
+    "playlistVoteStarted": "Vote lancé pour ajouter {title}.",
+    "playlistVoteFailed": "Impossible d'enregistrer votre vote.",
+    "playlistAddedTracks": {
+      "one": "{count} titre ajouté depuis {title}.",
+      "other": "{count} titres ajoutés depuis {title}."
+    },
+    "playlistVoteAccepted": {
+      "one": "Playlist approuvée : {count} titre ajouté depuis {title}.",
+      "other": "Playlist approuvée : {count} titres ajoutés depuis {title}."
+    },
+    "playlistVoteAllQueued": "Playlist approuvée, mais tous les titres de {title} sont déjà dans la file.",
+    "playlistVoteRejected": "Playlist refusée : {title} n'a pas été ajoutée.",
+    "playlistVoteExpired": "Vote expiré : {title} n'a pas été ajoutée."
   }
 }

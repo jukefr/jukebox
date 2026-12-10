@@ -3,6 +3,11 @@
     "tagline": "Uma fila compartilhada de YouTube e SoundCloud, com salas no servidor e reprodução em cada navegador.",
     "description": "Crie uma sala, compartilhe um link e monte uma fila compartilhada de YouTube e SoundCloud. Cada convidado toca a mesma faixa no próprio navegador, e as salas sobrevivem a um reinício.",
     "skipToContent": "Ir para o conteúdo",
+    "theme": {
+      "darkMode": "Modo escuro",
+      "switchToDark": "Mudar para o modo escuro",
+      "switchToLight": "Mudar para o modo claro"
+    },
     "nav": {
       "main": "Principal",
       "language": "Idioma",
@@ -50,7 +55,7 @@
       "roomsLabel": "Salas",
       "roomsValue": "Expiram após 48 horas sem atividade",
       "queueLabel": "Fila",
-      "queueValue": "100 itens, 15 adições por minuto",
+      "queueValue": "Sem limite de itens, compartilhada na sala",
       "accountsLabel": "Contas",
       "accountsValue": "Nenhuma",
       "playbackLabel": "Reprodução",
@@ -119,7 +124,7 @@
       },
       "add": {
         "q": "O que posso adicionar?",
-        "a": "Vídeos públicos do YouTube e faixas individuais do SoundCloud. Sets e playlists do SoundCloud são recusados; cole uma faixa por vez."
+        "a": "Vídeos públicos do YouTube, faixas do SoundCloud e playlists do YouTube ou SoundCloud. Adicionar uma playlist abre uma votação de sim ou não que precisa da maioria de quem está conectado na sala."
       },
       "audio": {
         "q": "Por que cada navegador toca o próprio áudio?",
@@ -151,7 +156,7 @@
       },
       "add": {
         "q": "O que posso adicionar a uma sala?",
-        "a": "Vídeos públicos do YouTube e faixas individuais do SoundCloud. Sets, playlists e faixas privadas do SoundCloud são recusados. Vídeos do YouTube que não permitem incorporação vão falhar no player."
+        "a": "Vídeos públicos do YouTube, faixas do SoundCloud e playlists do YouTube ou SoundCloud, incluindo uploads sem incorporação por iframe (reproduzidos pelo proxy de mídia da sala). Playlists abrem uma votação de sim ou não e entram na fila quando a maioria das pessoas conectadas aceita. Vídeos privados, com restrição de idade e lives sem incorporação são recusados."
       },
       "muted": {
         "q": "Por que cada navegador começa sem som?",
@@ -167,7 +172,7 @@
       },
       "limits": {
         "q": "Quantos itens cabem em uma sala?",
-        "a": "100 itens, contando o atual, e 15 adições por pessoa por minuto em cada sala. Os limites são por sala, não por conta."
+        "a": "Não há limite fixo para o tamanho da fila. Adicione quantos vídeos do YouTube e faixas do SoundCloud quiser; as salas expiram após 48 horas sem atividade."
       },
       "phone": {
         "q": "Posso usar no celular?",
@@ -194,7 +199,7 @@
     "eyebrow": "Sobre",
     "title": "Uma fila para uma sala cheia de *dispositivos diferentes*.",
     "lede": "O Jukebox guarda uma fila e uma posição de reprodução no servidor. Cada navegador roda o próprio player do YouTube ou SoundCloud, então o grupo fica junto sem um stream de áudio compartilhado.",
-    "body": "## O que ele faz\n\nUma pessoa cria uma sala e compartilha um código de seis caracteres ou um link. Qualquer pessoa com o link pode adicionar vídeos públicos do YouTube e faixas individuais do SoundCloud. A fila, o item atual e a âncora de reprodução ficam no servidor e são enviados a todos os clientes conectados via Socket.IO.\n\nO player do anfitrião é o relógio. Ele informa play, pausa, busca e o fim de uma faixa. Os convidados seguem essa âncora e corrigem o desvio. Cada convidado ainda tem o próprio volume e precisa tocar uma vez antes de o navegador liberar o som.\n\n## Por que a reprodução não é transmitida\n\nUm stream compartilhado exigiria baixar ou recodificar a mídia do provedor no servidor e enviá-la a cada ouvinte. Isso soma banda, dúvidas de licenciamento e um ponto único de falha. Também quebra os players dos próprios provedores. O Jukebox escolhe o caminho menor: o servidor guarda o estado, o navegador guarda a mídia.\n\n## O que fica guardado\n\nAs salas ficam em um arquivo JSON no servidor, gravado de forma atômica para que uma falha não deixe um arquivo pela metade. Não há banco de dados nem tabela de contas. Os nomes de exibição e os links que você adiciona fazem parte da sala e ficam visíveis para quem tiver o código. Uma sala é removida após 48 horas sem atividade.\n\n## O que fica de fora de propósito\n\n- Sem contas, senhas ou perfis.\n- Sem downloads ou rehospedagem de mídia no servidor.\n- Sem playlists ou sets. Uma faixa por link.\n- Sem moderação além do papel de anfitrião. O link é o convite.\n- Sem análise nem publicidade enquanto o site está sendo feito.\n\n## De onde veio\n\nO Jukebox é uma reconstrução própria das partes de sala de escuta do Katebox. O servidor de salas, as regras da fila e o player do navegador foram portados com a permissão do detentor dos direitos. O arquivo de avisos registra a revisão e as duas bibliotecas MIT incluídas.\n\nLeia [como criar uma sala](/guides/start-a-listening-room) ou [mande uma mensagem](/contact)."
+    "body": "## O que ele faz\n\nUma pessoa cria uma sala e compartilha um código de seis caracteres ou um link. Qualquer pessoa com o link pode adicionar vídeos públicos do YouTube e faixas do SoundCloud, ou propor playlists do YouTube e do SoundCloud para a sala votar. A fila, o item atual e a âncora de reprodução ficam no servidor e são enviados a todos os clientes conectados via Socket.IO.\n\nO player do anfitrião é o relógio. Ele informa play, pausa, busca e o fim de uma faixa. Os convidados seguem essa âncora e corrigem o desvio. Cada convidado ainda tem o próprio volume e precisa tocar uma vez antes de o navegador liberar o som.\n\n## Por que a reprodução não é transmitida\n\nUm stream compartilhado exigiria baixar ou recodificar a mídia do provedor no servidor e enviá-la a cada ouvinte. Isso soma banda, dúvidas de licenciamento e um ponto único de falha. Também quebra os players dos próprios provedores. O Jukebox escolhe o caminho menor: o servidor guarda o estado, o navegador guarda a mídia.\n\n## O que fica guardado\n\nAs salas ficam em um arquivo JSON no servidor, gravado de forma atômica para que uma falha não deixe um arquivo pela metade. Não há banco de dados nem tabela de contas. Os nomes de exibição e os links que você adiciona fazem parte da sala e ficam visíveis para quem tiver o código. Uma sala é removida após 48 horas sem atividade.\n\n## O que fica de fora de propósito\n\n- Sem contas, senhas ou perfis.\n- Sem downloads ou rehospedagem de mídia no servidor.\n- Sem playlists ou sets. Uma faixa por link.\n- Sem moderação além do papel de anfitrião. O link é o convite.\n- Sem análise nem publicidade enquanto o site está sendo feito.\n\n## De onde veio\n\nO Jukebox é uma reconstrução própria das partes de sala de escuta do Katebox. O servidor de salas, as regras da fila e o player do navegador foram portados com a permissão do detentor dos direitos. O arquivo de avisos registra a revisão e as duas bibliotecas MIT incluídas.\n\nLeia [como criar uma sala](/guides/start-a-listening-room) ou [mande uma mensagem](/contact)."
   },
   "contact": {
     "metaTitle": "Contato · {name}",
@@ -238,12 +243,12 @@
       "share-a-music-queue": {
         "title": "Compartilhar uma fila de música",
         "description": "Adicione links do YouTube e do SoundCloud, reordene arrastando ou pelo teclado e use o aleatório sem perder a ordem.",
-        "body": "A fila é a parte que todo mundo mexe. As regras são poucas, mas explicam quase toda a confusão de uma sala cheia.\n\n## Adicionar um link\n\nCole um link do YouTube do tipo watch, share, shorts ou live. Um id de vídeo de onze caracteres também funciona. Para o SoundCloud, cole a página de uma faixa, não um set ou uma playlist.\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://youtu.be/dQw4w9WgXcQ\nhttps://soundcloud.com/forss/flickermood\n```\n\nO servidor pede ao provedor o título, o autor e a capa. Nenhuma chave de API entra nisso. O primeiro item de uma sala vazia começa a tocar na hora. Os seguintes esperam na fila.\n\nUm duplicado é recusado por provedor e id de origem, não pela URL exata. Um link share com parâmetros de rastreamento continua sendo a mesma faixa.\n\n## Reordenar arrastando ou pelo teclado\n\nArraste a alça ou a capa para mover um item. No celular, segure por um instante antes de arrastar. A alça com foco também responde a `ArrowUp` e `ArrowDown`, que é a única forma de reordenar pelo teclado.\n\nA nova ordem é enviada ao servidor e repassada a todos os clientes. Se a fila mudou enquanto você arrastava, o servidor recusa a ordem antiga e a lista volta ao lugar.\n\n## Aleatório\n\nO aleatório embaralha a fila de espera e guarda a ordem anterior na memória. Desligar restaura aquela ordem. Itens adicionados com o aleatório ligado ficam no fim da fila restaurada. Arrastar um item à mão desliga o aleatório e mantém a ordem que você escolheu.\n\n## Remover um item\n\nUm convidado pode remover qualquer coisa que adicionou. O anfitrião pode remover qualquer coisa. Remover o item atual avança para o próximo. Remover um item da fila não mexe na faixa atual.\n\n## Limites\n\n- 100 itens por sala, contando o atual.\n- 15 adições por pessoa por minuto em cada sala.\n- As salas expiram após 48 horas sem atividade.\n\nOs limites existem para uma pessoa não lotar a fila nem martelar o endpoint oEmbed de um provedor. Eles não são um sistema de moderação. Trate o link da sala como um convite de festa.\n\nPróximo: [consertar a reprodução incorporada](/guides/fix-embedded-playback), ou volte para [criar uma sala](/guides/start-a-listening-room)."
+        "body": "A fila é a parte que todo mundo mexe. As regras são poucas, mas explicam quase toda a confusão de uma sala cheia.\n\n## Adicionar um link\n\nCole um link do YouTube do tipo watch, share, shorts, live ou playlist. Um id de vídeo de onze caracteres também funciona. Para o SoundCloud, cole a página de uma faixa ou o link de um set.\n\n```\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://www.youtube.com/playlist?list=PL...\nhttps://soundcloud.com/forss/flickermood\nhttps://soundcloud.com/forss/sets/soulhack\n```\n\nO servidor pede ao provedor o título, o autor e a capa. Nenhuma chave de API entra nisso. Faixas individuais entram direto na fila e o primeiro item de uma sala vazia começa a tocar na hora. Playlists abrem uma votação de sim ou não para quem está conectado na sala e entram na fila quando a maioria aceita.\n\nUm duplicado é recusado por provedor e id de origem, não pela URL exata. Um link share com parâmetros de rastreamento continua sendo a mesma faixa.\n\n## Reordenar arrastando ou pelo teclado\n\nArraste a alça ou a capa para mover um item. No celular, segure por um instante antes de arrastar. A alça com foco também responde a `ArrowUp` e `ArrowDown`, que é a única forma de reordenar pelo teclado.\n\nA nova ordem é enviada ao servidor e repassada a todos os clientes. Se a fila mudou enquanto você arrastava, o servidor recusa a ordem antiga e a lista volta ao lugar.\n\n## Aleatório\n\nO aleatório embaralha a fila de espera e guarda a ordem anterior na memória. Desligar restaura aquela ordem. Itens adicionados com o aleatório ligado ficam no fim da fila restaurada. Arrastar um item à mão desliga o aleatório e mantém a ordem que você escolheu.\n\n## Remover um item\n\nUm convidado pode remover qualquer coisa que adicionou. O anfitrião pode remover qualquer coisa. Remover o item atual avança para o próximo. Remover um item da fila não mexe na faixa atual.\n\n## Limites\n\n- Sem limite fixo para o tamanho da fila.\n- As salas expiram após 48 horas sem atividade.\n\nNão há sistema de moderação além do papel de anfitrião. Trate o link da sala como um convite de festa.\n\nPróximo: [consertar a reprodução incorporada](/guides/fix-embedded-playback), ou volte para [criar uma sala](/guides/start-a-listening-room)."
       },
       "fix-embedded-playback": {
         "title": "Consertar a reprodução incorporada",
         "description": "Por que uma faixa fica em silêncio, por que um vídeo se recusa a ser incorporado e o que tentar antes de pular.",
-        "body": "A maioria das queixas de reprodução vem do navegador, não da fila. Aqui estão as comuns, na ordem em que vale conferir.\n\n## A sala está tocando, mas este navegador está sem som\n\nOs navegadores bloqueiam o áudio até a página receber um clique ou toque de verdade. O Jukebox inicia todos os players sem som e mostra uma etiqueta **Toque para ouvir** sobre o palco. Toque nela uma vez em cada dispositivo. Depois disso, play e pausa seguem a sala.\n\nO controle de volume é por dispositivo e fica lembrado no armazenamento local. Confira antes de culpar a faixa.\n\n## O YouTube diz que o dono não permite incorporação\n\nAlguns vídeos são restritos à página do YouTube. A sala não pode passar por cima disso. O player do anfitrião informa o erro e pula para o próximo item depois de um instante. Se a fila inteira estiver restrita, adicione outro upload do mesmo vídeo ou use uma faixa do SoundCloud.\n\nVídeos privados, removidos e com restrição de idade falham do mesmo jeito. Um vídeo que toca em uma aba normal ainda pode recusar um iframe.\n\n## Um link do SoundCloud é recusado\n\nSets e playlists não são suportados. Use a página da faixa individual. Uma faixa privada ou que não pode ser incorporada é recusada quando o servidor pede os dados oEmbed. A fila informa qual dos dois casos aconteceu no erro do formulário.\n\n## A aba do anfitrião fechou\n\nA reprodução congela quando o anfitrião se desconecta. A fila continua. Um convidado pode tocar em **Assumir** e em play para continuar da posição congelada. Depois de 30 segundos, o convidado presente há mais tempo vira anfitrião automaticamente.\n\n## O celular não abre o convite\n\nUm código QR que aponta para `localhost` ou `127.0.0.1` só funciona na máquina que roda o servidor. Use o endereço de rede da máquina na mesma Wi-Fi, ou o endereço HTTPS público. A janela do QR avisa quando o endereço é local.\n\n## O SoundCloud precisa de mais um toque\n\nO widget do SoundCloud é um iframe. Alguns navegadores precisam de uma segunda interação depois do primeiro toque, principalmente no iOS. Se a faixa carrega mas não começa, toque no controle de play uma vez. A sala mantém a sincronia a partir daí.\n\n## Ainda travado\n\nPule o item e adicione de novo. Se falhar duas vezes, quase certamente é a fonte, não a sala. As [perguntas frequentes](/faq) têm a versão curta destas respostas.\n\nVolte para [compartilhar uma fila de música](/guides/share-a-music-queue)."
+        "body": "A maioria das queixas de reprodução vem do navegador, não da fila. Aqui estão as comuns, na ordem em que vale conferir.\n\n## A sala está tocando, mas este navegador está sem som\n\nOs navegadores bloqueiam o áudio até a página receber um clique ou toque de verdade. O Jukebox inicia todos os players sem som e mostra uma etiqueta **Toque para ouvir** sobre o palco. Toque nela uma vez em cada dispositivo. Depois disso, play e pausa seguem a sala.\n\nO controle de volume é por dispositivo e fica lembrado no armazenamento local. Confira antes de culpar a faixa.\n\n## O YouTube diz que o dono não permite incorporação\n\nVídeos públicos do YouTube que bloqueiam incorporação em iframe tocam pelo proxy de mídia da sala em vez do iframe do YouTube. Só falham vídeos privados, removidos, com restrição de idade ou região, ou transmissões ao vivo bloqueadas para incorporação. Quando isso acontece, o anfitrião informa o erro e pula para o próximo item depois de um instante.\n\n## Um link do SoundCloud é recusado\n\nFaixas e sets públicos do SoundCloud são suportados. Sets públicos abrem uma votação na sala para que a maioria dos ouvintes conectados aprove antes de colocar as faixas na fila. Faixas públicas com incorporação desativada ainda entram na fila e tocam pelo proxy de mídia da sala quando há um formato reproduzível. Faixas privadas, removidas, bloqueadas ou só com DRM são recusadas com o motivo no erro do formulário.\n\n## A aba do anfitrião fechou\n\nA reprodução congela quando o anfitrião se desconecta. A fila continua. Um convidado pode tocar em **Assumir** e em play para continuar da posição congelada. Depois de 30 segundos, o convidado presente há mais tempo vira anfitrião automaticamente.\n\n## O celular não abre o convite\n\nUm código QR que aponta para `localhost` ou `127.0.0.1` só funciona na máquina que roda o servidor. Use o endereço de rede da máquina na mesma Wi-Fi, ou o endereço HTTPS público. A janela do QR avisa quando o endereço é local.\n\n## O SoundCloud precisa de mais um toque\n\nO widget do SoundCloud é um iframe. Alguns navegadores precisam de uma segunda interação depois do primeiro toque, principalmente no iOS. Se a faixa carrega mas não começa, toque no controle de play uma vez. A sala mantém a sincronia a partir daí.\n\n## Ainda travado\n\nPule o item e adicione de novo. Se falhar duas vezes, quase certamente é a fonte, não a sala. As [perguntas frequentes](/faq) têm a versão curta destas respostas.\n\nVolte para [compartilhar uma fila de música](/guides/share-a-music-queue)."
       }
     }
   },
@@ -276,7 +281,7 @@
     "youtubeVideo": "Vídeo do YouTube",
     "artwork": "capa",
     "stageYours": "O palco é seu",
-    "stageSub": "Cole um link do YouTube ou SoundCloud na fila e ele começa a tocar aqui.",
+    "stageSub": "Cole um link ou playlist do YouTube ou SoundCloud na fila e ele começará a tocar aqui.",
     "tapForSound": "Toque para ouvir",
     "tapToPlay": "Toque para tocar",
     "nowPlaying": "Tocando agora",
@@ -299,11 +304,11 @@
     "useNetworkAddress": "Use um endereço de rede ou público",
     "tapToEnlarge": "Toque para ampliar",
     "showLargerQr": "Ver o código QR maior",
-    "linkPlaceholder": "Link do YouTube ou SoundCloud...",
-    "linkLabel": "Link do YouTube ou SoundCloud",
+    "linkPlaceholder": "Link ou playlist do YouTube ou SoundCloud...",
+    "linkLabel": "Link ou playlist do YouTube ou SoundCloud",
     "addToQueue": "Adicionar à fila",
     "queueEmptyTitle": "A fila está vazia",
-    "queueEmptyBody": "Solte um link do YouTube ou SoundCloud acima. Qualquer pessoa na sala pode adicionar.",
+    "queueEmptyBody": "Solte um link ou playlist do YouTube ou SoundCloud acima. Qualquer pessoa na sala pode adicionar.",
     "everyoneCanAdd": "Todos podem adicionar e reordenar.",
     "hostControls": "O anfitrião controla a reprodução.",
     "youControl": "Você controla a reprodução.",
@@ -367,6 +372,9 @@
     "hostTitle": "{name} (anfitrião)",
     "avatarTitle": "{name} · anfitrião",
     "avatarSelf": " (você). Clique para mudar seu nome",
+    "hostBadge": "Anfitrião",
+    "youBadge": "Você",
+    "morePeopleAria": "Mais {count} nesta sala",
     "dragToReorder": "Arraste para reordenar",
     "reorderAria": "Reordene {title}. Use as setas para cima e para baixo para mover.",
     "playNow": "Tocar agora",
@@ -378,6 +386,45 @@
     "queueWaiting": {
       "one": "{count} música na espera",
       "other": "{count} músicas na espera"
-    }
+    },
+    "youtube": "YouTube",
+    "miniPlayer": "Miniplayer",
+    "miniView": "Modo compacto",
+    "expandPlayer": "Expandir player",
+    "pictureInPicture": "Picture-in-picture",
+    "exitPictureInPicture": "Sair de picture-in-picture",
+    "pipFailed": "Não foi possível abrir o modo picture-in-picture.",
+    "keepAwake": "Manter tela ligada",
+    "allowScreenLock": "Permitir bloqueio de tela",
+    "keepAwakeEnabled": "A tela fica ligada durante a reprodução.",
+    "keepAwakeDisabled": "A tela pode bloquear normalmente.",
+    "playlistVotesRegion": "Votações de playlist",
+    "playlistVoteEyebrow": "Votação de playlist",
+    "playlistFallback": "Playlist",
+    "playlistProposedBy": "Proposta por {name}",
+    "playlistUpFirst": "A seguir: {titles}",
+    "playlistTrackCount": {
+      "one": "{count} faixa",
+      "other": "{count} faixas"
+    },
+    "playlistVoteProgress": "{yes} de {needed} sim necessários · {no} não · {total} na sala",
+    "playlistVoteYes": "Sim",
+    "playlistVoteNo": "Não",
+    "playlistVoteYesAria": "Votar sim para adicionar {title}",
+    "playlistVoteNoAria": "Votar não para recusar {title}",
+    "playlistVoteSecondsLeft": "{seconds}s",
+    "playlistVoteStarted": "Votação iniciada para adicionar {title}.",
+    "playlistVoteFailed": "Não foi possível registrar seu voto.",
+    "playlistAddedTracks": {
+      "one": "Adicionada {count} faixa de {title}.",
+      "other": "Adicionadas {count} faixas de {title}."
+    },
+    "playlistVoteAccepted": {
+      "one": "Playlist aprovada: {count} faixa de {title} adicionada.",
+      "other": "Playlist aprovada: {count} faixas de {title} adicionadas."
+    },
+    "playlistVoteAllQueued": "Playlist aprovada, mas todas as faixas de {title} já estão na fila.",
+    "playlistVoteRejected": "Playlist recusada: {title} não foi adicionada.",
+    "playlistVoteExpired": "Tempo esgotado: {title} não foi adicionada."
   }
 }

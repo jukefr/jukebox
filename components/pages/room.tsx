@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 import { site } from '@/site.config';
-import { fill } from '@/lib/i18n/messages';
+import { availableLocales, fill } from '@/lib/i18n/messages';
 import { intlLocale } from '@/lib/i18n/format';
 import type { Locale } from '@/lib/i18n/locales';
 import type { Messages } from '@/lib/i18n/messages';
@@ -22,7 +22,17 @@ export function roomMetadata(locale: Locale, t: Messages, code: string): Metadat
   });
 }
 
-export function RoomBody({ locale, t }: { locale: Locale; t: Messages }) {
+export function RoomBody({
+  locale,
+  t,
+  code,
+}: {
+  locale: Locale;
+  t: Messages;
+  code: string;
+}) {
+  const roomPath = `/r/${encodeURIComponent(code.toUpperCase())}`;
+
   return (
     <>
       {/*
@@ -34,7 +44,14 @@ export function RoomBody({ locale, t }: { locale: Locale; t: Messages }) {
         id="jb-i18n"
         messages={{ locale, intlLocale: intlLocale(locale), room: t.room }}
       />
-      <JukeboxRoom locale={locale} t={t.room} />
+      <JukeboxRoom
+        locale={locale}
+        locales={availableLocales()}
+        languageLabel={t.common.nav.language}
+        roomPath={roomPath}
+        t={t.room}
+        themeCopy={t.common.theme}
+      />
     </>
   );
 }

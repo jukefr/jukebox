@@ -3,8 +3,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server } from 'socket.io';
-import { MAX_QUEUE, RoomStore, normalizeCode } from './rooms.js';
+import { RoomStore, normalizeCode } from './rooms.js';
 import { fetchMediaMeta, parseMediaUrl } from './media.js';
+import { mountMediaProxy } from './proxy.js';
+import { DEFAULT_VOTE_TTL_MS, PlaylistVoteManager } from './playlist-votes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -12,6 +14,8 @@ const PORT = Number(process.env.ROOM_PORT || process.env.PORT) || 3101;
 const HOST = process.env.ROOM_HOST || '127.0.0.1';
 const ROOMS_FILE = process.env.ROOMS_FILE || path.join(ROOT, 'data', 'rooms.json');
 const HOST_GRACE_MS = Number(process.env.ROOM_HOST_GRACE_MS) || 30_000;
+const PLAYLIST_VOTE_TTL_MS = Number(process.env.ROOM_PLAYLIST_VOTE_MS) || DEFAULT_VOTE_TTL_MS;
+const PRESENCE_HOLD_MS = Number(process.env.ROOM_PRESENCE_HOLD_MS) || 6_000;
 
 const store = new RoomStore(ROOMS_FILE);
 await store.load();
@@ -59,23 +63,23 @@ app.get('/api/rooms/:code', (req, res) => {
   });
 });
 
+mountMediaProxy(app);
+
 app.use((req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
 const server = http.createServer(app);
 const io = new Server(server, {
-  pingInterval: 20_000,
-  pingTimeout: 20_000,
-  maxHttpBufferSize: 128 * 1024,
+  pingInterval: 25_000,
+  pingTimeout: 30_000,
+  maxHttpBufferSize: 10 * 1024 * 1024,
 });
 
-/** code -> Map<userId, { userId, name, sockets:Set, joinedAt }> */
+/** code -> Map<userId, { userId, name, sockets:Set, joinedAt, heldUntil, holdTimer }> */
 const presence = new Map();
 /** code -> timeout for promoting a new host */
 const hostTimers = new Map();
-/** `${code}:${userId}` -> array of add timestamps */
-const addLog = new Map();
 
 const channel = (code) => `room:${code}`;
 
@@ -88,16 +92,60 @@ function getPresence(code) {
   return map;
 }
 
+function clearEntryHold(entry) {
+  if (!entry) return;
+  if (entry.holdTimer) {
+    clearTimeout(entry.holdTimer);
+    entry.holdTimer = null;
+  }
+  entry.heldUntil = 0;
+}
+
+function clearRoomHolds(code) {
+  const map = presence.get(code);
+  if (!map) return;
+  for (const entry of map.values()) clearEntryHold(entry);
+}
+
+function isEntryActive(entry) {
+  return Boolean(entry && (entry.sockets.size > 0 || (entry.heldUntil && entry.heldUntil > Date.now())));
+}
+
 function isUserOnline(code, userId) {
   const entry = presence.get(code)?.get(userId);
   return Boolean(entry && entry.sockets.size > 0);
 }
 
+function onlineUserIds(code) {
+  const map = presence.get(code);
+  const ids = new Set();
+  if (!map) return ids;
+  for (const entry of map.values()) {
+    if (isEntryActive(entry)) ids.add(entry.userId);
+  }
+  return ids;
+}
+
+const playlistVotes = new PlaylistVoteManager({
+  ttlMs: PLAYLIST_VOTE_TTL_MS,
+  onExpire: (code, vote) => {
+    const room = store.get(code);
+    if (!room) return;
+    broadcastState(room);
+    emitLocalizedNotice(
+      room,
+      'playlistVoteExpired',
+      { title: vote.title },
+      `Playlist vote timed out: ${vote.title} was not added.`,
+    );
+  },
+});
+
 function publicParticipants(room) {
   const map = presence.get(room.code);
   if (!map) return [];
   return [...map.values()]
-    .filter((entry) => entry.sockets.size > 0)
+    .filter((entry) => isEntryActive(entry))
     .sort((a, b) => a.joinedAt - b.joinedAt)
     .map((entry) => ({
       id: entry.userId,
@@ -118,6 +166,7 @@ function roomState(room) {
     queue: room.queue,
     shuffle: Boolean(room.shuffle),
     participants: publicParticipants(room),
+    playlistVotes: playlistVotes.listPublic(room.code, onlineUserIds(room.code)),
     serverTime: Date.now(),
   };
 }
@@ -135,6 +184,67 @@ function broadcastPlayback(room) {
 
 function emitNotice(room, message) {
   io.to(channel(room.code)).emit('notice', { message });
+}
+
+function emitLocalizedNotice(room, key, params, message) {
+  io.to(channel(room.code)).emit('notice', { key, params, message });
+}
+
+function emitLocalizedNoticeToOthers(socket, room, key, params, message) {
+  socket.to(channel(room.code)).emit('notice', { key, params, message });
+}
+
+function commitApprovedPlaylist(room, vote) {
+  const wasEmpty = !room.nowPlaying;
+  const enriched = vote.tracks.map((track) => ({
+    ...track,
+    addedBy: vote.proposedBy,
+    addedByName: vote.proposedByName,
+  }));
+  const result = store.addItems(room, enriched);
+  if (wasEmpty && result.added.length > 0 && !isUserOnline(room.code, room.hostId)) {
+    store.setPlayback(room, { playing: false, position: 0 });
+  }
+  return {
+    addedCount: result.added.length,
+    skippedCount: result.skipped,
+    items: result.added,
+    notice: result.added.length > 0
+      ? {
+          key: 'playlistVoteAccepted',
+          params: { title: vote.title, count: result.added.length },
+          message: `Playlist approved: added ${result.added.length} ${result.added.length === 1 ? 'track' : 'tracks'} from ${vote.title}.`,
+        }
+      : {
+          key: 'playlistVoteAllQueued',
+          params: { title: vote.title },
+          message: `Playlist approved, but every track from ${vote.title} is already in the queue.`,
+        },
+  };
+}
+
+function reconcilePlaylistVotes(room) {
+  const resolved = playlistVotes.reconcile(room.code, onlineUserIds(room.code));
+  const notices = [];
+  for (const item of resolved) {
+    if (item.outcome === 'accepted') {
+      const commit = commitApprovedPlaylist(room, item.vote);
+      notices.push(commit.notice);
+    } else if (item.outcome === 'rejected') {
+      notices.push({
+        key: 'playlistVoteRejected',
+        params: { title: item.vote.title },
+        message: `Playlist declined: ${item.vote.title} was not added.`,
+      });
+    }
+  }
+  return notices;
+}
+
+function flushNotices(room, notices) {
+  for (const notice of notices) {
+    emitLocalizedNotice(room, notice.key, notice.params, notice.message);
+  }
 }
 
 function clearHostTimer(code) {
@@ -183,19 +293,6 @@ function scheduleHostTransfer(code) {
   hostTimers.set(code, timer);
 }
 
-function allowAdd(code, userId) {
-  const key = `${code}:${userId}`;
-  const now = Date.now();
-  const recent = (addLog.get(key) || []).filter((stamp) => now - stamp < 60_000);
-  if (recent.length >= 15) {
-    addLog.set(key, recent);
-    return false;
-  }
-  recent.push(now);
-  addLog.set(key, recent);
-  return true;
-}
-
 function socketContext(socket) {
   const { code, userId } = socket.data || {};
   if (!code || !userId) return null;
@@ -210,16 +307,36 @@ function socketContext(socket) {
   };
 }
 
+function expireHeldPresence(code, userId) {
+  const map = presence.get(code);
+  const entry = map?.get(userId);
+  if (!entry) return;
+  clearEntryHold(entry);
+  if (entry.sockets.size > 0) return;
+
+  map.delete(userId);
+  if (map.size === 0) presence.delete(code);
+
+  const room = store.get(code);
+  if (!room) return;
+
+  const notices = reconcilePlaylistVotes(room);
+  broadcastState(room);
+  flushNotices(room, notices);
+}
+
 function attachSocket(socket, room, { userId, name }) {
   const oldCode = socket.data?.code;
   if (oldCode && oldCode !== room.code) {
+    if (socket.data) socket.data.holdOnDisconnect = 0;
     detachSocket(socket);
   }
 
-  socket.data = { code: room.code, userId };
+  socket.data = { code: room.code, userId, holdOnDisconnect: 0 };
   const map = getPresence(room.code);
   let entry = map.get(userId);
   if (entry) {
+    clearEntryHold(entry);
     entry.name = name;
     entry.sockets.add(socket.id);
   } else {
@@ -228,9 +345,12 @@ function attachSocket(socket, room, { userId, name }) {
       name,
       sockets: new Set([socket.id]),
       joinedAt: Date.now(),
+      heldUntil: 0,
+      holdTimer: null,
     };
     map.set(userId, entry);
   }
+  playlistVotes.renameUser(room.code, userId, name);
 
   socket.join(channel(room.code));
   if (room.hostId === userId) {
@@ -246,19 +366,35 @@ function attachSocket(socket, room, { userId, name }) {
   } else if (!isUserOnline(room.code, room.hostId)) {
     scheduleHostTransfer(room.code);
   }
+  const notices = reconcilePlaylistVotes(room);
   store.touch(room);
+  return notices;
 }
 
 function detachSocket(socket) {
-  const { code, userId } = socket.data || {};
+  const { code, userId, holdOnDisconnect } = socket.data || {};
   socket.data = {};
   if (!code || !userId) return;
 
   const map = presence.get(code);
   const entry = map?.get(userId);
+  let held = false;
   if (entry) {
     entry.sockets.delete(socket.id);
-    if (entry.sockets.size === 0) map.delete(userId);
+    if (entry.sockets.size === 0) {
+      if (holdOnDisconnect && Date.now() <= holdOnDisconnect && store.get(code)) {
+        held = true;
+        clearEntryHold(entry);
+        entry.heldUntil = Date.now() + PRESENCE_HOLD_MS;
+        entry.holdTimer = setTimeout(() => {
+          expireHeldPresence(code, userId);
+        }, PRESENCE_HOLD_MS);
+        entry.holdTimer.unref?.();
+      } else {
+        clearEntryHold(entry);
+        map.delete(userId);
+      }
+    }
   }
   if (map && map.size === 0) presence.delete(code);
 
@@ -269,7 +405,11 @@ function detachSocket(socket) {
     freezePlayback(room);
     scheduleHostTransfer(code);
   }
+  if (held) return;
+
+  const notices = reconcilePlaylistVotes(room);
   broadcastState(room);
+  flushNotices(room, notices);
 }
 
 io.on('connection', (socket) => {
@@ -283,11 +423,20 @@ io.on('connection', (socket) => {
     if (!name) return respond({ ok: false, error: 'Please choose a name first.' });
     if (!userId) return respond({ ok: false, error: 'Something went wrong. Please reload.' });
 
-    attachSocket(socket, room, { userId, name });
+    const notices = attachSocket(socket, room, { userId, name });
 
     respond({ ok: true, state: roomState(room) });
     broadcastState(room);
+    flushNotices(room, notices);
     return undefined;
+  });
+
+  socket.on('presence:hold', (payload, ack) => {
+    const respond = typeof ack === 'function' ? ack : () => {};
+    const ctx = socketContext(socket);
+    if (!ctx) return respond({ ok: false });
+    socket.data.holdOnDisconnect = Date.now() + PRESENCE_HOLD_MS;
+    return respond({ ok: true });
   });
 
   socket.on('user:rename', (payload, ack) => {
@@ -303,6 +452,7 @@ io.on('connection', (socket) => {
       ctx.room.hostName = name;
       store.touch(ctx.room);
     }
+    playlistVotes.renameUser(ctx.room.code, ctx.userId, name);
     broadcastState(ctx.room);
     return respond({ ok: true });
   });
@@ -312,17 +462,11 @@ io.on('connection', (socket) => {
     const ctx = socketContext(socket);
     if (!ctx) return respond({ ok: false, error: 'Reconnect and try again.' });
 
-    const { room, userId, name } = ctx;
+    const { room: initialRoom } = ctx;
     const url = typeof payload?.url === 'string' ? payload.url.trim().slice(0, 2048) : '';
     const candidate = parseMediaUrl(url);
     if (!candidate) {
       return respond({ ok: false, error: 'Paste a YouTube or SoundCloud link.' });
-    }
-    if (room.queue.length + (room.nowPlaying ? 1 : 0) >= MAX_QUEUE) {
-      return respond({ ok: false, error: 'The queue is full. Let a few play first.' });
-    }
-    if (!allowAdd(room.code, userId)) {
-      return respond({ ok: false, error: 'Whoa, slow down a little. Try again in a minute.' });
     }
 
     try {
@@ -330,9 +474,67 @@ io.on('connection', (socket) => {
       if (!meta.ok) {
         return respond({ ok: false, error: meta.error || 'That link is private, removed, or unavailable.' });
       }
-      if (socket.data?.code !== room.code) {
+      const activeCtx = socketContext(socket);
+      if (!activeCtx || activeCtx.room.code !== initialRoom.code) {
         return respond({ ok: false, error: 'You left the room.' });
       }
+      const { room, userId, name } = activeCtx;
+
+      if (meta.kind === 'playlist') {
+        const freshTracks = store.filterFreshItems(room, meta.tracks);
+        if (freshTracks.length === 0) {
+          return respond({ ok: false, error: 'Every track in that playlist is already in the queue.' });
+        }
+
+        const proposal = playlistVotes.propose(
+          room.code,
+          {
+            provider: meta.provider,
+            playlistId: meta.playlistId,
+            sourceUrl: meta.sourceUrl,
+            title: meta.title,
+            author: meta.author,
+            thumbnail: meta.thumbnail,
+            tracks: freshTracks,
+            proposedBy: userId,
+            proposedByName: name,
+          },
+          onlineUserIds(room.code),
+        );
+        if (!proposal.ok) {
+          return respond({ ok: false, error: proposal.error });
+        }
+
+        if (proposal.outcome === 'accepted') {
+          const commit = commitApprovedPlaylist(room, proposal.vote);
+          broadcastState(room);
+          return respond({
+            ok: true,
+            kind: 'playlist',
+            status: 'added',
+            title: meta.title,
+            addedCount: commit.addedCount,
+            skippedCount: commit.skippedCount,
+          });
+        }
+
+        broadcastState(room);
+        emitLocalizedNoticeToOthers(
+          socket,
+          room,
+          'playlistVoteStarted',
+          { title: meta.title },
+          `Vote started to add ${meta.title}.`,
+        );
+        return respond({
+          ok: true,
+          kind: 'playlist',
+          status: 'voting',
+          title: meta.title,
+          vote: proposal.publicVote,
+        });
+      }
+
       if (store.hasSource(room, meta.provider, meta.sourceId)) {
         return respond({ ok: false, error: "That's already in the queue." });
       }
@@ -356,11 +558,60 @@ io.on('connection', (socket) => {
       }
 
       broadcastState(room);
-      return respond({ ok: true, item: result.item });
+      return respond({ ok: true, kind: 'track', item: result.item });
     } catch (error) {
       console.error('[queue:add]', error);
       return respond({ ok: false, error: 'Something went wrong while adding that link.' });
     }
+  });
+
+  socket.on('playlist:vote', (payload, ack) => {
+    const respond = typeof ack === 'function' ? ack : () => {};
+    const ctx = socketContext(socket);
+    if (!ctx) return respond({ ok: false, error: 'Reconnect and try again.' });
+
+    const voteId = typeof payload?.voteId === 'string' ? payload.voteId : '';
+    const choice = payload?.vote === 'yes' ? 'yes' : payload?.vote === 'no' ? 'no' : '';
+    if (!voteId || !choice) {
+      return respond({ ok: false, error: 'Invalid vote.' });
+    }
+
+    const res = playlistVotes.castVote(
+      ctx.room.code,
+      voteId,
+      ctx.userId,
+      choice,
+      onlineUserIds(ctx.room.code),
+    );
+    if (!res.ok) return respond({ ok: false, error: res.error });
+
+    if (res.outcome === 'accepted') {
+      const commit = commitApprovedPlaylist(ctx.room, res.vote);
+      broadcastState(ctx.room);
+      flushNotices(ctx.room, [commit.notice]);
+      return respond({
+        ok: true,
+        outcome: 'accepted',
+        addedCount: commit.addedCount,
+        skippedCount: commit.skippedCount,
+      });
+    }
+
+    if (res.outcome === 'rejected') {
+      broadcastState(ctx.room);
+      emitLocalizedNotice(
+        ctx.room,
+        'playlistVoteRejected',
+        { title: res.vote.title },
+        `Playlist declined: ${res.vote.title} was not added.`,
+      );
+      return respond({ ok: true, outcome: 'rejected' });
+    }
+
+    if (res.changed) {
+      broadcastState(ctx.room);
+    }
+    return respond({ ok: true, outcome: 'open', vote: res.publicVote });
   });
 
   socket.on('queue:remove', (payload, ack) => {
@@ -431,6 +682,10 @@ io.on('connection', (socket) => {
     const ctx = socketContext(socket);
     if (!ctx) return respond({ ok: false });
     if (!ctx.isHost) return respond({ ok: false, error: 'Only the host can skip.' });
+    const expectedItemId = typeof payload?.itemId === 'string' && payload.itemId ? payload.itemId : '';
+    if (expectedItemId && ctx.room.nowPlaying?.id !== expectedItemId) {
+      return respond({ ok: true, stale: true, playing: ctx.room.nowPlaying?.title || null });
+    }
     const next = store.advance(ctx.room);
     broadcastState(ctx.room);
     return respond({ ok: true, playing: next?.title || null });
@@ -467,16 +722,17 @@ const cleanup = setInterval(() => {
   if (removed > 0) {
     for (const code of [...presence.keys()]) {
       if (!store.get(code)) {
+        clearRoomHolds(code);
         presence.delete(code);
         clearHostTimer(code);
+        playlistVotes.clearRoom(code);
       }
     }
-  }
-  const cutoff = Date.now() - 5 * 60_000;
-  for (const [key, stamps] of addLog) {
-    const recent = stamps.filter((stamp) => stamp > cutoff);
-    if (recent.length === 0) addLog.delete(key);
-    else addLog.set(key, recent);
+    for (const code of [...playlistVotes.byRoom.keys()]) {
+      if (!store.get(code)) {
+        playlistVotes.clearRoom(code);
+      }
+    }
   }
 }, 30 * 60_000);
 cleanup.unref?.();
@@ -491,6 +747,8 @@ async function shutdown(signal) {
   shuttingDown = true;
   console.log(`\n${signal} received, saving rooms...`);
   clearInterval(cleanup);
+  for (const code of [...presence.keys()]) clearRoomHolds(code);
+  playlistVotes.clearAll();
   try {
     await store.saveNow();
   } catch (error) {

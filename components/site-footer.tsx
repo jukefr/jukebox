@@ -32,17 +32,17 @@ export function SiteFooter({
   ];
 
   return (
-    <footer className="site-foot">
+    <footer className="site-foot grain">
       <div className="wrap">
-        <div className="site-foot__top">
-          <div>
-            <Link href={localePath(locale, '/')} className="brand">
-              {site.name}
-            </Link>
-            <p className="footer-note">{t.common.tagline}</p>
-          </div>
+        <div className="site-foot__mast">
+          <Link href={localePath(locale, '/')} className="site-foot__wordmark">
+            {site.name}
+          </Link>
+          <p className="footer-note">{t.common.tagline}</p>
+        </div>
 
-          <div>
+        <div className="site-foot__links">
+          <div className="site-foot__group">
             <h2>{t.common.footer.product}</h2>
             <ul>
               {product.map((item) => (
@@ -53,7 +53,7 @@ export function SiteFooter({
             </ul>
           </div>
 
-          <div>
+          <div className="site-foot__group">
             <h2>{t.common.footer.site}</h2>
             <ul>
               {legal.map((item) => (
@@ -78,7 +78,7 @@ export function SiteFooter({
             </ul>
           </div>
 
-          <div>
+          <div className="site-foot__group site-foot__group--lang">
             <h2>{t.common.nav.language}</h2>
             <LanguageSwitcher locale={locale} locales={locales} label={t.common.nav.language} />
           </div>
@@ -91,8 +91,11 @@ export function SiteFooter({
 
         <p className="site-foot__credits" data-credits="">
           Photograph:{' '}
-          <a href="https://commons.wikimedia.org/wiki/File:Audio_mixer_close_up.jpg" rel="noopener noreferrer">
-            Lchader
+          <a
+            href="https://commons.wikimedia.org/wiki/File:Groove_and_needle_in_close_embrace_from_beginning_to_end.jpg"
+            rel="noopener noreferrer"
+          >
+            Franz van Duns
           </a>{' '}
           (CC BY-SA 4.0, Wikimedia Commons).
         </p>
