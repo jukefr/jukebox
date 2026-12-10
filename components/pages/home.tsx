@@ -120,7 +120,7 @@ export function HomeBody({ locale, t }: { locale: Locale; t: Messages }) {
                   <input
                     className="input"
                     id="room-code"
-                    maxLength={64}
+                    maxLength={512}
                     placeholder={h.start.codePlaceholder}
                     autoComplete="off"
                     spellCheck={false}

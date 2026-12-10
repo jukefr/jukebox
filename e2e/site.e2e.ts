@@ -223,6 +223,33 @@ test.describe('locales', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
   });
+
+  test('landing form stays wired after client-side SPA navigation and locale switching', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Guides' }).click();
+    await expect(page).toHaveURL(/\/guides$/);
+
+    // Return to home via client-side Next.js <Link> and verify #entry-form still creates a room.
+    await page.locator('.site-head .brand').click();
+    await expect(page).toHaveURL(/\/$/);
+    await page.getByLabel('Your name').fill('SpaTester');
+    await page.getByRole('button', { name: 'Start a room' }).click();
+    await expect(page).toHaveURL(/\/r\/[A-Z0-9]{6}$/);
+
+    // Switch between two prefixed locales (/fr -> /de) via footer link and verify German copy & redirect.
+    await page.goto('/fr');
+    await page.locator('footer .lang-switch').getByRole('link', { name: 'Deutsch' }).click();
+    await expect(page).toHaveURL(/\/de$/);
+    await page.locator('#display-name').fill('');
+    await page.locator('#create-btn').click();
+    await expect(page.locator('#landing-error')).toHaveText(de.landing.nameRequired);
+
+    await page.locator('#display-name').fill('DeutschHost');
+    await page.locator('#create-btn').click();
+    await expect(page).toHaveURL(/\/de\/r\/[A-Z0-9]{6}$/);
+  });
 });
 
 test.describe('dark mode', () => {

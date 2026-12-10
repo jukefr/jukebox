@@ -23,11 +23,17 @@ import {
   shouldSkipOnIframeError,
 } from './playback-guards.js';
 import { createWakeLockController, shouldHoldWakeLock } from './wake-lock.js';
+import { extractMediaUrl, extractMediaUrlFromClipboard } from './link-parser.js';
 
-// A room is /r/CODE in English and /<locale>/r/CODE everywhere else, so the
-// code and the locale prefix come out of the same match.
+// A room is /r/CODE in English and /<locale>/r/CODE everywhere else. Derive
+// the locale prefix independently so invalid codes under /<locale>/r/... still
+// redirect back to that locale instead of dropping to English.
 const roomPath = location.pathname.match(/^\/(?:([a-z]{2})\/)?r\/([A-Za-z0-9]{4,8})\/?$/);
-const localePrefix = roomPath?.[1] ? `/${roomPath[1]}` : '';
+const docLang = (document.documentElement.lang || '').toLowerCase();
+const pathLocale = roomPath?.[1]
+  || location.pathname.match(/^\/([a-z]{2})(?:\/|$)/)?.[1]
+  || (docLang && docLang !== 'en' ? docLang : '');
+const localePrefix = pathLocale ? `/${pathLocale}` : '';
 const code = (roomPath?.[2] || '').toUpperCase();
 const identity = { id: userId(), name: loadName() };
 const TEST_MODE = Boolean(window.__JUKEBOX_TEST__);
@@ -59,6 +65,7 @@ const els = {
   audioArt: $('#audio-art'),
   audioArtWrap: $('#audio-art-wrap'),
   audioSource: $('#audio-source'),
+  audioSourceIcon: $('#audio-source-icon'),
   audioSourceLabel: $('#audio-source-label'),
   soundCloudHost: $('#soundcloud-host'),
   soundBtn: $('#sound-btn'),
@@ -121,7 +128,7 @@ const els = {
 };
 
 if (!code) {
-  location.replace('/');
+  location.replace(`${localePrefix}/`);
 }
 
 const socket = io({ autoConnect: false, reconnectionDelayMax: 4000 });
@@ -133,9 +140,11 @@ let joined = false;
 let socketStarted = false;
 let connected = false;
 let nameModalMode = 'join';
+let nameModalPreviousFocus = null;
 let clientRole = null;
 let previousQueueIds = new Set();
 let firstQueueRender = true;
+let lastQueueSignature = '';
 let queueDragging = false;
 let pendingQueueFocus = '';
 let shufflePending = false;
@@ -163,7 +172,12 @@ let scPlaying = false;
 let scEnded = false;
 let scMuted = true;
 const VOLUME_KEY = 'jukebox:volume';
-const storedVolume = localStorage.getItem(VOLUME_KEY);
+let storedVolume = null;
+try {
+  storedVolume = localStorage.getItem(VOLUME_KEY);
+} catch {
+  storedVolume = null;
+}
 const parsedVolume = storedVolume === null ? 1 : Number(storedVolume);
 let mediaVolume = Number.isFinite(parsedVolume)
   ? Math.max(0, Math.min(1, parsedVolume))
@@ -530,7 +544,7 @@ function trackProxyParams(item) {
 
 function artworkUrlFor(item) {
   if (!item) return '';
-  if (item.thumbnail) return item.thumbnail;
+  if (typeof item.thumbnail === 'string' && item.thumbnail.startsWith('https://')) return item.thumbnail;
   if (item.provider === 'youtube' && item.sourceId) {
     return `https://i.ytimg.com/vi/${encodeURIComponent(item.sourceId)}/mqdefault.jpg`;
   }
@@ -903,8 +917,14 @@ function showAudioStage(item) {
     els.audioBackdrop.removeAttribute('src');
   }
 
-  els.audioSource.href = item.sourceUrl || '#';
-  els.audioSource.hidden = !item.sourceUrl;
+  const safeSourceUrl = typeof item.sourceUrl === 'string' && item.sourceUrl.startsWith('https://')
+    ? item.sourceUrl
+    : '';
+  els.audioSource.href = safeSourceUrl || '#';
+  els.audioSource.hidden = !safeSourceUrl;
+  if (els.audioSourceIcon) {
+    els.audioSourceIcon.innerHTML = icon(isSc ? 'cloud' : 'play', 14);
+  }
   if (els.audioSourceLabel) {
     els.audioSourceLabel.textContent = isSc ? t('soundCloud') : t('youtube');
   }
@@ -947,7 +967,9 @@ async function boot() {
 }
 
 function openNameModal(mode) {
+  const opener = mode === 'edit' ? document.activeElement : null;
   closePresencePopover();
+  nameModalPreviousFocus = opener && opener !== document.body && document.contains(opener) ? opener : null;
   nameModalMode = mode;
   els.modal.hidden = false;
   els.modalError.hidden = true;
@@ -1003,6 +1025,13 @@ function closeNameModal() {
     return;
   }
   els.modal.hidden = true;
+  const target = nameModalPreviousFocus;
+  nameModalPreviousFocus = null;
+  if (target && document.contains(target) && typeof target.focus === 'function') {
+    target.focus({ preventScroll: true });
+  } else if (nameModalMode === 'edit') {
+    findPresenceButton({ kind: 'person', userId: identity.id })?.focus({ preventScroll: true });
+  }
 }
 
 els.modalClose.addEventListener('click', closeNameModal);
@@ -1084,6 +1113,12 @@ socket.on('playback', (playback) => {
 
 function formatNotice(notice) {
   if (!notice) return '';
+  if (notice.key === 'hostAutoAssigned') {
+    return fill(t('hostAutoAssigned'), { name: notice.params?.name || t('someone') });
+  }
+  if (notice.key === 'hostClaimed') {
+    return fill(t('hostClaimed'), { name: notice.params?.name || t('someone') });
+  }
   if (notice.key === 'playlistVoteStarted') {
     return fill(t('playlistVoteStarted'), { title: notice.params?.title || t('playlistFallback') });
   }
@@ -1108,7 +1143,9 @@ socket.on('notice', (notice) => {
   const message = formatNotice(notice);
   if (!message) return;
   // The new host gets their own, friendlier toast from the role change.
-  if (typeof notice?.message === 'string'
+  if (notice?.params?.userId && notice.params.userId === identity.id) return;
+  if (!notice?.params?.userId
+    && typeof notice?.message === 'string'
     && (notice.message.startsWith(`${identity.name} is now the host`)
       || notice.message.startsWith(`${identity.name} took over`))) return;
   toast(message);
@@ -2048,6 +2085,36 @@ function renderQueue() {
 
   const items = room.queue || [];
   const host = isHost();
+  const hasNowPlaying = Boolean(room.nowPlaying);
+  const signature = JSON.stringify({
+    host,
+    selfId: identity.id,
+    hasNowPlaying,
+    items: items.map((item) => [
+      item.id,
+      item.provider,
+      item.sourceId,
+      item.title || '',
+      item.author || '',
+      item.thumbnail || '',
+      item.addedBy || '',
+      item.addedByName || '',
+    ]),
+  });
+
+  if (signature === lastQueueSignature && !firstQueueRender) {
+    if (pendingQueueFocus) {
+      const target = [...els.queueList.querySelectorAll('.queue-item')]
+        .find((node) => node.dataset.id === pendingQueueFocus);
+      pendingQueueFocus = '';
+      if (target) {
+        const handle = target.querySelector('.q-drag');
+        if (handle) requestAnimationFrame(() => handle.focus());
+      }
+    }
+    return;
+  }
+
   const scroll = els.queueBody.scrollTop;
   const fragment = document.createDocumentFragment();
 
@@ -2060,10 +2127,11 @@ function renderQueue() {
   els.queueList.hidden = items.length === 0;
   els.queueEmpty.hidden = items.length > 0;
   els.queueCount.textContent = items.length === 0
-    ? (room.nowPlaying ? t('queueCountEmpty') : t('queueCountNone'))
+    ? (hasNowPlaying ? t('queueCountEmpty') : t('queueCountNone'))
     : fill(plural('queueWaiting', items.length), { count: formatNumber(items.length) });
   els.queueBody.scrollTop = scroll;
 
+  lastQueueSignature = signature;
   previousQueueIds = new Set(items.map((item) => item.id));
   firstQueueRender = false;
 
@@ -2083,11 +2151,13 @@ function buildQueueItem(item, index, isNew, host) {
   li.className = `queue-item${isNew ? ' is-new' : ''}`;
   li.dataset.id = item.id;
 
+  const itemTitle = item.title || (item.provider === 'soundcloud' ? t('soundCloudTrack') : t('youtubeVideo'));
+
   const drag = document.createElement('button');
   drag.className = 'q-drag';
   drag.type = 'button';
   drag.title = t('dragToReorder');
-  drag.setAttribute('aria-label', `Reorder ${item.title || 'queue item'}. Use the up and down arrow keys to move it.`);
+  drag.setAttribute('aria-label', fill(t('reorderAria'), { title: itemTitle }));
   drag.innerHTML = icon('grip', 14);
 
   const number = document.createElement('span');
@@ -2097,10 +2167,7 @@ function buildQueueItem(item, index, isNew, host) {
   const thumb = document.createElement('div');
   thumb.className = 'q-thumb';
   thumb.title = t('dragToReorder');
-  const fallbackThumb = item.provider === 'youtube' && item.sourceId
-    ? `https://i.ytimg.com/vi/${encodeURIComponent(item.sourceId)}/mqdefault.jpg`
-    : '';
-  const artwork = item.thumbnail || fallbackThumb;
+  const artwork = artworkUrlFor(item);
   if (artwork) {
     const image = document.createElement('img');
     image.src = artwork;
@@ -2145,7 +2212,7 @@ function buildQueueItem(item, index, isNew, host) {
     play.type = 'button';
     play.dataset.action = 'play';
     play.title = t('playNow');
-    play.setAttribute('aria-label', `Play ${item.title || 'video'} now`);
+    play.setAttribute('aria-label', fill(t('playNowAria'), { title: itemTitle }));
     play.innerHTML = icon('play', 13);
     actions.append(play);
   }
@@ -2156,7 +2223,7 @@ function buildQueueItem(item, index, isNew, host) {
     remove.type = 'button';
     remove.dataset.action = 'remove';
     remove.title = t('removeFromQueue');
-    remove.setAttribute('aria-label', `Remove ${item.title || 'video'} from queue`);
+    remove.setAttribute('aria-label', fill(t('removeAria'), { title: itemTitle }));
     remove.innerHTML = icon('close', 13);
     actions.append(remove);
   }
@@ -2202,6 +2269,7 @@ function commitQueueOrder(order, { focusId = '' } = {}) {
   socket.timeout(8000).emit('queue:reorder', { order }, (error, response) => {
     if (!error && response?.ok) return;
     room.queue = previous;
+    lastQueueSignature = '';
     if (focusId) pendingQueueFocus = focusId;
     renderQueue();
     toast(error
@@ -2258,6 +2326,7 @@ if (window.Sortable) {
     bubbleScroll: true,
     onStart: () => {
       queueDragging = true;
+      lastQueueSignature = '';
     },
     onEnd: (event) => {
       queueDragging = false;
@@ -2287,6 +2356,24 @@ els.addInput.addEventListener('input', () => {
   els.addError.hidden = true;
 });
 
+els.addInput.addEventListener('paste', (event) => {
+  const current = els.addInput.value;
+  const start = els.addInput.selectionStart ?? 0;
+  const end = els.addInput.selectionEnd ?? current.length;
+  const replacingAll = !current.trim() || (start === 0 && end === current.length);
+  if (!replacingAll) return;
+
+  const pasted = event.clipboardData?.getData('text/plain') || '';
+  const extracted = extractMediaUrlFromClipboard(event.clipboardData);
+  if (!extracted) return;
+  if (pasted && extracted === pasted.trim() && !/[\r\n]/.test(pasted)) return;
+
+  event.preventDefault();
+  els.addInput.value = extracted;
+  els.addInput.setSelectionRange(extracted.length, extracted.length);
+  els.addError.hidden = true;
+});
+
 els.addForm.addEventListener('submit', (event) => {
   event.preventDefault();
   if (pendingAdd) return;
@@ -2295,10 +2382,16 @@ els.addForm.addEventListener('submit', (event) => {
     return;
   }
 
-  const url = els.addInput.value.trim();
-  if (!url) {
+  const rawInput = els.addInput.value.trim();
+  if (!rawInput) {
     els.addInput.focus();
     return;
+  }
+
+  const extracted = extractMediaUrl(rawInput);
+  const url = extracted || rawInput;
+  if (extracted && extracted !== rawInput) {
+    els.addInput.value = extracted;
   }
 
   pendingAdd = true;
@@ -2317,6 +2410,7 @@ els.addForm.addEventListener('submit', (event) => {
     if (!response?.ok) {
       showAddError(response?.error || t('addFailed'));
       els.addInput.focus();
+      els.addInput.select();
       return;
     }
 
@@ -2480,7 +2574,7 @@ els.claimBtn.addEventListener('click', () => {
   els.claimBtn.disabled = true;
   resumeAfterTakeover = true;
   socket.timeout(8000).emit('host:claim', {}, (error, response) => {
-    els.claimBtn.disabled = false;
+    els.claimBtn.disabled = !connected;
     if (error || !response?.ok) {
       resumeAfterTakeover = false;
       toast(error ? t('serverSilent') : (response?.error || t('claimFailed')), { error: true });
@@ -2605,6 +2699,7 @@ if (els.nativeVideo) {
 
 els.progressTrack.addEventListener('click', (event) => {
   if (!isHost() || !playerReady) return;
+  markUserGesture();
   const duration = mediaDuration();
   if (!duration) return;
   const rect = els.progressTrack.getBoundingClientRect();
@@ -2619,12 +2714,25 @@ els.progressTrack.addEventListener('click', (event) => {
 
 els.progressTrack.addEventListener('keydown', (event) => {
   if (!isHost() || !playerReady) return;
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  if (
+    event.key !== 'ArrowLeft'
+    && event.key !== 'ArrowRight'
+    && event.key !== 'PageUp'
+    && event.key !== 'PageDown'
+    && event.key !== 'Home'
+  ) return;
   event.preventDefault();
+  markUserGesture();
   const duration = mediaDuration();
   if (!duration) return;
-  const delta = event.key === 'ArrowRight' ? 5 : -5;
-  mediaSeek(Math.min(duration, Math.max(0, mediaTime() + delta)));
+  let nextTime;
+  if (event.key === 'Home') {
+    nextTime = 0;
+  } else {
+    const step = event.key === 'PageUp' ? 15 : event.key === 'PageDown' ? -15 : (event.key === 'ArrowRight' ? 5 : -5);
+    nextTime = Math.min(duration, Math.max(0, mediaTime() + step));
+  }
+  mediaSeek(nextTime);
   updateProgress();
   setTimeout(() => {
     if (isHost()) reportPlayback(mediaPlaying());
@@ -3687,6 +3795,7 @@ function truncateText(value, maxChars) {
 
 function syncPipVideoState() {
   if (!els.pipVideo || !isVideoElementInPip(els.pipVideo)) return;
+  if (room?.nowPlaying) loadPipArtworkImage(room.nowPlaying);
   drawPipCanvas();
   const shouldPlay = mediaPlaying();
   if (shouldPlay && els.pipVideo.paused) {
@@ -4513,7 +4622,7 @@ function handleEnded() {
     } else if (!response?.ok) {
       if (skipGuard === itemId) skipGuard = '';
       if (pendingEndedItemId === itemId) pendingEndedItemId = '';
-      toast(response?.error || 'Could not advance the queue.', { error: true });
+      toast(response?.error || t('advanceFailed'), { error: true });
     } else if (pendingEndedItemId === itemId) {
       pendingEndedItemId = '';
     }
@@ -4764,11 +4873,7 @@ function destroyPlayer() {
   els.playBtn.hidden = true;
   setVolumeControlVisible(false);
   els.soundBtn.hidden = true;
-  els.progressTrack.classList.remove('is-seekable');
-  els.progressTrack.setAttribute('aria-hidden', 'true');
-  els.progressTrack.removeAttribute('role');
-  els.progressTrack.removeAttribute('tabindex');
-  els.progressTrack.removeAttribute('title');
+  setProgressSeekable(false);
 }
 
 function clearPlayer() {
@@ -4920,9 +5025,9 @@ function setProgressSeekable(seekable, current = 0, duration = 0) {
     els.progressTrack.classList.add('is-seekable');
     if (els.progressTrack.getAttribute('role') !== 'slider') {
       els.progressTrack.setAttribute('role', 'slider');
-      els.progressTrack.setAttribute('aria-label', 'Seek through the current track');
+      els.progressTrack.setAttribute('aria-label', t('seekTrack'));
       els.progressTrack.removeAttribute('aria-hidden');
-      els.progressTrack.title = 'Seek';
+      els.progressTrack.title = t('seek');
       els.progressTrack.tabIndex = 0;
     }
     els.progressTrack.setAttribute('aria-valuemin', '0');
@@ -4972,26 +5077,28 @@ function updateProgress() {
 /* timers                                                              */
 /* ------------------------------------------------------------------ */
 
-setInterval(() => {
-  updateProgress();
-  updatePlayerChrome();
-  if (isNativeMedia()) syncNativeVideo(false);
-}, 500);
+if (code) {
+  setInterval(() => {
+    updateProgress();
+    updatePlayerChrome();
+    if (isNativeMedia()) syncNativeVideo(false);
+  }, 500);
 
-setInterval(() => {
-  if (!joined || !room?.nowPlaying) return;
-  if (isHost()) {
-    if (!playerReady || nativeRecoveryTimer || pendingNativeRetryOnVisible) return;
-    if (mediaPlaying()) reportPlayback(true);
-    else if (isSoundCloudMedia()) {
-      if (hasStarted && scPlaybackConfirmed) reportPlayback(false);
-    } else if (mediaState() === 2 && hasStarted) {
-      reportPlayback(false);
+  setInterval(() => {
+    if (!joined || !room?.nowPlaying) return;
+    if (isHost()) {
+      if (!playerReady || nativeRecoveryTimer || pendingNativeRetryOnVisible) return;
+      if (mediaPlaying()) reportPlayback(true);
+      else if (isSoundCloudMedia()) {
+        if (hasStarted && scPlaybackConfirmed) reportPlayback(false);
+      } else if (mediaState() === 2 && hasStarted) {
+        reportPlayback(false);
+      }
+    } else {
+      applyRemotePlayback();
     }
-  } else {
-    applyRemotePlayback();
-  }
-}, 3500);
+  }, 3500);
+}
 
 function onPageHidden() {
   wasHiddenAt = Date.now();
@@ -5152,9 +5259,11 @@ window.JukeboxMedia = {
   },
 };
 
-bindPresenceEvents();
-bindNativeMediaEvents();
-setupStageObserver();
-renderInviteQr();
-boot();
+if (code) {
+  bindPresenceEvents();
+  bindNativeMediaEvents();
+  setupStageObserver();
+  renderInviteQr();
+  boot();
+}
 

@@ -41,7 +41,12 @@ export function Ads() {
       document.head.append(script);
     };
 
-    const choice = localStorage.getItem(CONSENT_KEY);
+    let choice: string | null = null;
+    try {
+      choice = localStorage.getItem(CONSENT_KEY);
+    } catch {
+      choice = null;
+    }
     if (choice === 'yes') load();
     else if (choice !== 'no') setAsk(true);
 
@@ -53,7 +58,11 @@ export function Ads() {
   if (!enabled || !ask) return null;
 
   const decide = (value: 'yes' | 'no') => {
-    localStorage.setItem(CONSENT_KEY, value);
+    try {
+      localStorage.setItem(CONSENT_KEY, value);
+    } catch {
+      // Storage can be blocked in private or embedded contexts.
+    }
     setAsk(false);
     if (value === 'yes') window.location.reload();
   };

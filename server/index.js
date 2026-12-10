@@ -23,6 +23,15 @@ await store.load();
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '16kb' }));
+app.use((err, req, res, next) => {
+  if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
+    return res.status(400).json({ error: 'Invalid JSON body.' });
+  }
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request body is too large.' });
+  }
+  return next(err);
+});
 
 function cleanName(value) {
   if (typeof value !== 'string') return '';
@@ -182,10 +191,6 @@ function broadcastPlayback(room) {
   });
 }
 
-function emitNotice(room, message) {
-  io.to(channel(room.code)).emit('notice', { message });
-}
-
 function emitLocalizedNotice(room, key, params, message) {
   io.to(channel(room.code)).emit('notice', { key, params, message });
 }
@@ -287,7 +292,7 @@ function scheduleHostTransfer(code) {
     room.resumeOnHostReconnect = false;
     store.touch(room);
     broadcastState(room);
-    emitNotice(room, `${next.name} is now the host.`);
+    emitLocalizedNotice(room, 'hostAutoAssigned', { name: next.name, userId: next.userId }, `${next.name} is now the host.`);
   }, HOST_GRACE_MS);
   timer.unref?.();
   hostTimers.set(code, timer);
@@ -327,7 +332,8 @@ function expireHeldPresence(code, userId) {
 
 function attachSocket(socket, room, { userId, name }) {
   const oldCode = socket.data?.code;
-  if (oldCode && oldCode !== room.code) {
+  const oldUserId = socket.data?.userId;
+  if (oldCode && (oldCode !== room.code || (oldUserId && oldUserId !== userId))) {
     if (socket.data) socket.data.holdOnDisconnect = 0;
     detachSocket(socket);
   }
@@ -375,6 +381,7 @@ function detachSocket(socket) {
   const { code, userId, holdOnDisconnect } = socket.data || {};
   socket.data = {};
   if (!code || !userId) return;
+  socket.leave(channel(code));
 
   const map = presence.get(code);
   const entry = map?.get(userId);
@@ -463,7 +470,7 @@ io.on('connection', (socket) => {
     if (!ctx) return respond({ ok: false, error: 'Reconnect and try again.' });
 
     const { room: initialRoom } = ctx;
-    const url = typeof payload?.url === 'string' ? payload.url.trim().slice(0, 2048) : '';
+    const url = typeof payload?.url === 'string' ? payload.url.trim().slice(0, 4096) : '';
     const candidate = parseMediaUrl(url);
     if (!candidate) {
       return respond({ ok: false, error: 'Paste a YouTube or SoundCloud link.' });
@@ -626,7 +633,10 @@ io.on('connection', (socket) => {
     if (!isHost && item.addedBy !== userId) {
       return respond({ ok: false, error: 'Only the host can remove videos they did not add.' });
     }
-    store.removeItem(room, itemId);
+    const removed = store.removeItem(room, itemId);
+    if (removed.removed === 'current' && room.nowPlaying && !isUserOnline(room.code, room.hostId)) {
+      store.setPlayback(room, { playing: false, position: 0 });
+    }
     broadcastState(room);
     return respond({ ok: true });
   });
@@ -708,7 +718,7 @@ io.on('connection', (socket) => {
     ctx.room.resumeOnHostReconnect = false;
     store.touch(ctx.room);
     broadcastState(ctx.room);
-    emitNotice(ctx.room, `${ctx.name} took over as host.`);
+    emitLocalizedNotice(ctx.room, 'hostClaimed', { name: ctx.name, userId: ctx.userId }, `${ctx.name} took over as host.`);
     return respond({ ok: true });
   });
 
@@ -747,6 +757,7 @@ async function shutdown(signal) {
   shuttingDown = true;
   console.log(`\n${signal} received, saving rooms...`);
   clearInterval(cleanup);
+  for (const code of [...hostTimers.keys()]) clearHostTimer(code);
   for (const code of [...presence.keys()]) clearRoomHolds(code);
   playlistVotes.clearAll();
   try {

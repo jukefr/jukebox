@@ -1245,6 +1245,11 @@ body:has(.jb-room) .site-foot {
   text-decoration: none;
 }
 
+#audio-source-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
 .audio-source:hover {
   background: var(--color-accent);
   color: var(--color-accent-ink);

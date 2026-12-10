@@ -228,7 +228,9 @@ export function JukeboxRoom({
                   </span>
                 </div>
                 <a className="audio-source" id="audio-source" href="#" target="_blank" rel="noopener noreferrer">
-                  <Icon name="cloud" size={14} />
+                  <span id="audio-source-icon" aria-hidden="true">
+                    <Icon name="cloud" size={14} />
+                  </span>
                   <span id="audio-source-label">{t.soundCloud}</span>
                 </a>
                 <div className="sc-host" id="soundcloud-host" aria-hidden="true" />
@@ -321,7 +323,7 @@ export function JukeboxRoom({
               </div>
             </div>
 
-            <div className="progress-row" id="progress-row" hidden>
+            <div className="progress-row" id="progress-row" dir="ltr" hidden>
               <span className="time" id="time-current">
                 0:00
               </span>
@@ -522,7 +524,7 @@ export function JukeboxRoom({
       </div>
 
       <div className="mini-player" id="mini-player" role="region" aria-label={t.miniPlayer} hidden>
-        <div className="mini-progress" aria-hidden="true">
+        <div className="mini-progress" dir="ltr" aria-hidden="true">
           <div className="mini-progress-fill" id="mini-progress-fill" />
         </div>
         <div className="mini-player-inner">

@@ -1,14 +1,12 @@
-import { fetchPlaylistMeta, fetchVideoMeta, parsePlaylistUrl, parseVideoUrl } from './youtube.js';
+import { fetchPlaylistMeta, fetchVideoMeta } from './youtube.js';
 import {
   fetchSoundCloudMeta,
   fetchSoundCloudPlaylist,
-  parseSoundCloudCandidate,
   resolveSoundCloudPage,
 } from './soundcloud.js';
 import { fixtureMedia } from './fixtures.js';
+import { parseMediaFromText } from '../public/js/link-parser.js';
 
-const YOUTUBE_HOST = 'https://www.youtube.com/watch?v=';
-const YOUTUBE_PLAYLIST_HOST = 'https://www.youtube.com/playlist?list=';
 const USE_FIXTURES = process.env.JUKEBOX_MEDIA_FIXTURES === '1';
 
 function safeThumbnail(value) {
@@ -26,37 +24,13 @@ function safeThumbnail(value) {
   return '';
 }
 
-function youtubeCandidate(videoId) {
-  return {
-    provider: 'youtube',
-    sourceId: videoId,
-    sourceUrl: `${YOUTUBE_HOST}${videoId}`,
-    embedUrl: '',
-    playlist: false,
-    short: false,
-  };
-}
-
-function youtubePlaylistCandidate(playlistId) {
-  return {
-    provider: 'youtube',
-    playlistId,
-    sourceUrl: `${YOUTUBE_PLAYLIST_HOST}${encodeURIComponent(playlistId)}`,
-    playlist: true,
-    short: false,
-  };
-}
-
 /**
- * Parse a YouTube video/playlist or SoundCloud track/playlist URL without doing
- * any network work. SoundCloud short links are resolved later.
+ * Parse a YouTube video/playlist or SoundCloud track/playlist URL — including
+ * noisy mobile/chat share messages — without doing any network work.
+ * SoundCloud short links are resolved later.
  */
 export function parseMediaUrl(input) {
-  const playlistId = parsePlaylistUrl(input);
-  if (playlistId) return youtubePlaylistCandidate(playlistId);
-  const videoId = parseVideoUrl(input);
-  if (videoId) return youtubeCandidate(videoId);
-  return parseSoundCloudCandidate(input);
+  return parseMediaFromText(input)?.candidate ?? null;
 }
 
 /**

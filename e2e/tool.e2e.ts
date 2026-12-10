@@ -2157,4 +2157,118 @@ test.describe('listening room', () => {
       await closeSession(guestB.context);
     }
   });
+
+  test('smart-parses pasted mobile share messages in the room queue and landing join form', async ({
+    browser,
+  }) => {
+    const host = await newSession(browser);
+    const guest = await newSession(browser);
+    let hostClosed = false;
+
+    try {
+      const code = await startRoom(host.page, 'ShareHost');
+
+      // 1. Pasting a multi-line phone share message into #add-input auto-cleans
+      // the input to the bare URL before submit.
+      await host.page.locator('#add-input').focus();
+      await host.page.locator('#add-input').evaluate((el) => {
+        const dt = new DataTransfer();
+        dt.setData(
+          'text/plain',
+          'Alice invited you to listen to Big Buck Bunny on YouTube!\nhttps://youtu.be/aqz-KE-bpKQ?si=mobile123',
+        );
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await expect(host.page.locator('#add-input')).toHaveValue('https://youtu.be/aqz-KE-bpKQ?si=mobile123');
+      await host.page.locator('#add-btn').click();
+      await expect(host.page.locator('#now-title')).toHaveText(VIDEO_A_TITLE);
+
+      // 2. Submitting a noisy SoundCloud share message directly (e.g. keyboard pasteboard
+      // where newlines were stripped without whitespace) resolves and queues the track.
+      await addLink(
+        host.page,
+        'Listen to Flickermood by Forss on #SoundCloudhttps://soundcloud.com/forss/flickermood?si=abc!',
+      );
+      await expect(host.page.locator('.queue-item .q-title')).toContainText(['Flickermood']);
+
+      // 3. Submitting a noisy YouTube playlist share message queues all tracks (solo host auto-approves).
+      await addLink(
+        host.page,
+        'Check out this playlist (https://www.youtube.com/playlist?list=PLjukeboxtest01).',
+      );
+      await expect(host.page.locator('.queue-item .q-title')).toContainText(['Midnight Cruiser']);
+
+      // 4. Guest pastes a Messenger-wrapped >80-char mobile invite message into #room-code.
+      await guest.page.goto('/');
+      await guest.page.getByLabel('Your name').fill('ShareGuest');
+      await guest.page.locator('#room-code').focus();
+      await guest.page.locator('#room-code').evaluate((el, roomCode) => {
+        const dt = new DataTransfer();
+        const wrapped = encodeURIComponent(`https://box.juke.fr/r/${roomCode}?ref=share`);
+        dt.setData(
+          'text/plain',
+          `Alice invited you to listen together in Jukebox!\nhttps://l.messenger.com/l.php?u=${wrapped}&h=AT0xyz`,
+        );
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      }, code);
+      await expect(guest.page.locator('#room-code')).toHaveValue(code);
+      await guest.page.locator('#join-btn').click();
+      await expect(guest.page).toHaveURL(new RegExp(`/r/${code}$`));
+      await expect(guest.page.locator('#conn')).toContainText('Live');
+      await expect(guest.page.locator('#now-title')).toHaveText(VIDEO_A_TITLE);
+
+      // 5. Rich HTML link paste (plain text has only the title, href carries the URL)
+      // and WhatsApp markdown-wrapped link paste auto-clean in #add-input.
+      await guest.page.locator('#add-input').focus();
+      await guest.page.locator('#add-input').evaluate((el) => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', 'Never Gonna Give You Up');
+        dt.setData('text/html', '<a href="https://youtu.be/dQw4w9WgXcQ?si=html1">Never Gonna Give You Up</a>');
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await expect(guest.page.locator('#add-input')).toHaveValue('https://youtu.be/dQw4w9WgXcQ?si=html1');
+      await guest.page.locator('#add-btn').click();
+      await expect(guest.page.locator('#add-input')).toHaveValue('');
+      await expect(guest.page.locator('.queue-item .q-title')).toContainText([VIDEO_B_TITLE]);
+
+      // 6. Queue keyboard focus survives unrelated presence updates (no redundant queue DOM rebuild).
+      const focusedHandle = guest.page.locator('.queue-item .q-drag').first();
+      await focusedHandle.focus();
+      await expect(focusedHandle).toBeFocused();
+
+      // 7. Queue action aria-labels and hostClaimed notices are localized in non-English rooms,
+      // and invalid room codes under /fr/r/... redirect back to /fr (not English /).
+      const frCtx = await browser.newContext();
+      const frPage = await frCtx.newPage();
+      try {
+        await frPage.goto('/fr/r/INVALID_TOO_LONG');
+        await expect(frPage).toHaveURL(/\/fr\/?$/);
+
+        await frPage.goto(`/fr/r/${code}`);
+        await frPage.locator('#name-input').fill('Camille');
+        await frPage.locator('#modal-submit').click();
+        await expect(frPage.locator('#conn')).toContainText(fr.room.live);
+
+        // Guest's focused queue drag handle stayed focused even after Camille joined.
+        await expect(focusedHandle).toBeFocused();
+
+        const firstDragLabel = await frPage.locator('.queue-item .q-drag').first().getAttribute('aria-label');
+        expect(firstDragLabel).toBe(fr.room.reorderAria.replace('{title}', 'Flickermood'));
+
+        // Host leaves -> ShareGuest claims host -> Camille sees the localized French hostClaimed toast.
+        await closeSession(host.context);
+        hostClosed = true;
+        await expect(guest.page.locator('#host-banner')).toBeVisible({ timeout: 15_000 });
+        await guest.page.locator('#claim-btn').click();
+        await expect(frPage.locator('#toast-stack')).toContainText(
+          fr.room.hostClaimed.replace('{name}', 'ShareGuest'),
+        );
+      } finally {
+        await closeSession(frCtx);
+      }
+    } finally {
+      if (!hostClosed) await closeSession(host.context);
+      await closeSession(guest.context);
+    }
+  });
 });

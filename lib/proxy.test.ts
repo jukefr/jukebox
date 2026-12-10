@@ -390,12 +390,14 @@ describe('media proxy HTTP endpoints (fixture mode)', () => {
     }
   });
 
-  test('proxies allowlisted artwork and blocks SSRF/invalid parameters', async () => {
+  test('proxies allowlisted artwork with security headers and blocks SSRF/invalid parameters', async () => {
     const art = await fetch(
       `${baseUrl}/api/media/artwork?url=${encodeURIComponent('https://i.ytimg.com/vi/aqz-KE-bpKQ/mqdefault.jpg')}`,
     );
     expect(art.status).toBe(200);
     expect(art.headers.get('content-type')).toBe('image/png');
+    expect(art.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(art.headers.get('content-security-policy')).toContain('sandbox');
 
     expect((await fetch(`${baseUrl}/api/media/artwork?url=${encodeURIComponent('http://127.0.0.1:3101/healthz')}`)).status).toBe(400);
     expect((await fetch(`${baseUrl}/api/media/artwork?url=${encodeURIComponent('https://evil.example/a.png')}`)).status).toBe(400);
@@ -405,5 +407,69 @@ describe('media proxy HTTP endpoints (fixture mode)', () => {
     expect((await fetch(`${baseUrl}/api/media/hls/badtoken.m3u8`)).status).toBe(400);
     expect((await fetch(`${baseUrl}/api/media/hls/${'a'.repeat(24)}.m3u8`)).status).toBe(404);
     expect((await fetch(`${baseUrl}/api/media/segment/badtoken/0`)).status).toBe(400);
+  });
+
+  test('artwork proxy rejects image/svg+xml and oversized chunked responses in non-fixture mode', async () => {
+    const prevFixtures = process.env.JUKEBOX_MEDIA_FIXTURES;
+    const realFetch = globalThis.fetch;
+    process.env.JUKEBOX_MEDIA_FIXTURES = '0';
+
+    try {
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === 'https://i.ytimg.com/vi/svgtest0001/mqdefault.jpg') {
+          return new Response('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', {
+            status: 200,
+            headers: { 'content-type': 'image/svg+xml; charset=utf-8' },
+          });
+        }
+        if (url === 'https://i.ytimg.com/vi/bigtest0001/mqdefault.jpg') {
+          // Chunked response without Content-Length exceeding MAX_ARTWORK_BYTES (2 MB).
+          const chunk = new Uint8Array(512 * 1024);
+          const stream = new ReadableStream({
+            start(controller) {
+              for (let i = 0; i < 6; i += 1) controller.enqueue(chunk);
+              controller.close();
+            },
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: { 'content-type': 'image/jpeg' },
+          });
+        }
+        return realFetch(input, init);
+      }) as typeof fetch;
+
+      const svgRes = await realFetch(
+        `${baseUrl}/api/media/artwork?url=${encodeURIComponent('https://i.ytimg.com/vi/svgtest0001/mqdefault.jpg')}`,
+      );
+      expect(svgRes.status).toBe(415);
+
+      const bigRes = await realFetch(
+        `${baseUrl}/api/media/artwork?url=${encodeURIComponent('https://i.ytimg.com/vi/bigtest0001/mqdefault.jpg')}`,
+      );
+      expect(bigRes.status).toBe(413);
+
+      // Redirect loop exceeding MAX_REDIRECT_HOPS must return 502 (not 404).
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith('https://i.ytimg.com/vi/looptest')) {
+          return new Response('', {
+            status: 302,
+            headers: { location: 'https://i.ytimg.com/vi/looptest/mqdefault.jpg' },
+          });
+        }
+        return realFetch(input, init);
+      }) as typeof fetch;
+
+      const loopRes = await realFetch(
+        `${baseUrl}/api/media/artwork?url=${encodeURIComponent('https://i.ytimg.com/vi/looptest/mqdefault.jpg')}`,
+      );
+      expect(loopRes.status).toBe(502);
+    } finally {
+      globalThis.fetch = realFetch;
+      if (prevFixtures === undefined) delete process.env.JUKEBOX_MEDIA_FIXTURES;
+      else process.env.JUKEBOX_MEDIA_FIXTURES = prevFixtures;
+    }
   });
 });

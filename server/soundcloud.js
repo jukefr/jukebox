@@ -1,45 +1,14 @@
 import { fetchSoundCloudApiMeta, fetchSoundCloudPlaylistApi } from './proxy.js';
+import { parseSoundCloudPageUrl, parseSoundCloudUrl } from '../public/js/link-parser.js';
 
 const SHORT_HOSTS = new Set(['on.soundcloud.com', 'snd.sc']);
 const PAGE_HOSTS = new Set(['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com']);
 const API_TRACK_RE = /^https:\/\/api\.soundcloud\.com\/(?:tracks|playlists)\/\d+$/;
-
-const RESERVED_ROOTS = new Set([
-  'about',
-  'artists',
-  'charts',
-  'connect',
-  'creators',
-  'discover',
-  'download',
-  'imprint',
-  'jobs',
-  'login',
-  'logout',
-  'messages',
-  'mobile',
-  'notifications',
-  'pages',
-  'people',
-  'pro',
-  'search',
-  'session',
-  'settings',
-  'signin',
-  'stream',
-  'tags',
-  'terms-of-use',
-  'upload',
-  'you',
-]);
+const SOUNDCLOUD_UA = 'Mozilla/5.0 (compatible; Jukebox/1.0; +https://box.juke.fr)';
 
 function cleanText(value, max) {
   if (typeof value !== 'string') return '';
   return value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
-}
-
-function normalizeHost(hostname) {
-  return hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
 }
 
 /**
@@ -47,62 +16,11 @@ function normalizeHost(hostname) {
  * Returns null for profiles, search pages and anything that is not a track/set.
  */
 export function parseSoundCloudPage(input) {
-  if (typeof input !== 'string') return null;
-  let value = input.trim();
-  if (!value) return null;
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = `https://${value}`;
-
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-
-  const host = normalizeHost(url.hostname);
-  if (!PAGE_HOSTS.has(host)) return null;
-
-  const segments = url.pathname.split('/').filter(Boolean);
-  if (segments.length < 2) return null;
-  if (RESERVED_ROOTS.has(segments[0].toLowerCase())) return null;
-
-  const isSet = segments[1].toLowerCase() === 'sets';
-  if (isSet && segments.length < 3) return null;
-  if (!isSet && segments.length !== 2) return null;
-
-  return {
-    provider: 'soundcloud',
-    pageUrl: `https://soundcloud.com/${segments.join('/')}`,
-    playlist: isSet,
-    short: false,
-  };
+  return parseSoundCloudPageUrl(input);
 }
 
 export function parseSoundCloudCandidate(input) {
-  if (typeof input !== 'string') return null;
-  let value = input.trim();
-  if (!value) return null;
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = `https://${value}`;
-
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-
-  const host = url.hostname.toLowerCase();
-  if (SHORT_HOSTS.has(host)) {
-    return {
-      provider: 'soundcloud',
-      pageUrl: url.href,
-      playlist: false,
-      short: true,
-    };
-  }
-  return parseSoundCloudPage(url.href);
+  return parseSoundCloudUrl(input);
 }
 
 async function followShortLink(shortUrl, fetchImpl = fetch) {
@@ -120,7 +38,7 @@ async function followShortLink(shortUrl, fetchImpl = fetch) {
         signal: AbortSignal.timeout(6000),
         headers: {
           accept: 'text/html,application/xhtml+xml',
-          'user-agent': 'Mozilla/5.0 (compatible; Katebox/1.0; +https://github.com/)',
+          'user-agent': SOUNDCLOUD_UA,
         },
       });
     } catch {
@@ -138,8 +56,13 @@ async function followShortLink(shortUrl, fetchImpl = fetch) {
         return null;
       }
       if (next.protocol !== 'http:' && next.protocol !== 'https:') return null;
-      if (!SHORT_HOSTS.has(next.hostname.toLowerCase()) && !PAGE_HOSTS.has(next.hostname.toLowerCase())) {
+      const nextHost = next.hostname.toLowerCase();
+      if (!SHORT_HOSTS.has(nextHost) && !PAGE_HOSTS.has(nextHost)) {
         return null;
+      }
+      if (PAGE_HOSTS.has(nextHost)) {
+        const directPage = parseSoundCloudPage(next.href);
+        if (directPage) return directPage;
       }
       current = next.href;
       continue;
@@ -270,7 +193,7 @@ export async function fetchSoundCloudMeta(
       signal: AbortSignal.timeout(6000),
       headers: {
         accept: 'application/json',
-        'user-agent': 'Mozilla/5.0 (compatible; Katebox/1.0; +https://github.com/)',
+        'user-agent': SOUNDCLOUD_UA,
       },
     });
   } catch {
@@ -278,12 +201,15 @@ export async function fetchSoundCloudMeta(
   }
 
   if (response.status === 404) {
+    response.body?.cancel?.().catch(() => {});
     return { ok: false, error: 'That SoundCloud track is private, removed, or unavailable.' };
   }
   if (response.status === 401 || response.status === 403) {
+    response.body?.cancel?.().catch(() => {});
     return resolveViaApiFallback('That SoundCloud track is private, removed, or not embeddable.');
   }
   if (!response.ok) {
+    response.body?.cancel?.().catch(() => {});
     return { ok: false, error: "Couldn't reach SoundCloud. Try again in a moment." };
   }
 

@@ -1,20 +1,13 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fetchYouTubeInnerTubeMeta } from './proxy.js';
+import { parseYouTubePlaylistId, parseYouTubeVideoId } from '../public/js/link-parser.js';
 
 const execFileAsync = promisify(execFile);
 
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{2,128}$/;
-const STATIC_PLAYLIST_ID_RE = /^(?:PL|OLAK5uy_|RDCLAK5uy_|UU|FL|LP|EL|EC|PU)[A-Za-z0-9_-]{8,120}$/;
 const PRIVATE_PLAYLIST_IDS = new Set(['WL', 'LL', 'LM']);
-const YOUTUBE_HOSTS = new Set([
-  'youtube.com',
-  'm.youtube.com',
-  'music.youtube.com',
-  'youtube-nocookie.com',
-  'youtu.be',
-]);
 const INNERTUBE_WEB_CLIENT = {
   clientName: 'WEB',
   clientVersion: '2.20250101.00.00',
@@ -24,54 +17,12 @@ const INNERTUBE_WEB_CLIENT = {
 const INNERTUBE_WEB_UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-function parseYouTubeUrl(input) {
-  if (typeof input !== 'string') return null;
-  let value = input.trim();
-  if (!value) return null;
-
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = `https://${value}`;
-
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-
-  const host = url.hostname.toLowerCase().replace(/^www\./, '');
-  if (!YOUTUBE_HOSTS.has(host)) return null;
-  return { url, host };
-}
-
 /**
  * Pull a video id out of anything that looks like a YouTube link.
- * Supports watch?v=, youtu.be/, /shorts/, /embed/, /live/ and bare ids.
+ * Supports watch?v=, youtu.be/, /shorts/, /embed/, /live/, /attribution_link and bare ids.
  */
 export function parseVideoUrl(input) {
-  if (typeof input !== 'string') return null;
-  const trimmed = input.trim();
-  if (!trimmed) return null;
-  if (VIDEO_ID_RE.test(trimmed)) return trimmed;
-
-  const parsed = parseYouTubeUrl(trimmed);
-  if (!parsed) return null;
-  const { url, host } = parsed;
-
-  const pathname = url.pathname.replace(/\/+$/, '') || '/';
-
-  if (host === 'youtu.be') {
-    const id = pathname.split('/').filter(Boolean)[0];
-    return id && VIDEO_ID_RE.test(id) ? id : null;
-  }
-
-  if (pathname === '/watch') {
-    const id = url.searchParams.get('v');
-    return id && VIDEO_ID_RE.test(id) ? id : null;
-  }
-
-  const match = pathname.match(/^\/(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})(?:\/|$)/);
-  return match ? match[1] : null;
+  return parseYouTubeVideoId(input);
 }
 
 /**
@@ -81,24 +32,7 @@ export function parseVideoUrl(input) {
  * etc.) while leaving ephemeral Radio/Mix watch links (&list=RD...) as single videos.
  */
 export function parsePlaylistUrl(input) {
-  const parsed = parseYouTubeUrl(input);
-  if (!parsed) return null;
-  const { url, host } = parsed;
-
-  const list = (url.searchParams.get('list') || '').trim();
-  if (!list || !PLAYLIST_ID_RE.test(list)) return null;
-
-  const pathname = url.pathname.replace(/\/+$/, '') || '/';
-
-  if (host !== 'youtu.be' && (pathname === '/playlist' || pathname === '/embed/videoseries')) {
-    return list;
-  }
-
-  if (pathname === '/watch' || host === 'youtu.be' || /^\/embed\/[A-Za-z0-9_-]{11}$/.test(pathname)) {
-    return STATIC_PLAYLIST_ID_RE.test(list) ? list : null;
-  }
-
-  return null;
+  return parseYouTubePlaylistId(input);
 }
 
 function cleanText(value, max) {
@@ -474,6 +408,7 @@ export async function fetchPlaylistMeta(
     }
 
     if (!response.ok) {
+      response.body?.cancel?.().catch(() => {});
       if (pageIndex === 0) {
         if (response.status >= 500 || response.status === 429) {
           const fallback = await tryYtDlp();
@@ -557,9 +492,11 @@ export async function fetchVideoMeta(
     });
 
     if (response.status === 404) {
+      response.body?.cancel?.().catch(() => {});
       return { ok: false, reason: 'unavailable' };
     }
     if (response.status === 401 || response.status === 403) {
+      response.body?.cancel?.().catch(() => {});
       const fallback = await fallbackMeta(videoId);
       if (fallback?.ok) {
         return {
@@ -571,6 +508,7 @@ export async function fetchVideoMeta(
       return { ok: false, reason: 'unavailable' };
     }
     if (!response.ok) {
+      response.body?.cancel?.().catch(() => {});
       return { ok: true, title: 'YouTube video', author: '' };
     }
 

@@ -7,26 +7,40 @@
  */
 const FALLBACK = { locale: 'en', intlLocale: 'en', namespace: {} };
 
+let cachedNode = null;
+let cachedRaw = '';
+let cachedPayload = FALLBACK;
+
 function readPayload() {
   const node = document.getElementById('jb-i18n');
-  if (!node) return FALLBACK;
+  if (!node) {
+    cachedNode = null;
+    cachedRaw = '';
+    cachedPayload = FALLBACK;
+    return cachedPayload;
+  }
+  const raw = node.textContent || '{}';
+  if (node === cachedNode && raw === cachedRaw) return cachedPayload;
+  cachedNode = node;
+  cachedRaw = raw;
   try {
-    const data = JSON.parse(node.textContent || '{}');
+    const data = JSON.parse(raw);
     const locale = data.locale || 'en';
-    return {
+    cachedPayload = {
       locale,
       intlLocale: data.intlLocale || locale,
       namespace: data.room || data.landing || {},
     };
   } catch {
-    return FALLBACK;
+    cachedPayload = FALLBACK;
   }
+  return cachedPayload;
 }
 
 export const i18n = readPayload();
 
 function lookup(key) {
-  let node = i18n.namespace;
+  let node = readPayload().namespace;
   for (const part of String(key).split('.')) {
     if (!node || typeof node !== 'object') return undefined;
     node = node[part];
@@ -55,9 +69,10 @@ export function fill(template, values = {}) {
 export function plural(key, count) {
   const forms = lookup(key);
   if (!forms || typeof forms !== 'object') return '';
+  const { intlLocale } = readPayload();
   let rule = 'other';
   try {
-    rule = new Intl.PluralRules(i18n.intlLocale).select(count);
+    rule = new Intl.PluralRules(intlLocale).select(count);
   } catch {
     rule = count === 1 ? 'one' : 'other';
   }
@@ -66,8 +81,9 @@ export function plural(key, count) {
 
 /** Digits in the reader's numbering system, where Intl supports it. */
 export function formatNumber(value) {
+  const { intlLocale } = readPayload();
   try {
-    return new Intl.NumberFormat(i18n.intlLocale).format(value);
+    return new Intl.NumberFormat(intlLocale).format(value);
   } catch {
     return String(value);
   }

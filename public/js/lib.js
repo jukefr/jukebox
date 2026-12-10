@@ -4,21 +4,59 @@ export const $$ = (selector, root = document) => [...root.querySelectorAll(selec
 const USER_KEY = 'jukebox:user-id';
 const NAME_KEY = 'jukebox:name';
 
-export function userId() {
-  let id = localStorage.getItem(USER_KEY);
-  if (!id) {
-    id = crypto.randomUUID();
-    localStorage.setItem(USER_KEY, id);
+let memoryUserId = '';
+let memoryName = '';
+
+function safeStorageGet(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
   }
+}
+
+function safeStorageSet(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage can be blocked in private or embedded contexts.
+  }
+}
+
+function generateUserId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  return `jb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export function userId() {
+  let id = safeStorageGet(USER_KEY) || memoryUserId;
+  if (!id) {
+    id = generateUserId();
+    safeStorageSet(USER_KEY, id);
+  }
+  memoryUserId = id;
   return id;
 }
 
 export function loadName() {
-  return (localStorage.getItem(NAME_KEY) || '').trim().slice(0, 24);
+  const stored = safeStorageGet(NAME_KEY);
+  return (stored ?? memoryName).trim().slice(0, 24);
 }
 
 export function saveName(name) {
-  localStorage.setItem(NAME_KEY, name.trim().slice(0, 24));
+  const clean = String(name || '').trim().slice(0, 24);
+  memoryName = clean;
+  safeStorageSet(NAME_KEY, clean);
 }
 
 export function initials(name) {

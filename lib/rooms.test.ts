@@ -1,19 +1,24 @@
 import { describe, expect, test } from 'bun:test';
+import { spawn } from 'node:child_process';
 import { rm } from 'node:fs/promises';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { io as ioClient } from 'socket.io-client';
 
 import { MAX_QUEUE, RoomStore } from '../server/rooms.js';
 
 type RoomItem = {
   id: string;
   sourceId: string;
+  thumbnail?: string;
 };
 
 type RoomShape = {
   code: string;
   nowPlaying: RoomItem | null;
   queue: RoomItem[];
+  shuffleBackup: string[];
   playback: { playing: boolean; position: number; at: number };
 };
 
@@ -128,6 +133,217 @@ describe('RoomStore queue limits and playback', () => {
       expect(loadedRoom?.queue).toHaveLength(129);
     } finally {
       await rm(file, { force: true });
+    }
+  });
+
+  test('prunes lastPlaybackSave entries for expired rooms and serializes concurrent saveNow calls', async () => {
+    const file = path.join(os.tmpdir(), `jukebox-rooms-prune-${process.pid}-${Date.now()}.json`);
+    try {
+      const store = new RoomStore(file);
+      const expired = store.create({ hostId: 'host-12345678', hostName: 'Host' });
+      const active = store.create({ hostId: 'host-87654321', hostName: 'Active' });
+
+      store.setPlayback(expired, { playing: false, position: 10 });
+      store.setPlayback(active, { playing: false, position: 5 });
+      expect(store.lastPlaybackSave.has(expired.code)).toBe(true);
+      expect(store.lastPlaybackSave.has(active.code)).toBe(true);
+
+      // Mark the first room older than 48h and prune it.
+      expired.updatedAt = Date.now() - 49 * 60 * 60 * 1000;
+      expect(store.prune()).toBe(1);
+      expect(store.get(expired.code)).toBeNull();
+      expect(store.lastPlaybackSave.has(expired.code)).toBe(false);
+      expect(store.lastPlaybackSave.has(active.code)).toBe(true);
+
+      // Concurrent saveNow() calls must serialize cleanly without colliding on .tmp.
+      await Promise.all([store.saveNow(), store.saveNow(), store.saveNow()]);
+      const reloaded = new RoomStore(file);
+      await reloaded.load();
+      expect(reloaded.get(active.code)).not.toBeNull();
+      expect(reloaded.get(expired.code)).toBeNull();
+    } finally {
+      await rm(file, { force: true });
+    }
+  });
+
+  test('prunes shuffleBackup entries on advance, removeItem, and playNow and sanitizes thumbnails', () => {
+    const store = new RoomStore(path.join(os.tmpdir(), `jukebox-rooms-shuffle-${process.pid}.json`));
+    const room = store.create({ hostId: 'host-12345678', hostName: 'Host' }) as unknown as RoomShape;
+    for (let i = 0; i < 5; i += 1) {
+      const id = makeVideoId(i);
+      store.addItem(room, {
+        provider: 'youtube',
+        sourceId: id,
+        sourceUrl: `https://www.youtube.com/watch?v=${id}`,
+        embedUrl: '',
+        thumbnail: i === 0 ? 'javascript:alert(1)' : `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+        title: `Track ${i}`,
+        author: 'Artist',
+        addedBy: 'host-12345678',
+        addedByName: 'Host',
+      });
+    }
+    expect(room.nowPlaying?.thumbnail).toBe('');
+
+    store.setShuffle(room, true);
+    expect(room.shuffleBackup).toHaveLength(4);
+
+    const removedId = room.queue[0].id;
+    store.removeItem(room, removedId);
+    expect(room.shuffleBackup).not.toContain(removedId);
+    expect(room.shuffleBackup).toHaveLength(3);
+
+    const playNowId = room.queue[0].id;
+    store.playNow(room, playNowId);
+    expect(room.shuffleBackup).not.toContain(playNowId);
+    expect(room.shuffleBackup).toHaveLength(2);
+
+    const nextUpId = room.queue[0].id;
+    store.advance(room);
+    expect(room.shuffleBackup).not.toContain(nextUpId);
+    expect(room.shuffleBackup).toHaveLength(1);
+  });
+});
+
+async function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === 'string') {
+        srv.close(() => reject(new Error('Could not determine port')));
+        return;
+      }
+      const { port } = addr;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+describe('Room server HTTP error handling, socket isolation, and offline-host safety', () => {
+  test('returns JSON 400/413 on bad bodies, detaches ghosts on re-join/room-switch, and freezes offline-host removes', async () => {
+    const port = await getFreePort();
+    const tmpFile = path.join(os.tmpdir(), `jukebox-srv-int-${process.pid}-${Date.now()}.json`);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const proc = spawn(process.execPath, ['server/index.js'], {
+      env: {
+        ...process.env,
+        ROOM_PORT: String(port),
+        ROOMS_FILE: tmpFile,
+        JUKEBOX_MEDIA_FIXTURES: '1',
+      },
+      stdio: 'ignore',
+    });
+
+    const sockets: Array<ReturnType<typeof ioClient>> = [];
+    try {
+      for (let i = 0; i < 50; i += 1) {
+        try {
+          const res = await fetch(`${baseUrl}/healthz`);
+          if (res.ok) break;
+        } catch {
+          // Wait for startup.
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+
+      // 1. Malformed JSON returns 400 JSON; >16kb body returns 413 JSON.
+      const badJson = await fetch(`${baseUrl}/api/rooms`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{not-valid-json',
+      });
+      expect(badJson.status).toBe(400);
+      expect(await badJson.json()).toEqual({ error: 'Invalid JSON body.' });
+
+      const bigJson = await fetch(`${baseUrl}/api/rooms`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'A'.repeat(20_000), userId: 'user-size-01' }),
+      });
+      expect(bigJson.status).toBe(413);
+      expect(await bigJson.json()).toEqual({ error: 'Request body is too large.' });
+
+      // 2. Create two rooms.
+      const makeRoom = async (name: string, userId: string) => {
+        const res = await fetch(`${baseUrl}/api/rooms`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name, userId }),
+        });
+        expect(res.status).toBe(201);
+        return (await res.json()) as { code: string };
+      };
+      const roomA = await makeRoom('Alice', 'alice-user-01');
+      const roomB = await makeRoom('Bob', 'bob-user-02');
+
+      const connectSock = async () => {
+        const s = ioClient(baseUrl, { transports: ['websocket'] });
+        sockets.push(s);
+        await new Promise<void>((resolve, reject) => {
+          s.once('connect', resolve);
+          s.once('connect_error', reject);
+        });
+        return s;
+      };
+      const emitAck = (sock: ReturnType<typeof ioClient>, event: string, payload: unknown) =>
+        new Promise<any>((resolve) => sock.emit(event, payload, resolve));
+
+      // 3. Same-room re-join with a different userId detaches the old userId cleanly (no ghost host).
+      const sock1 = await connectSock();
+      const j1 = await emitAck(sock1, 'join', { code: roomA.code, userId: 'alice-user-01', name: 'Alice' });
+      expect(j1.ok).toBe(true);
+      const j2 = await emitAck(sock1, 'join', { code: roomA.code, userId: 'guest-user-02', name: 'Guest' });
+      expect(j2.ok).toBe(true);
+      expect(j2.state.participants.map((p: { id: string }) => p.id)).toEqual(['guest-user-02']);
+
+      // 4. Guest removes nowPlaying while host is offline -> playback stays paused on the next track.
+      const add1 = await emitAck(sock1, 'queue:add', { url: 'https://youtu.be/aqz-KE-bpKQ' });
+      const add2 = await emitAck(sock1, 'queue:add', { url: 'https://youtu.be/dQw4w9WgXcQ' });
+      expect(add1.ok).toBe(true);
+      expect(add2.ok).toBe(true);
+
+      const stateAfterRemove = new Promise<any>((resolve) => {
+        sock1.once('state', resolve);
+      });
+      const rmRes = await emitAck(sock1, 'queue:remove', { itemId: add1.item.id });
+      expect(rmRes.ok).toBe(true);
+      const nextState = await stateAfterRemove;
+      expect(nextState.nowPlaying?.sourceId).toBe('dQw4w9WgXcQ');
+      expect(nextState.playback.playing).toBe(false);
+
+      // 5. Claim host emits localized hostClaimed notice with userId.
+      const noticePromise = new Promise<any>((resolve) => {
+        sock1.once('notice', resolve);
+      });
+      const claimRes = await emitAck(sock1, 'host:claim', {});
+      expect(claimRes.ok).toBe(true);
+      const claimNotice = await noticePromise;
+      expect(claimNotice).toMatchObject({
+        key: 'hostClaimed',
+        params: { name: 'Guest', userId: 'guest-user-02' },
+      });
+
+      // 6. Switching rooms calls socket.leave() so Room A broadcasts no longer leak to sock1.
+      const leakedRoomACodes: string[] = [];
+      sock1.on('state', (st: { code?: string }) => {
+        if (st?.code === roomA.code) leakedRoomACodes.push(st.code);
+      });
+      const joinB = await emitAck(sock1, 'join', { code: roomB.code, userId: 'guest-user-02', name: 'Guest' });
+      expect(joinB.ok).toBe(true);
+      leakedRoomACodes.length = 0;
+
+      const sock2 = await connectSock();
+      await emitAck(sock2, 'join', { code: roomA.code, userId: 'carol-user-03', name: 'Carol' });
+      await emitAck(sock2, 'queue:add', { url: 'https://soundcloud.com/forss/flickermood' });
+      await new Promise((r) => setTimeout(r, 150));
+      expect(leakedRoomACodes).toEqual([]);
+    } finally {
+      for (const s of sockets) s.disconnect();
+      proc.kill('SIGTERM');
+      await rm(tmpFile, { force: true });
     }
   });
 });

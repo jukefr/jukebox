@@ -67,7 +67,9 @@ function validSoundCloudPage(value) {
     if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'soundcloud.com') return false;
     const segments = url.pathname.split('/').filter(Boolean);
     if (segments.length < 2) return false;
-    if (segments[1] === 'sets') return segments.length >= 3;
+    if (segments[1] === 'sets') {
+      return segments.length === 3 || (segments.length === 4 && /^s-/i.test(segments[3]));
+    }
     return segments.length === 2;
   } catch {
     return false;
@@ -242,7 +244,7 @@ export class RoomStore {
       sourceId,
       sourceUrl,
       embedUrl,
-      thumbnail,
+      thumbnail: safeThumbnail(thumbnail),
       title,
       author,
       addedBy,
@@ -322,7 +324,7 @@ export class RoomStore {
         sourceId: entry.sourceId,
         sourceUrl: entry.sourceUrl,
         embedUrl: entry.embedUrl || '',
-        thumbnail: entry.thumbnail || '',
+        thumbnail: safeThumbnail(entry.thumbnail),
         title: typeof entry.title === 'string' && entry.title.trim()
           ? entry.title.trim().slice(0, 200)
           : entry.provider === 'soundcloud' ? 'SoundCloud track' : 'YouTube video',
@@ -410,6 +412,9 @@ export class RoomStore {
   advance(room) {
     if (room.queue.length > 0) {
       room.nowPlaying = room.queue.shift();
+      if (room.shuffleBackup?.length) {
+        room.shuffleBackup = room.shuffleBackup.filter((id) => id !== room.nowPlaying.id);
+      }
       room.playback = playbackAt(0, true);
     } else {
       room.nowPlaying = null;
@@ -423,6 +428,9 @@ export class RoomStore {
     const index = room.queue.findIndex((item) => item.id === itemId);
     if (index !== -1) {
       room.queue.splice(index, 1);
+      if (room.shuffleBackup?.length) {
+        room.shuffleBackup = room.shuffleBackup.filter((id) => id !== itemId);
+      }
       this.touch(room);
       return { ok: true, removed: 'queued' };
     }
@@ -437,6 +445,9 @@ export class RoomStore {
     const index = room.queue.findIndex((item) => item.id === itemId);
     if (index === -1) return false;
     const [item] = room.queue.splice(index, 1);
+    if (room.shuffleBackup?.length) {
+      room.shuffleBackup = room.shuffleBackup.filter((id) => id !== item.id);
+    }
     room.nowPlaying = item;
     room.playback = playbackAt(0, true);
     this.touch(room);
@@ -473,6 +484,7 @@ export class RoomStore {
     for (const [code, room] of this.rooms) {
       if (room.updatedAt < cutoff) {
         this.rooms.delete(code);
+        this.lastPlaybackSave.delete(code);
         removed += 1;
       }
     }
@@ -494,22 +506,29 @@ export class RoomStore {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    if (this.saving) await this.saving;
+    while (this.saving) {
+      try {
+        await this.saving;
+      } catch {
+        // Previous write failed; proceed to persist the latest state.
+      }
+    }
 
     const payload = JSON.stringify({ version: 1, rooms: [...this.rooms.values()] });
     const dir = path.dirname(this.file);
     const tmp = `${this.file}.tmp`;
 
-    this.saving = (async () => {
+    const writePromise = (async () => {
       await fs.mkdir(dir, { recursive: true });
       await fs.writeFile(tmp, payload);
       await fs.rename(tmp, this.file);
     })();
+    this.saving = writePromise;
 
     try {
-      await this.saving;
+      await writePromise;
     } finally {
-      this.saving = null;
+      if (this.saving === writePromise) this.saving = null;
     }
   }
 }
