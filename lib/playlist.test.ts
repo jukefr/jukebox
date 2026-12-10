@@ -524,6 +524,92 @@ describe('SoundCloud playlist resolution and stub hydration', () => {
     expect(result.tracks[2].embedUrl).toBe('');
   });
 
+  test('keeps embeddable DRM-only SoundCloud tracks for iframe fallback while dropping non-embeddable DRM tracks', async () => {
+    const fetchImpl: typeof fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('api-v2.soundcloud.com/resolve')) {
+        return new Response(
+          JSON.stringify({
+            kind: 'playlist',
+            id: 555099,
+            title: 'Encrypted HLS Album',
+            permalink_url: 'https://soundcloud.com/artist/sets/encrypted-album',
+            user: { username: 'Artist' },
+            tracks: [
+              {
+                id: 301,
+                kind: 'track',
+                title: 'Embeddable DRM Track',
+                permalink_url: 'https://soundcloud.com/artist/embeddable-drm',
+                policy: 'MONETIZE',
+                streamable: true,
+                embeddable_by: 'all',
+                user: { username: 'Artist' },
+                media: {
+                  transcodings: [
+                    {
+                      url: 'https://api-v2.soundcloud.com/media/301/stream/cbc-encrypted-hls',
+                      format: { protocol: 'cbc-encrypted-hls', mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
+                    },
+                  ],
+                },
+              },
+              {
+                id: 302,
+                kind: 'track',
+                title: 'Private-Embed DRM Track',
+                permalink_url: 'https://soundcloud.com/artist/private-drm',
+                policy: 'MONETIZE',
+                streamable: true,
+                embeddable_by: 'me',
+                user: { username: 'Artist' },
+                media: {
+                  transcodings: [
+                    {
+                      url: 'https://api-v2.soundcloud.com/media/302/stream/ctr-encrypted-hls',
+                      format: { protocol: 'ctr-encrypted-hls', mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
+                    },
+                  ],
+                },
+              },
+              {
+                id: 303,
+                kind: 'track',
+                title: 'Unstreamable Track',
+                permalink_url: 'https://soundcloud.com/artist/unstreamable',
+                policy: 'ALLOW',
+                streamable: false,
+                embeddable_by: 'all',
+                user: { username: 'Artist' },
+                media: {
+                  transcodings: [
+                    {
+                      url: 'https://api-v2.soundcloud.com/media/303/stream/cbc-encrypted-hls',
+                      format: { protocol: 'cbc-encrypted-hls', mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch;
+
+    const result = await fetchSoundCloudPlaylistApi('https://soundcloud.com/artist/sets/encrypted-album', {
+      fetchImpl,
+      clientId: 'testclientid1234567890',
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok || !('tracks' in result) || !result.tracks) throw new Error('expected ok with tracks');
+    expect(result.tracks).toHaveLength(1);
+    expect(result.tracks[0].sourceId).toBe('https://api.soundcloud.com/tracks/301');
+    expect(result.tracks[0].embedUrl).toContain('https://w.soundcloud.com/player/');
+  });
+
   test('treats SoundCloud embeddable_by:me as proxy-only and forwards secret_token to stub hydration', async () => {
     const requestedUrls: string[] = [];
     const fetchImpl: typeof fetch = (async (input: RequestInfo | URL) => {

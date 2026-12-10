@@ -1393,7 +1393,15 @@ export async function fetchSoundCloudPlaylistApi(
     const full = hydratedById.get(id) || entry;
     if (!full || typeof full.title !== 'string') continue;
     if (full.policy === 'BLOCK') continue;
-    if (!chooseSoundCloudTranscoding(full?.media?.transcodings || [])) continue;
+    const embeddable = !full.embeddable_by || full.embeddable_by === 'all';
+    const transcodings = Array.isArray(full?.media?.transcodings) ? full.media.transcodings : [];
+    const hasProxyStream = Boolean(chooseSoundCloudTranscoding(transcodings));
+    // Keep embeddable tracks that only expose DRM-encrypted HLS (e.g.
+    // cbc-encrypted-hls / ctr-encrypted-hls) so playback falls back cleanly
+    // to SoundCloud's official iframe widget, matching single-track behavior.
+    if (!hasProxyStream && !(embeddable && full.streamable !== false && transcodings.length > 0)) {
+      continue;
+    }
 
     const sourceUrl = normalizeSoundCloudTrackUrl(full);
     if (!sourceUrl) continue;
@@ -1410,7 +1418,7 @@ export async function fetchSoundCloudPlaylistApi(
       provider: 'soundcloud',
       sourceId,
       sourceUrl,
-      embedUrl: full.embeddable_by && full.embeddable_by !== 'all' ? '' : buildSoundCloudEmbedUrl(sourceId),
+      embedUrl: embeddable ? buildSoundCloudEmbedUrl(sourceId) : '',
       title: cleanMetaText(full.title, 200) || 'SoundCloud track',
       author: cleanMetaText(full.user?.username || full.user?.full_name, 120),
       thumbnail: safeArtworkUrl(rawArtwork),
