@@ -17,6 +17,7 @@ import { fill, formatNumber, plural, t } from './i18n.js';
 import { canPlayNativeHls, createHlsAudioLoader, resolveMseMime } from './hls-audio.js';
 import {
   isPrematureTrackEnd,
+  shouldFallbackToIframeWhileHidden,
   shouldIgnoreIframeEnd,
   shouldMuteOnPlayBlocked,
   shouldRecoverNativeEnd,
@@ -184,11 +185,14 @@ let mediaVolume = Number.isFinite(parsedVolume)
   : 1;
 let scPosition = 0;
 let scPositionAt = performance.now();
+let scStartPosition = 0;
 let scDuration = 0;
 let currentSoundCloudKey = null;
 let scLoadTimer = null;
+let scPauseReportTimer = null;
 let scPlaybackConfirmed = false;
 let scUserPauseRequested = false;
+let ytPendingStart = null;
 let nativeLoadToken = 0;
 let nativeAudioBoundToken = 0;
 let nativeAudioBoundItemId = '';
@@ -872,7 +876,9 @@ function mediaSeek(seconds) {
   }
   if (isSoundCloudMedia()) {
     if (!scReady || !scWidget) return;
+    scEnded = false;
     setSoundCloudPosition(value, true);
+    scStartPosition = Math.min(scStartPosition, value);
     try {
       scWidget.seekTo(Math.round(value * 1000));
     } catch {
@@ -2532,6 +2538,7 @@ function handlePlayToggle() {
   markUserGesture({ retryWakeLock: false });
   if (mediaPlaying()) {
     const pausedSoundCloud = isSoundCloudMedia();
+    const pausedItemId = room?.nowPlaying?.id || '';
     if (pausedSoundCloud) scUserPauseRequested = true;
     clearOptimisticPlay();
     hostExplicitPause = true;
@@ -2539,7 +2546,9 @@ function handlePlayToggle() {
     syncWakeLock({ fromGesture: true });
     if (pausedSoundCloud) {
       setTimeout(() => {
-        if (isHost() && !scPlaying) reportPlayback(false);
+        if (isHost() && !scPlaying && !scEnded && room?.nowPlaying?.id === pausedItemId) {
+          reportPlayback(false);
+        }
       }, 250);
     }
   } else {
@@ -2705,10 +2714,11 @@ els.progressTrack.addEventListener('click', (event) => {
   const rect = els.progressTrack.getBoundingClientRect();
   if (!rect.width) return;
   const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+  const seekItemId = room?.nowPlaying?.id || '';
   mediaSeek(duration * ratio);
   updateProgress();
   setTimeout(() => {
-    if (isHost()) reportPlayback(mediaPlaying());
+    if (isHost() && room?.nowPlaying?.id === seekItemId) reportPlayback(mediaPlaying());
   }, 250);
 });
 
@@ -2732,10 +2742,11 @@ els.progressTrack.addEventListener('keydown', (event) => {
     const step = event.key === 'PageUp' ? 15 : event.key === 'PageDown' ? -15 : (event.key === 'ArrowRight' ? 5 : -5);
     nextTime = Math.min(duration, Math.max(0, mediaTime() + step));
   }
+  const seekItemId = room?.nowPlaying?.id || '';
   mediaSeek(nextTime);
   updateProgress();
   setTimeout(() => {
-    if (isHost()) reportPlayback(mediaPlaying());
+    if (isHost() && room?.nowPlaying?.id === seekItemId) reportPlayback(mediaPlaying());
   }, 250);
 });
 
@@ -2876,11 +2887,19 @@ function disposeNativeHls() {
   }
 }
 
+function clearScPauseReportTimer() {
+  if (scPauseReportTimer) {
+    clearTimeout(scPauseReportTimer);
+    scPauseReportTimer = null;
+  }
+}
+
 function teardownLegacyIframes() {
   if (scLoadTimer) {
     clearTimeout(scLoadTimer);
     scLoadTimer = null;
   }
+  clearScPauseReportTimer();
   if (player) {
     try {
       player.destroy();
@@ -2889,10 +2908,12 @@ function teardownLegacyIframes() {
     }
   }
   player = null;
+  ytPendingStart = null;
   scWidget = null;
   scReady = false;
   scPlaying = false;
   scEnded = false;
+  scStartPosition = 0;
   scPlaybackConfirmed = false;
   scUserPauseRequested = false;
   currentVideoId = null;
@@ -2985,9 +3006,9 @@ function prefetchNextTrack() {
     .catch(() => {});
 }
 
-async function fallbackToLegacyIframe(item) {
+async function fallbackToLegacyIframe(item, { allowHidden = false, resumeAt = null } = {}) {
   if (!joined || !room?.nowPlaying || mediaKeyFor(room.nowPlaying) !== mediaKeyFor(item)) return;
-  if (document.hidden) {
+  if (document.hidden && !allowHidden) {
     pendingNativeRetryOnVisible = true;
     syncMediaSessionPlaybackState();
     updatePlayerChrome();
@@ -3043,8 +3064,8 @@ async function fallbackToLegacyIframe(item) {
 
   if (!joined || !room?.nowPlaying || mediaKeyFor(room.nowPlaying) !== mediaKeyFor(item)) return;
   try {
-    if (provider === 'soundcloud') createSoundCloudPlayer(item);
-    else createYouTubePlayer();
+    if (provider === 'soundcloud') createSoundCloudPlayer(item, { resumeAt });
+    else createYouTubePlayer({ resumeAt });
   } catch {
     toast(t('playerStartFailed'), { error: true });
   }
@@ -3160,8 +3181,15 @@ async function loadNativeTrack(item, { resumeAt = null, forceRefresh = false, pr
   const resolved = cachedResolved || await resolveTrackMedia(item, { forceRefresh });
   if (token !== nativeLoadToken || !joined || mediaKeyFor(room?.nowPlaying) !== key) return;
 
+  const hasExplicitResume = resumeAt !== null && resumeAt !== undefined && Number.isFinite(resumeAt) && resumeAt >= 0;
+
   if (!resolved?.ok) {
-    if (document.hidden) {
+    const allowHiddenIframe = shouldFallbackToIframeWhileHidden({
+      provider: item.provider,
+      reason: resolved?.reason || '',
+      hasEmbedUrl: Boolean(item.embedUrl),
+    });
+    if (document.hidden && !allowHiddenIframe) {
       pendingNativeRetryOnVisible = true;
       syncMediaSessionMetadata(item);
       syncMediaSessionHandlers();
@@ -3169,12 +3197,14 @@ async function loadNativeTrack(item, { resumeAt = null, forceRefresh = false, pr
       updatePlayerChrome();
       return;
     }
-    await fallbackToLegacyIframe(item);
+    await fallbackToLegacyIframe(item, {
+      allowHidden: allowHiddenIframe,
+      resumeAt: hasExplicitResume ? resumeAt : null,
+    });
     return;
   }
 
   nativeDurationHint = Number(resolved.duration) || 0;
-  const hasExplicitResume = resumeAt !== null && resumeAt !== undefined && Number.isFinite(resumeAt) && resumeAt >= 0;
   const start = hasExplicitResume
     ? resumeAt
     : Math.max(0, targetPosition());
@@ -4147,7 +4177,7 @@ async function ensurePlayer() {
   await loadNativeTrack(room.nowPlaying);
 }
 
-function createYouTubePlayer() {
+function createYouTubePlayer({ resumeAt = null } = {}) {
   const item = room.nowPlaying;
   if (!item) return;
 
@@ -4176,7 +4206,9 @@ function createYouTubePlayer() {
   const shouldPlay = Boolean(room.playback?.playing || (resumeAfterTakeover && isHost()));
   if (resumeAfterTakeover && host) resumeAfterTakeover = false;
   pendingAutoplay = shouldPlay;
-  const start = Math.max(0, Math.floor(targetPosition()));
+  const hasExplicitResume = resumeAt !== null && resumeAt !== undefined && Number.isFinite(resumeAt) && resumeAt >= 0;
+  ytPendingStart = hasExplicitResume ? Math.max(0, resumeAt) : null;
+  const start = Math.max(0, Math.floor(hasExplicitResume ? resumeAt : targetPosition()));
   player = new window.YT.Player('yt-player', {
     width: '100%',
     height: '100%',
@@ -4205,9 +4237,10 @@ function createYouTubePlayer() {
   suppressSyncUntil = Date.now() + 1800;
 }
 
-function createSoundCloudPlayer(item) {
+function createSoundCloudPlayer(item, { resumeAt = null } = {}) {
   if (!item?.embedUrl || !window.SC?.Widget) return;
 
+  clearScPauseReportTimer();
   const host = isHost();
   mediaEngine = 'soundcloud-iframe';
   mediaProvider = 'soundcloud';
@@ -4218,6 +4251,7 @@ function createSoundCloudPlayer(item) {
   scEnded = false;
   scMuted = !pendingAudible;
   setSoundCloudPosition(0, true);
+  scStartPosition = 0;
   scDuration = 0;
   currentSoundCloudKey = item.sourceId || item.sourceUrl;
   hasStarted = false;
@@ -4257,13 +4291,13 @@ function createSoundCloudPlayer(item) {
       clearTimeout(scLoadTimer);
       scLoadTimer = null;
     }
-    onSoundCloudReady(widget, shouldPlay);
+    onSoundCloudReady(widget, shouldPlay, resumeAt);
   });
   widget.bind(events.PLAY, () => {
     if (guard()) onSoundCloudPlay();
   });
   widget.bind(events.PAUSE, () => {
-    if (guard()) onSoundCloudPause();
+    if (guard()) onSoundCloudPause(widget);
   });
   widget.bind(events.PLAY_PROGRESS, (event) => {
     if (guard()) onSoundCloudProgress(event);
@@ -4271,8 +4305,8 @@ function createSoundCloudPlayer(item) {
   widget.bind(events.SEEK, () => {
     if (guard()) onSoundCloudSeek(widget);
   });
-  widget.bind(events.FINISH, () => {
-    if (guard()) onSoundCloudFinish();
+  widget.bind(events.FINISH, (event) => {
+    if (guard()) onSoundCloudFinish(event);
   });
   if (events.ERROR) {
     widget.bind(events.ERROR, () => {
@@ -4322,7 +4356,7 @@ function scheduleSoundCloudLoadTimer() {
   }, 15000);
 }
 
-function onSoundCloudReady(widget, initialAutoplay) {
+function onSoundCloudReady(widget, initialAutoplay, resumeAt = null) {
   if (!isSoundCloudMedia() || scWidget !== widget) return;
 
   playerReady = true;
@@ -4337,10 +4371,12 @@ function onSoundCloudReady(widget, initialAutoplay) {
     // Ignore; volume can be applied later.
   }
 
-  const start = Math.max(0, targetPosition());
+  const hasExplicitResume = resumeAt !== null && resumeAt !== undefined && Number.isFinite(resumeAt) && resumeAt >= 0;
+  const start = Math.max(0, hasExplicitResume ? resumeAt : targetPosition());
   const wantsPlay = Boolean(room?.playback?.playing || initialAutoplay);
   suppressSyncUntil = Date.now() + 1200;
 
+  scStartPosition = start;
   setSoundCloudPosition(start, true);
   try {
     if (start > 1) widget.seekTo(Math.round(start * 1000));
@@ -4364,6 +4400,7 @@ function onSoundCloudReady(widget, initialAutoplay) {
 
 function onSoundCloudPlay() {
   if (!isSoundCloudMedia()) return;
+  clearScPauseReportTimer();
   scPlaying = true;
   scEnded = false;
   scPositionAt = performance.now();
@@ -4377,7 +4414,7 @@ function onSoundCloudPlay() {
   syncWakeLock();
 }
 
-function onSoundCloudPause() {
+function onSoundCloudPause(widget) {
   if (!isSoundCloudMedia()) return;
   if (scPlaying) {
     scPosition = Math.max(0, scPosition + (performance.now() - scPositionAt) / 1000);
@@ -4385,11 +4422,39 @@ function onSoundCloudPause() {
   scPlaying = false;
   scPositionAt = performance.now();
   // SoundCloud can emit a pause while Chrome is refusing the first
-  // autoplay. Only trust a pause after real progress (or a host action),
-  // otherwise the room would silently pause for everyone.
-  const intentional = scPlaybackConfirmed || scUserPauseRequested;
+  // autoplay, and it always emits a pause at relativePosition === 1 right
+  // before FINISH. Only trust a pause after real progress (or a host action),
+  // and defer widget-initiated pauses briefly so an immediate FINISH cancels
+  // them instead of broadcasting a pause to the room.
+  const userRequested = scUserPauseRequested || hostExplicitPause;
+  const intentional = scPlaybackConfirmed || userRequested;
   scUserPauseRequested = false;
-  if (isHost() && hasStarted && intentional) reportPlayback(false);
+  clearScPauseReportTimer();
+  const itemId = room?.nowPlaying?.id || '';
+  const endingNow = Boolean(
+    scEnded || (itemId && (skipGuard === itemId || pendingEndedItemId === itemId)),
+  );
+  if (isHost() && hasStarted && intentional && !endingNow) {
+    if (userRequested) {
+      reportPlayback(false);
+    } else {
+      scPauseReportTimer = setTimeout(() => {
+        scPauseReportTimer = null;
+        if (
+          !isSoundCloudMedia()
+          || scWidget !== widget
+          || !isHost()
+          || scPlaying
+          || scEnded
+          || room?.nowPlaying?.id !== itemId
+          || (itemId && (skipGuard === itemId || pendingEndedItemId === itemId))
+        ) {
+          return;
+        }
+        reportPlayback(false);
+      }, 150);
+    }
+  }
   updatePlayerChrome();
   updateProgress();
   syncWakeLock();
@@ -4397,17 +4462,35 @@ function onSoundCloudPause() {
 
 function onSoundCloudProgress(event) {
   if (!event || !Number.isFinite(event.currentPosition)) return;
+  const itemId = room?.nowPlaying?.id || '';
+  if (scEnded || (itemId && (skipGuard === itemId || pendingEndedItemId === itemId))) return;
   setSoundCloudPosition(event.currentPosition / 1000);
-  if (scPosition >= 1.5) scPlaybackConfirmed = true;
+  if (scPosition >= scStartPosition + 1.5) scPlaybackConfirmed = true;
 }
 
 function onSoundCloudSeek(widget) {
-  scEnded = false;
+  const itemId = room?.nowPlaying?.id || '';
+  // SoundCloud's widget automatically rewinds to 0 right after FINISH; never
+  // treat that post-finish rewind as a user seek or emit playback:update(false)
+  // after playback:skip has already advanced the room to the next track.
+  if (scEnded || (itemId && (skipGuard === itemId || pendingEndedItemId === itemId))) return;
   try {
     widget.getPosition((value) => {
-      if (!isSoundCloudMedia() || scWidget !== widget) return;
+      if (
+        !isSoundCloudMedia()
+        || scWidget !== widget
+        || scEnded
+        || room?.nowPlaying?.id !== itemId
+        || (itemId && (skipGuard === itemId || pendingEndedItemId === itemId))
+      ) {
+        return;
+      }
       const position = Number(value);
-      if (Number.isFinite(position)) setSoundCloudPosition(position / 1000, true);
+      if (Number.isFinite(position)) {
+        const seconds = position / 1000;
+        setSoundCloudPosition(seconds, true);
+        scStartPosition = Math.min(scStartPosition, seconds);
+      }
       updateProgress();
       if (isHost() && hasStarted) reportPlayback(scPlaying);
     });
@@ -4416,9 +4499,11 @@ function onSoundCloudSeek(widget) {
   }
 }
 
-function onSoundCloudFinish() {
+function onSoundCloudFinish(event) {
   if (!isSoundCloudMedia()) return;
-  const current = mediaTime();
+  clearScPauseReportTimer();
+  const eventPos = Number.isFinite(event?.currentPosition) ? event.currentPosition / 1000 : 0;
+  const current = Math.max(mediaTime(), eventPos);
   const premature = isPrematureTrackEnd({
     currentTime: current,
     duration: scDuration,
@@ -4466,7 +4551,9 @@ function onPlayerReady() {
   }
 
   if (!room?.nowPlaying) return;
-  const start = targetPosition();
+  const explicitStart = ytPendingStart;
+  ytPendingStart = null;
+  const start = explicitStart !== null ? explicitStart : targetPosition();
   const shouldPlay = Boolean(room.playback?.playing || pendingAutoplay);
   pendingAutoplay = false;
 
@@ -4607,6 +4694,7 @@ function handlePlaybackError(message, { provider = mediaProvider, errorCode = 0,
 }
 
 function handleEnded() {
+  clearScPauseReportTimer();
   const itemId = room?.nowPlaying?.id || '';
   if (!itemId || skipGuard === itemId) return;
   if (!connected) {
@@ -4810,10 +4898,12 @@ function applyMutePreference() {
 }
 
 function reportPlayback(playing) {
-  if (!isHost() || !joined || !playerReady || !room?.nowPlaying) return;
+  const itemId = room?.nowPlaying?.id || '';
+  if (!isHost() || !joined || !playerReady || !itemId) return;
+  if ((skipGuard && skipGuard === itemId) || (pendingEndedItemId && pendingEndedItemId === itemId)) return;
   const position = mediaTime();
   if (!Number.isFinite(position)) return;
-  socket.emit('playback:update', { playing: Boolean(playing), position });
+  socket.emit('playback:update', { playing: Boolean(playing), position, itemId });
 }
 
 function destroyPlayer() {
@@ -5090,7 +5180,7 @@ if (code) {
       if (!playerReady || nativeRecoveryTimer || pendingNativeRetryOnVisible) return;
       if (mediaPlaying()) reportPlayback(true);
       else if (isSoundCloudMedia()) {
-        if (hasStarted && scPlaybackConfirmed) reportPlayback(false);
+        if (hasStarted && scPlaybackConfirmed && !scEnded) reportPlayback(false);
       } else if (mediaState() === 2 && hasStarted) {
         reportPlayback(false);
       }

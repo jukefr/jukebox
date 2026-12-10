@@ -2271,4 +2271,225 @@ test.describe('listening room', () => {
       await closeSession(guest.context);
     }
   });
+
+  test('advances DRM-only SoundCloud iframe tracks without pausing on post-finish rewind or background tabs', async ({ browser }) => {
+    const host = await newSession(browser);
+    const errors: string[] = [];
+    host.page.on('pageerror', (e) => errors.push(e.message));
+
+    try {
+      // Remove __JUKEBOX_TEST__ so the real native + SoundCloud iframe fallback pipeline runs.
+      await host.page.route('**/r/*', async (route) => {
+        const response = await route.fetch();
+        const contentType = response.headers()['content-type'] || '';
+        if (!contentType.includes('text/html')) {
+          await route.fulfill({ response });
+          return;
+        }
+        const body = (await response.text()).replace(/window\.__JUKEBOX_TEST__=true;/g, '');
+        await route.fulfill({ response, body });
+      });
+
+      // Return DRM-only SoundCloud response (no-transcoding -> official iframe fallback).
+      await host.page.route('**/api/media/resolve*', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: false, fallback: 'iframe', reason: 'no-transcoding' }),
+        });
+      });
+
+      // Stub SoundCloud widget iframe document so the test never hits the external network.
+      await host.page.route('https://w.soundcloud.com/player/**', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: '<!doctype html><html><body></body></html>',
+        });
+      });
+
+      await host.page.addInitScript(() => {
+        let forcedHidden = false;
+        Object.defineProperty(document, 'hidden', {
+          configurable: true,
+          get: () => forcedHidden,
+        });
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden = (v: boolean) => {
+          forcedHidden = v;
+          document.dispatchEvent(new Event('visibilitychange'));
+        };
+
+        type ScHandler = (payload?: unknown) => void;
+        type StubWidget = {
+          src: string;
+          playCalls: number;
+          pauseCalls: number;
+          paused: boolean;
+          position: number;
+          duration: number;
+          bind: (event: string, fn: ScHandler) => void;
+          play: () => void;
+          pause: () => void;
+          seekTo: (ms: number) => void;
+          setVolume: (vol: number) => void;
+          getDuration: (cb: (ms: number) => void) => void;
+          getPosition: (cb: (ms: number) => void) => void;
+          __finishLikeSoundCloud: () => void;
+        };
+
+        const widgets: StubWidget[] = [];
+        const Events = {
+          READY: 'ready',
+          PLAY: 'play',
+          PAUSE: 'pause',
+          PLAY_PROGRESS: 'playProgress',
+          SEEK: 'seek',
+          FINISH: 'finish',
+          ERROR: 'error',
+        };
+
+        const Widget = (iframe: HTMLIFrameElement): StubWidget => {
+          const handlers = new Map<string, ScHandler[]>();
+          const emit = (event: string, payload?: unknown) => {
+            for (const fn of handlers.get(event) || []) fn(payload);
+          };
+          const instance: StubWidget = {
+            src: iframe?.src || '',
+            playCalls: 0,
+            pauseCalls: 0,
+            paused: true,
+            position: 0,
+            duration: 120_000,
+            bind(event, fn) {
+              const list = handlers.get(event) || [];
+              list.push(fn);
+              handlers.set(event, list);
+            },
+            play() {
+              this.playCalls += 1;
+              this.paused = false;
+              emit(Events.PLAY, { currentPosition: this.position, relativePosition: this.position / this.duration });
+              setTimeout(() => {
+                if (this.paused) return;
+                this.position = Math.max(this.position, 2500);
+                emit(Events.PLAY_PROGRESS, {
+                  currentPosition: this.position,
+                  relativePosition: this.position / this.duration,
+                });
+              }, 15);
+            },
+            pause() {
+              this.pauseCalls += 1;
+              this.paused = true;
+              emit(Events.PAUSE, { currentPosition: this.position, relativePosition: this.position / this.duration });
+            },
+            seekTo(ms) {
+              this.position = ms;
+              emit(Events.SEEK, { currentPosition: ms, relativePosition: ms / this.duration });
+            },
+            setVolume() {},
+            getDuration(cb) {
+              setTimeout(() => cb(this.duration), 5);
+            },
+            getPosition(cb) {
+              const pos = this.position;
+              setTimeout(() => cb(pos), 5);
+            },
+            __finishLikeSoundCloud() {
+              // Exact event sequence emitted by w.soundcloud.com/player at track end:
+              // playProgress(100%) -> pause(100%) -> finish(100%) -> async rewind seek(0).
+              this.position = this.duration;
+              this.paused = true;
+              emit(Events.PLAY_PROGRESS, { currentPosition: this.duration, relativePosition: 1 });
+              emit(Events.PAUSE, { currentPosition: this.duration, relativePosition: 1 });
+              emit(Events.FINISH, { currentPosition: this.duration, relativePosition: 1 });
+              setTimeout(() => {
+                this.position = 0;
+                emit(Events.PLAY_PROGRESS, { currentPosition: 0, relativePosition: 0 });
+                emit(Events.SEEK, { currentPosition: 0, relativePosition: 0 });
+              }, 2);
+            },
+          };
+          widgets.push(instance);
+          setTimeout(() => emit(Events.READY), 10);
+          return instance;
+        };
+        (Widget as unknown as { Events: typeof Events }).Events = Events;
+
+        (window as unknown as { SC: { Widget: typeof Widget }; __scWidgets: StubWidget[] }).SC = { Widget };
+        (window as unknown as { __scWidgets: StubWidget[] }).__scWidgets = widgets;
+      });
+
+      await startRoom(host.page, 'ScHost');
+      await addLink(host.page, 'https://soundcloud.com/forss/flickermood');
+      await addLink(host.page, 'https://soundcloud.com/forss/soulhack');
+      await addLink(host.page, 'https://soundcloud.com/tycho/awake');
+
+      await expect(host.page.locator('#now-title')).toHaveText('Flickermood');
+      await host.page.waitForFunction(
+        () => {
+          const list = (window as unknown as { __scWidgets?: Array<{ playCalls: number; position: number }> }).__scWidgets;
+          return Boolean(list && list.length === 1 && list[0].playCalls >= 1 && list[0].position >= 2000);
+        },
+        { timeout: 10_000 },
+      );
+
+      // 1. Track 1 finishes while visible -> post-finish rewind SEEK(0) MUST NOT pause Track 2.
+      await host.page.evaluate(() => {
+        const list = (window as unknown as { __scWidgets: Array<{ __finishLikeSoundCloud: () => void }> }).__scWidgets;
+        list[0].__finishLikeSoundCloud();
+      });
+
+      await expect(host.page.locator('#now-title')).toHaveText('Soulhack', { timeout: 10_000 });
+      await host.page.waitForFunction(
+        () => {
+          const list = (window as unknown as { __scWidgets?: Array<{ playCalls: number; pauseCalls: number; position: number }> }).__scWidgets;
+          return Boolean(list && list.length === 2 && list[1].playCalls >= 1 && list[1].position >= 2000);
+        },
+        { timeout: 10_000 },
+      );
+      await host.page.waitForTimeout(250);
+      const track2State = await host.page.evaluate(() => {
+        const list = (window as unknown as { __scWidgets: Array<{ playCalls: number; pauseCalls: number; paused: boolean }> }).__scWidgets;
+        const media = (window as unknown as { JukeboxMedia: { getState: () => { playing: boolean; engine: string } } }).JukeboxMedia.getState();
+        return { widget: list[1], media };
+      });
+      expect(track2State.widget.pauseCalls).toBe(0);
+      expect(track2State.widget.paused).toBe(false);
+      expect(track2State.media.playing).toBe(true);
+      expect(track2State.media.engine).toBe('soundcloud-iframe');
+
+      // 2. Switch to a background tab (document.hidden = true) and finish Track 2:
+      //    DRM-only Track 3 must mount its SoundCloud iframe and keep playing immediately
+      //    while hidden instead of waiting for visibilitychange.
+      await host.page.evaluate(() => {
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden?.(true);
+        const list = (window as unknown as { __scWidgets: Array<{ __finishLikeSoundCloud: () => void }> }).__scWidgets;
+        list[1].__finishLikeSoundCloud();
+      });
+
+      await expect(host.page.locator('#now-title')).toHaveText('Awake', { timeout: 10_000 });
+      await host.page.waitForFunction(
+        () => {
+          const list = (window as unknown as { __scWidgets?: Array<{ playCalls: number; position: number }> }).__scWidgets;
+          return Boolean(list && list.length === 3 && list[2].playCalls >= 1 && list[2].position >= 2000);
+        },
+        { timeout: 10_000 },
+      );
+      await host.page.waitForTimeout(250);
+      const track3State = await host.page.evaluate(() => {
+        const list = (window as unknown as { __scWidgets: Array<{ playCalls: number; pauseCalls: number; paused: boolean }> }).__scWidgets;
+        const media = (window as unknown as { JukeboxMedia: { getState: () => { playing: boolean; engine: string } } }).JukeboxMedia.getState();
+        return { hidden: document.hidden, widget: list[2], media };
+      });
+      expect(track3State.hidden).toBe(true);
+      expect(track3State.widget.pauseCalls).toBe(0);
+      expect(track3State.widget.paused).toBe(false);
+      expect(track3State.media.playing).toBe(true);
+      expect(track3State.media.engine).toBe('soundcloud-iframe');
+      expect(errors).toEqual([]);
+    } finally {
+      await closeSession(host.context);
+    }
+  });
 });

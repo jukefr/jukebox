@@ -340,6 +340,34 @@ describe('Room server HTTP error handling, socket isolation, and offline-host sa
       await emitAck(sock2, 'queue:add', { url: 'https://soundcloud.com/forss/flickermood' });
       await new Promise((r) => setTimeout(r, 150));
       expect(leakedRoomACodes).toEqual([]);
+
+      // 7. Stale playback:update carrying the previous track's itemId after playback:skip
+      //    is ignored so the next track does not pause at 0:00.
+      const roomC = await makeRoom('Dana', 'dana-user-04');
+      const sock3 = await connectSock();
+      await emitAck(sock3, 'join', { code: roomC.code, userId: 'dana-user-04', name: 'Dana' });
+      const sc1 = await emitAck(sock3, 'queue:add', { url: 'https://soundcloud.com/forss/flickermood' });
+      const sc2 = await emitAck(sock3, 'queue:add', { url: 'https://soundcloud.com/forss/soulhack' });
+      expect(sc1.ok).toBe(true);
+      expect(sc2.ok).toBe(true);
+
+      const skipRes = await emitAck(sock3, 'playback:skip', { itemId: sc1.item.id });
+      expect(skipRes.ok).toBe(true);
+
+      // Emit a stale pause from track 1 after track 2 is already nowPlaying.
+      sock3.emit('playback:update', { playing: false, position: 0, itemId: sc1.item.id });
+      await new Promise((r) => setTimeout(r, 100));
+
+      const rejoin = await emitAck(sock3, 'join', { code: roomC.code, userId: 'dana-user-04', name: 'Dana' });
+      expect(rejoin.state.nowPlaying?.id).toBe(sc2.item.id);
+      expect(rejoin.state.playback.playing).toBe(true);
+
+      // A matching itemId still updates playback normally.
+      const pausedPromise = new Promise<any>((resolve) => sock3.once('playback', resolve));
+      sock3.emit('playback:update', { playing: false, position: 12.5, itemId: sc2.item.id });
+      const paused = await pausedPromise;
+      expect(paused.playing).toBe(false);
+      expect(paused.position).toBe(12.5);
     } finally {
       for (const s of sockets) s.disconnect();
       proc.kill('SIGTERM');

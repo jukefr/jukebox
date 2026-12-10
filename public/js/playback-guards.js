@@ -159,3 +159,28 @@ export function shouldMuteOnPlayBlocked({ hidden = false, userExplicitMute = fal
   if (userExplicitMute) return true;
   return !hidden;
 }
+
+/**
+ * Decide whether a failed native media resolve should still mount the
+ * provider's official iframe while the tab is hidden (e.g. a desktop
+ * background tab).
+ *
+ * Only allow hidden iframe fallback when the proxy definitively reports that
+ * the track requires the official iframe (DRM-only SoundCloud tracks with an
+ * embedUrl, or YouTube live streams). Transient proxy/network errors and
+ * non-embeddable tracks still hold until the page returns to the foreground so
+ * a locked phone never skips songs.
+ */
+export function shouldFallbackToIframeWhileHidden({
+  provider = 'youtube',
+  reason = '',
+  hasEmbedUrl = false,
+} = {}) {
+  if (provider === 'soundcloud') {
+    return reason === 'no-transcoding' && Boolean(hasEmbedUrl);
+  }
+  if (provider === 'youtube') {
+    return reason === 'live';
+  }
+  return false;
+}

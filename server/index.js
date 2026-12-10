@@ -679,6 +679,8 @@ io.on('connection', (socket) => {
   socket.on('playback:update', (payload) => {
     const ctx = socketContext(socket);
     if (!ctx || !ctx.isHost) return;
+    const expectedItemId = typeof payload?.itemId === 'string' && payload.itemId ? payload.itemId : '';
+    if (expectedItemId && ctx.room.nowPlaying?.id !== expectedItemId) return;
     const position = Number(payload?.position);
     store.setPlayback(ctx.room, {
       playing: Boolean(payload?.playing),

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   isPrematureTrackEnd,
+  shouldFallbackToIframeWhileHidden,
   shouldIgnoreIframeEnd,
   shouldMuteOnPlayBlocked,
   shouldRecoverNativeEnd,
@@ -103,6 +104,19 @@ describe('playback guards (lock-screen anti-skip)', () => {
       expect(shouldMuteOnPlayBlocked({ hidden: true, userExplicitMute: false })).toBe(false);
       expect(shouldMuteOnPlayBlocked({ hidden: false, userExplicitMute: false })).toBe(true);
       expect(shouldMuteOnPlayBlocked({ hidden: true, userExplicitMute: true })).toBe(true);
+    });
+  });
+
+  describe('shouldFallbackToIframeWhileHidden', () => {
+    test('allows hidden iframe fallback only for definitive iframe-only tracks', () => {
+      expect(shouldFallbackToIframeWhileHidden({ provider: 'soundcloud', reason: 'no-transcoding', hasEmbedUrl: true })).toBe(true);
+      expect(shouldFallbackToIframeWhileHidden({ provider: 'soundcloud', reason: 'no-transcoding', hasEmbedUrl: false })).toBe(false);
+      expect(shouldFallbackToIframeWhileHidden({ provider: 'soundcloud', reason: 'unavailable', hasEmbedUrl: true })).toBe(false);
+      expect(shouldFallbackToIframeWhileHidden({ provider: 'soundcloud', reason: 'track-500', hasEmbedUrl: true })).toBe(false);
+      expect(shouldFallbackToIframeWhileHidden({ provider: 'soundcloud', reason: '', hasEmbedUrl: true })).toBe(false);
+      expect(shouldFallbackToIframeWhileHidden({ provider: 'youtube', reason: 'live', hasEmbedUrl: false })).toBe(true);
+      expect(shouldFallbackToIframeWhileHidden({ provider: 'youtube', reason: 'unavailable', hasEmbedUrl: false })).toBe(false);
+      expect(shouldFallbackToIframeWhileHidden({ provider: 'youtube', reason: '', hasEmbedUrl: false })).toBe(false);
     });
   });
 });
