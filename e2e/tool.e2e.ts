@@ -2561,4 +2561,1192 @@ test.describe('listening room', () => {
       await closeSession(host.context);
     }
   });
+
+  test('starts native audio unmuted on room navigation, exposes mini-mode sound prompt, auto-unmutes on gesture, and keeps guest unmuted after MediaSession pause', async ({
+    browser,
+  }) => {
+    const host = await newSession(browser);
+    const guest = await newSession(browser);
+    const errors: string[] = [];
+    host.page.on('pageerror', (e) => errors.push(`host: ${e.message}`));
+    guest.page.on('pageerror', (e) => errors.push(`guest: ${e.message}`));
+
+    const stripTestMode = async (page: Page) => {
+      await page.route('**/r/*', async (route) => {
+        const response = await route.fetch();
+        const ct = response.headers()['content-type'] || '';
+        if (!ct.includes('text/html')) {
+          await route.fulfill({ response });
+          return;
+        }
+        const body = (await response.text()).replace(/window\.__JUKEBOX_TEST__=true;/g, '');
+        await route.fulfill({ response, body });
+      });
+    };
+
+    try {
+      await stripTestMode(host.page);
+      await stripTestMode(guest.page);
+
+      // Simulate strict autoplay policy on the guest's first unmuted play() so we
+      // verify autoMuted fallback -> mini-mode #mini-sound-btn -> global gesture unmute.
+      await guest.page.addInitScript(() => {
+        const mediaSessionHandlers = new Map<string, () => void>();
+        if ('mediaSession' in navigator) {
+          const origSet = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+          navigator.mediaSession.setActionHandler = ((action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+            if (handler) mediaSessionHandlers.set(action, handler as () => void);
+            else mediaSessionHandlers.delete(action);
+            try {
+              origSet(action, handler);
+            } catch {
+              // Ignore unsupported actions.
+            }
+          }) as typeof navigator.mediaSession.setActionHandler;
+        }
+        (window as typeof window & { __msHandlers?: Map<string, () => void> }).__msHandlers = mediaSessionHandlers;
+
+        let blockFirstUnmuted = true;
+        const origPlay = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function patchedPlay(this: HTMLMediaElement) {
+          if (this.id === 'native-audio' && !this.muted && this.src.includes('/api/media/stream') && blockFirstUnmuted) {
+            blockFirstUnmuted = false;
+            return Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'));
+          }
+          return origPlay.call(this);
+        };
+      });
+
+      const code = await startRoom(host.page, 'AudibleHost');
+      await addLink(host.page, VIDEO_A);
+      await addLink(host.page, VIDEO_B);
+      await expect(host.page.locator('#now-title')).toHaveText(VIDEO_A_TITLE);
+
+      // 1. Host starts native <audio> unmuted right away (no pre-emptive mute!).
+      await host.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && audio.readyState >= 1 && !audio.muted && !audio.paused);
+      }, { timeout: 10_000 });
+
+      // Reloading the host room (zero click on the new document!) must STILL attempt
+      // unmuted playback instead of pre-emptively muting.
+      await host.page.reload();
+      await expect(host.page.locator('#conn')).toContainText('Live');
+      await host.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && audio.readyState >= 1 && !audio.muted);
+      }, { timeout: 10_000 });
+
+      // 2. Guest hits NotAllowedError on unmuted play -> auto-mutes -> enters mini-mode ->
+      //    #mini-sound-btn is visible & clickable even though #player-card is inert!
+      await joinRoom(guest.page, code, 'AutoMuteGuest');
+      await guest.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && audio.readyState >= 1 && audio.muted);
+      }, { timeout: 10_000 });
+      await expect(guest.page.locator('#sound-btn')).toBeVisible();
+
+      await guest.page.locator('#mini-btn').click();
+      // Clicking #mini-btn itself counts as a global user gesture -> auto-unmutes immediately!
+      await guest.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && !audio.muted);
+      }, { timeout: 5000 });
+      await expect(guest.page.locator('#mini-sound-btn')).toBeHidden();
+
+      // Explicit mute in mini-mode reveals #mini-sound-btn while #player-card stays inert.
+      await guest.page.locator('#mini-mute-btn').click();
+      await expect(guest.page.locator('#mini-sound-btn')).toBeVisible();
+      expect(await guest.page.evaluate(() => Boolean(document.getElementById('player-card')?.inert))).toBe(true);
+
+      // Clicking #mini-sound-btn unmutes cleanly.
+      await guest.page.locator('#mini-sound-btn').click();
+      await expect(guest.page.locator('#mini-sound-btn')).toBeHidden();
+      await guest.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && !audio.muted);
+      }, { timeout: 5000 });
+
+      // 3. Guest MediaSession pause must NOT set userExplicitMute, so MediaSession play
+      //    resumes audibly (and advancing to the next track stays unmuted).
+      await guest.page.evaluate(() => {
+        const handlers = (window as typeof window & { __msHandlers?: Map<string, () => void> }).__msHandlers;
+        handlers?.get('pause')?.();
+      });
+      await guest.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && audio.paused && !audio.muted);
+      }, { timeout: 5000 });
+
+      await guest.page.evaluate(() => {
+        const handlers = (window as typeof window & { __msHandlers?: Map<string, () => void> }).__msHandlers;
+        handlers?.get('play')?.();
+      });
+      await guest.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && !audio.paused && !audio.muted);
+      }, { timeout: 5000 });
+
+      expect(errors).toEqual([]);
+    } finally {
+      await closeSession(host.context);
+      await closeSession(guest.context);
+    }
+  });
+
+  test('preserves warm iframes across mixed queues, guards YouTube switch/errors/buffering, and advances hidden SoundCloud Go+ 30s previews', async ({
+    browser,
+  }) => {
+    const host = await newSession(browser);
+    const errors: string[] = [];
+    host.page.on('pageerror', (e) => errors.push(e.message));
+
+    try {
+      await host.page.route('**/r/*', async (route) => {
+        const response = await route.fetch();
+        const ct = response.headers()['content-type'] || '';
+        if (!ct.includes('text/html')) {
+          await route.fulfill({ response });
+          return;
+        }
+        const body = (await response.text()).replace(/window\.__JUKEBOX_TEST__=true;/g, '');
+        await route.fulfill({ response, body });
+      });
+
+      // DRM-only SoundCloud for SC tracks; native proxy for VIDEO_A & YT_FALLBACK; iframe for VIDEO_B, YT_C & YT_D.
+      const YT_C = 'https://www.youtube.com/watch?v=ytpl0000001';
+      const YT_D = 'https://www.youtube.com/watch?v=ytpl0000002';
+      const YT_FALLBACK = 'https://www.youtube.com/watch?v=ytpl0000003';
+      await host.page.route('**/api/media/resolve*', async (route) => {
+        const url = new URL(route.request().url());
+        const provider = url.searchParams.get('provider') || '';
+        const id = url.searchParams.get('id') || '';
+        if (provider === 'soundcloud') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ ok: false, fallback: 'iframe', reason: 'no-transcoding' }),
+          });
+          return;
+        }
+        if (provider === 'youtube' && (id === 'dQw4w9WgXcQ' || id === 'ytpl0000001' || id === 'ytpl0000002')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ ok: false, fallback: 'iframe', reason: 'live' }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+
+      await host.page.route('https://w.soundcloud.com/player/**', async (route) => {
+        await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
+      });
+
+      await host.page.addInitScript(() => {
+        let forcedHidden = false;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => forcedHidden });
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden = (v: boolean) => {
+          forcedHidden = v;
+          document.dispatchEvent(new Event('visibilitychange'));
+        };
+
+        // Stub SoundCloud Widget supporting Go+ SNIP preview + pre-finish rewind seek.
+        type ScFn = (payload?: unknown) => void;
+        const scWidgets: Array<Record<string, unknown>> = [];
+        const Events = {
+          READY: 'ready',
+          PLAY: 'play',
+          PAUSE: 'pause',
+          PLAY_PROGRESS: 'playProgress',
+          SEEK: 'seek',
+          FINISH: 'finish',
+          ERROR: 'error',
+        };
+        const Widget = (iframe: HTMLIFrameElement) => {
+          const handlers = new Map<string, ScFn[]>();
+          const emit = (ev: string, payload?: unknown) => {
+            for (const fn of handlers.get(ev) || []) fn(payload);
+          };
+          const inst = {
+            iframe,
+            loadCalls: [] as string[],
+            volumes: [] as number[],
+            paused: true,
+            position: 0,
+            duration: 180_000,
+            policy: 'ALLOW',
+            bind(ev: string, fn: ScFn) {
+              const list = handlers.get(ev) || [];
+              list.push(fn);
+              handlers.set(ev, list);
+            },
+            load(url: string, opts?: { callback?: () => void }) {
+              this.loadCalls.push(url);
+              this.paused = true;
+              this.position = 0;
+              this.policy = url.includes('100002') ? 'SNIP' : 'ALLOW';
+              this.duration = 180_000;
+              setTimeout(() => opts?.callback?.(), 10);
+            },
+            play() {
+              this.paused = false;
+              emit(Events.PLAY, { currentPosition: this.position, relativePosition: 0 });
+              setTimeout(() => {
+                if (this.paused) return;
+                this.position = 3000;
+                emit(Events.PLAY_PROGRESS, { currentPosition: 3000, relativePosition: 3000 / this.duration });
+              }, 15);
+            },
+            pause() {
+              this.paused = true;
+              emit(Events.PAUSE, { currentPosition: this.position, relativePosition: this.position / this.duration });
+            },
+            seekTo(ms: number) {
+              this.position = ms;
+              emit(Events.SEEK, { currentPosition: ms, relativePosition: ms / this.duration });
+            },
+            setVolume(vol: number) {
+              this.volumes.push(vol);
+            },
+            getDuration(cb: (ms: number) => void) {
+              setTimeout(() => cb(this.duration), 5);
+            },
+            getCurrentSound(cb: (s: { policy: string; duration: number; full_duration: number }) => void) {
+              setTimeout(() => cb({
+                policy: this.policy,
+                duration: this.policy === 'SNIP' ? 30_000 : this.duration,
+                full_duration: this.duration,
+              }), 5);
+            },
+            getPosition(cb: (ms: number) => void) {
+              const p = this.position;
+              setTimeout(() => cb(p), 5);
+            },
+            __finishNormal() {
+              this.position = this.duration;
+              this.paused = true;
+              emit(Events.PAUSE, { currentPosition: this.duration, relativePosition: 1 });
+              // Pre-finish rewind SEEK(0) before FINISH must NOT pause the room!
+              this.position = 0;
+              emit(Events.SEEK, { currentPosition: 0, relativePosition: 0 });
+              setTimeout(() => {
+                emit(Events.FINISH, { currentPosition: this.duration, relativePosition: 1 });
+              }, 20);
+            },
+            __finishGoPlusPreview30s() {
+              this.position = 30_000;
+              this.paused = true;
+              emit(Events.PLAY_PROGRESS, { currentPosition: 30_000, relativePosition: 1 });
+              emit(Events.PAUSE, { currentPosition: 30_000, relativePosition: 1 });
+              emit(Events.FINISH, { currentPosition: 30_000, relativePosition: 1 });
+            },
+          };
+          scWidgets.push(inst);
+          setTimeout(() => emit(Events.READY), 10);
+          return inst;
+        };
+        (Widget as unknown as { Events: typeof Events }).Events = Events;
+        (window as unknown as { SC: { Widget: typeof Widget }; __scWidgets: unknown[] }).SC = { Widget };
+        (window as unknown as { __scWidgets: unknown[] }).__scWidgets = scWidgets;
+
+        // Stub YouTube IFrame API to verify mute:0, stale video_id filtering on reuse, and pre-ready errors.
+        const ytPlayers: Array<Record<string, unknown>> = [];
+        class FakeYTPlayer {
+          iframe: HTMLIFrameElement;
+          playerVars: Record<string, unknown>;
+          events: Record<string, (ev?: unknown) => void>;
+          videoId: string;
+          state = -1;
+          muted: boolean;
+          loadCalls: string[] = [];
+          muteCalls = 0;
+          currentTime = 0;
+          duration = 120;
+
+          constructor(mountId: string, opts: { videoId: string; playerVars: Record<string, unknown>; events: Record<string, (ev?: unknown) => void> }) {
+            this.videoId = opts.videoId;
+            this.playerVars = opts.playerVars;
+            this.events = opts.events;
+            this.muted = opts.playerVars.mute === 1;
+            const mount = document.getElementById(mountId);
+            this.iframe = document.createElement('iframe');
+            mount?.replaceWith(this.iframe);
+            ytPlayers.push(this as unknown as Record<string, unknown>);
+            if (opts.videoId === 'ytpl0000002') {
+              // Emit pre-ready permanent error 100 BEFORE onReady ever fires!
+              setTimeout(() => this.events.onError?.({ data: 100 }), 15);
+            } else {
+              setTimeout(() => this.events.onReady?.(), 15);
+            }
+          }
+          getVideoData() {
+            return { video_id: this.videoId, isLive: false };
+          }
+          getPlayerState() {
+            return this.state;
+          }
+          getCurrentTime() {
+            return this.currentTime;
+          }
+          getDuration() {
+            return this.duration;
+          }
+          isMuted() {
+            return this.muted;
+          }
+          mute() {
+            this.muted = true;
+            this.muteCalls += 1;
+          }
+          unMute() {
+            this.muted = false;
+          }
+          setVolume() {}
+          seekTo(t: number) {
+            this.currentTime = t;
+          }
+          playVideo() {
+            this.state = 1;
+            this.events.onStateChange?.({ data: 1 });
+          }
+          pauseVideo() {
+            this.state = 2;
+            this.events.onStateChange?.({ data: 2 });
+          }
+          loadVideoById(arg: { videoId: string }) {
+            const oldId = this.videoId;
+            this.loadCalls.push(arg.videoId);
+            // Fire stale Track 1 PAUSED(2) & ENDED(0) BEFORE switching videoId!
+            this.state = 2;
+            this.events.onStateChange?.({ data: 2 });
+            this.state = 0;
+            this.events.onStateChange?.({ data: 0 });
+            setTimeout(() => {
+              if (oldId === this.videoId) {
+                this.videoId = arg.videoId;
+                this.currentTime = 0;
+                // Stay in BUFFERING(3) past the 1500ms autoplay nudge window so M3's
+                // buffering-safe nudge check is proven not to mute an unmuted track.
+                this.state = 3;
+                this.events.onStateChange?.({ data: 3 });
+                setTimeout(() => {
+                  if (this.videoId === arg.videoId) {
+                    this.state = 1;
+                    this.events.onStateChange?.({ data: 1 });
+                  }
+                }, 1700);
+              }
+            }, 25);
+          }
+          cueVideoById(arg: { videoId: string }) {
+            this.videoId = arg.videoId;
+            this.state = 5;
+          }
+          destroy() {
+            this.iframe.remove();
+          }
+        }
+        (window as unknown as { YT: { Player: typeof FakeYTPlayer }; __ytPlayers: unknown[] }).YT = { Player: FakeYTPlayer };
+        (window as unknown as { __ytPlayers: unknown[] }).__ytPlayers = ytPlayers;
+      });
+
+      await startRoom(host.page, 'MixedHost');
+      // Mixed queue: DRM SC 1 -> Native YT (VIDEO_A) -> DRM SC 2 (Go+ 30s preview) -> YT iframe 1 -> YT iframe 2
+      await addLink(host.page, 'https://soundcloud.com/forss/flickermood');
+      await addLink(host.page, VIDEO_A);
+      await addLink(host.page, 'https://soundcloud.com/forss/soulhack');
+      await addLink(host.page, VIDEO_B);
+      await addLink(host.page, YT_C);
+
+      await expect(host.page.locator('#now-title')).toHaveText('Flickermood');
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __scWidgets?: Array<{ position: number; volumes: number[] }> }).__scWidgets;
+        return Boolean(list && list.length === 1 && list[0].position >= 2500);
+      }, { timeout: 10_000 });
+
+      // SoundCloud starts unmuted (volume 100, never 0 before play!).
+      const scInitialVols = await host.page.evaluate(
+        () => (window as unknown as { __scWidgets: Array<{ volumes: number[] }> }).__scWidgets[0].volumes,
+      );
+      expect(scInitialVols[0]).toBe(100);
+
+      // 1. DRM SC 1 finishes (with pre-finish rewind SEEK(0)) -> transitions to Native YT (VIDEO_A)
+      //    while KEEPING the warm SoundCloud iframe parked because DRM SC 2 is queued!
+      await host.page.evaluate(() => {
+        (window as unknown as { __scWidgets: Array<{ __finishNormal: () => void }> }).__scWidgets[0].__finishNormal();
+      });
+      await expect(host.page.locator('#now-title')).toHaveText(VIDEO_A_TITLE, { timeout: 10_000 });
+      await host.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(
+          audio
+          && audio.readyState >= 1
+          && document.querySelectorAll('#soundcloud-host iframe').length === 1,
+        );
+      }, { timeout: 10_000 });
+
+      // 2. Hide tab (document.hidden = true) and finish Native YT -> DRM SC 2 MUST reuse the
+      //    SAME warm SoundCloud iframe (widgetCount === 1, sameIframe === true)!
+      await host.page.evaluate(() => {
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden?.(true);
+        const audio = document.getElementById('native-audio') as HTMLAudioElement;
+        audio.currentTime = Math.max(0, audio.duration - 0.05);
+        audio.dispatchEvent(new Event('play'));
+        audio.dispatchEvent(new Event('ended'));
+      });
+      await expect(host.page.locator('#now-title')).toHaveText('Soulhack', { timeout: 10_000 });
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __scWidgets?: Array<{ loadCalls: string[]; position: number }> }).__scWidgets;
+        return Boolean(list && list.length === 1 && list[0].loadCalls.length === 1 && list[0].position >= 2500);
+      }, { timeout: 10_000 });
+
+      // 3. While STILL hidden, DRM SC 2 (Go+ SNIP 30s preview) ends at 30s -> advances cleanly to YT iframe 1!
+      await host.page.evaluate(() => {
+        (window as unknown as { __scWidgets: Array<{ __finishGoPlusPreview30s: () => void }> }).__scWidgets[0].__finishGoPlusPreview30s();
+      });
+      await expect(host.page.locator('#now-title')).toHaveText(VIDEO_B_TITLE, { timeout: 10_000 });
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __ytPlayers?: Array<{ state: number; videoId: string }> }).__ytPlayers;
+        return Boolean(list && list.length === 1 && list[0].videoId === 'dQw4w9WgXcQ' && list[0].state === 1);
+      }, { timeout: 10_000 });
+
+      // YouTube iframe was constructed with mute: 0 and stayed unmuted (M3)!
+      const yt1Meta = await host.page.evaluate(() => {
+        const p = (window as unknown as { __ytPlayers: Array<{ playerVars: { mute: number }; muted: boolean; muteCalls: number }> }).__ytPlayers[0];
+        return { initMute: p.playerVars.mute, muted: p.muted, muteCalls: p.muteCalls };
+      });
+      expect(yt1Meta.initMute).toBe(0);
+      expect(yt1Meta.muted).toBe(false);
+      expect(yt1Meta.muteCalls).toBe(0);
+
+      // 4. Advance YT iframe 1 -> YT iframe 2: reuses warm YT player, ignores stale Track 1
+      //    PAUSED(2) & ENDED(0) during loadVideoById() (P2), AND does not mute during 1.7s BUFFERING (M3)!
+      await host.page.evaluate(() => {
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden?.(false);
+        const p = (window as unknown as { __ytPlayers: Array<{ currentTime: number; duration: number; state: number; events: { onStateChange: (e: { data: number }) => void } }> }).__ytPlayers[0];
+        p.currentTime = p.duration;
+        p.state = 0;
+        p.events.onStateChange({ data: 0 });
+      });
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __ytPlayers?: Array<{ videoId: string; state: number; loadCalls: string[] }> }).__ytPlayers;
+        return Boolean(list && list.length === 1 && list[0].videoId === 'ytpl0000001' && list[0].state === 1);
+      }, { timeout: 10_000 });
+      const yt2State = await host.page.evaluate(() => {
+        const media = (window as unknown as { JukeboxMedia: { getState: () => { playing: boolean; sourceId: string } } }).JukeboxMedia.getState();
+        const p = (window as unknown as { __ytPlayers: Array<{ muted: boolean; muteCalls: number }> }).__ytPlayers[0];
+        return { ...media, muted: p.muted, muteCalls: p.muteCalls };
+      });
+      expect(yt2State.sourceId).toBe('ytpl0000001');
+      expect(yt2State.playing).toBe(true);
+      expect(yt2State.muted).toBe(false);
+      expect(yt2State.muteCalls).toBe(0);
+
+      // 5. Return to a native track with no YouTube tracks left -> tears down warm YT iframe,
+      //    then advance to a cold YouTube track that emits permanent error 100 BEFORE onReady ->
+      //    pre-ready onError is NOT dropped and auto-skips cleanly to Starlight Exit (P14)!
+      await addLink(host.page, VIDEO_A);
+      await host.page.locator('#skip-btn').click();
+      await expect(host.page.locator('#now-title')).toHaveText(VIDEO_A_TITLE, { timeout: 10_000 });
+      await host.page.waitForFunction(
+        () => document.querySelectorAll('#youtube-player iframe').length === 0,
+        { timeout: 10_000 },
+      );
+
+      await addLink(host.page, YT_D);
+      await addLink(host.page, YT_FALLBACK);
+      // Allow the 4s post-visibility grace window from step 4 to elapse so permanent
+      // YouTube error 100 is evaluated in a steady foreground state.
+      await host.page.waitForTimeout(2600);
+      await host.page.locator('#skip-btn').click();
+      await expect(host.page.locator('#now-title')).toHaveText('Starlight Exit', { timeout: 10_000 });
+      await host.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && audio.readyState >= 1 && audio.src.includes('ytpl0000003'));
+      }, { timeout: 10_000 });
+
+      expect(errors).toEqual([]);
+    } finally {
+      await closeSession(host.context);
+    }
+  });
+
+  test('protects background playback from OS hidden pauses, PiP dismiss, guest ended-replay, and recovers on online event', async ({
+    browser,
+  }) => {
+    const host = await newSession(browser);
+    const guest = await newSession(browser);
+    const errors: string[] = [];
+    host.page.on('pageerror', (e) => errors.push(`host: ${e.message}`));
+    guest.page.on('pageerror', (e) => errors.push(`guest: ${e.message}`));
+
+    const stripTestMode = async (page: Page) => {
+      await page.route('**/r/*', async (route) => {
+        const response = await route.fetch();
+        const ct = response.headers()['content-type'] || '';
+        if (!ct.includes('text/html')) {
+          await route.fulfill({ response });
+          return;
+        }
+        const body = (await response.text()).replace(/window\.__JUKEBOX_TEST__=true;/g, '');
+        await route.fulfill({ response, body });
+      });
+    };
+
+    try {
+      await stripTestMode(host.page);
+      await stripTestMode(guest.page);
+
+      let failHostResolve = false;
+      await host.page.route('**/api/media/resolve*', async (route) => {
+        if (failHostResolve) {
+          await route.fulfill({
+            status: 502,
+            contentType: 'application/json',
+            body: JSON.stringify({ ok: false, fallback: 'iframe' }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+
+      await host.page.addInitScript(() => {
+        let forcedHidden = false;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => forcedHidden });
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden = (v: boolean) => {
+          forcedHidden = v;
+          document.dispatchEvent(new Event('visibilitychange'));
+        };
+      });
+
+      const code = await startRoom(host.page, 'BgHost');
+      await joinRoom(guest.page, code, 'BgGuest');
+      await addLink(host.page, VIDEO_A);
+
+      await host.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && audio.readyState >= 1 && !audio.paused);
+      }, { timeout: 10_000 });
+      await guest.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && audio.readyState >= 1 && !audio.paused);
+      }, { timeout: 10_000 });
+
+      // Keep the 4s fixture WAV from hitting natural end while steps 1-3 exercise
+      // hidden pause, PiP dismiss, and guest ended-track sync on Track 1.
+      await host.page.evaluate(() => {
+        const holdTimer = setInterval(() => {
+          const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+          if (audio && !audio.paused && audio.currentTime > 2.8) {
+            audio.currentTime = 1.5;
+          }
+        }, 400);
+        (window as typeof window & { __holdTimer?: ReturnType<typeof setInterval> }).__holdTimer = holdTimer;
+      });
+
+      // 1. Host non-user OS pause while document.hidden === true MUST NOT broadcast pause to guest!
+      await host.page.evaluate(() => {
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden?.(true);
+        const audio = document.getElementById('native-audio') as HTMLAudioElement;
+        audio.dispatchEvent(new Event('playing'));
+        audio.pause();
+      });
+      await guest.page.waitForTimeout(450);
+      const guestStillPlaying = await guest.page.evaluate(() => {
+        const state = (window as unknown as { JukeboxMedia: { getState: () => { playing: boolean } } }).JukeboxMedia.getState();
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return { roomPlaying: state.playing, audioPaused: Boolean(audio?.paused) };
+      });
+      expect(guestStillPlaying.roomPlaying).toBe(true);
+      expect(guestStillPlaying.audioPaused).toBe(false);
+
+      // Returning host to visible resumes host audio automatically (P6).
+      await host.page.evaluate(() => {
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden?.(false);
+      });
+      await host.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && !audio.paused);
+      }, { timeout: 5000 });
+
+      // 2. Dismissing PiP (video pause immediately followed by leavepictureinpicture) MUST NOT
+      //    pause the room!
+      await host.page.evaluate(() => {
+        const pipVideo = document.getElementById('pip-video') as HTMLVideoElement;
+        let inPip: Element | null = pipVideo;
+        Object.defineProperty(document, 'pictureInPictureElement', {
+          configurable: true,
+          get: () => inPip,
+        });
+        pipVideo.dispatchEvent(new Event('enterpictureinpicture'));
+        pipVideo.dispatchEvent(new Event('pause'));
+        setTimeout(() => {
+          inPip = null;
+          pipVideo.dispatchEvent(new Event('leavepictureinpicture'));
+        }, 30);
+      });
+      await host.page.waitForTimeout(300);
+      const afterPipDismiss = await host.page.evaluate(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        const state = (window as unknown as { JukeboxMedia: { getState: () => { playing: boolean } } }).JukeboxMedia.getState();
+        return { roomPlaying: state.playing, audioPaused: Boolean(audio?.paused) };
+      });
+      expect(afterPipDismiss.roomPlaying).toBe(true);
+      expect(afterPipDismiss.audioPaused).toBe(false);
+
+      // 3. Guest whose track naturally ended (audio.ended === true) waiting for host advance
+      //    must NOT rewind & replay Track 1 on applyRemotePlayback ticks (P7).
+      const guestReplayedAfterEnd = await guest.page.evaluate(async () => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement;
+        let playCalls = 0;
+        const origPlay = audio.play.bind(audio);
+        audio.play = () => {
+          playCalls += 1;
+          return origPlay();
+        };
+        Object.defineProperty(audio, 'ended', { configurable: true, get: () => true });
+        Object.defineProperty(audio, 'paused', { configurable: true, get: () => true });
+        await new Promise((r) => setTimeout(r, 3800));
+        delete (audio as unknown as Record<string, unknown>).ended;
+        delete (audio as unknown as Record<string, unknown>).paused;
+        audio.play = origPlay;
+        return playCalls;
+      });
+      expect(guestReplayedAfterEnd).toBe(0);
+      await expect(host.page.locator('#now-title')).toHaveText(VIDEO_A_TITLE);
+
+      // 4. Queued track end keeps navigator.mediaSession.playbackState === 'playing' (P5),
+      //    and hidden resolve outage recovers automatically on window 'online' WITHOUT unlocking (P3+P8)!
+      failHostResolve = true;
+      await addLink(host.page, VIDEO_B);
+      const msStateOnEnd = await host.page.evaluate(() => {
+        const win = window as typeof window & {
+          __holdTimer?: ReturnType<typeof setInterval>;
+          __setHidden?: (v: boolean) => void;
+        };
+        if (win.__holdTimer) {
+          clearInterval(win.__holdTimer);
+          win.__holdTimer = undefined;
+        }
+        win.__setHidden?.(true);
+        const audio = document.getElementById('native-audio') as HTMLAudioElement;
+        audio.currentTime = Math.max(0, audio.duration - 0.05);
+        audio.dispatchEvent(new Event('playing'));
+        audio.dispatchEvent(new Event('ended'));
+        return navigator.mediaSession?.playbackState || 'playing';
+      });
+      expect(msStateOnEnd).toBe('playing');
+      await expect(host.page.locator('#now-title')).toHaveText(VIDEO_B_TITLE, { timeout: 10_000 });
+      // Wait for initial hidden backoff retries to park during the outage.
+      await host.page.waitForTimeout(3400);
+      const parkedSrc = await host.page.evaluate(
+        () => (document.getElementById('native-audio') as HTMLAudioElement | null)?.src || '',
+      );
+      expect(parkedSrc).not.toContain('dQw4w9WgXcQ');
+
+      // Network comes back online while STILL hidden -> recovers Track B immediately!
+      failHostResolve = false;
+      await host.page.evaluate(() => {
+        window.dispatchEvent(new Event('online'));
+      });
+      await host.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(document.hidden && audio && audio.readyState >= 1 && audio.src.includes('dQw4w9WgXcQ'));
+      }, { timeout: 10_000 });
+
+      expect(errors).toEqual([]);
+    } finally {
+      await closeSession(host.context);
+      await closeSession(guest.context);
+    }
+  });
+
+  test('silences parked SoundCloud ghost plays, keeps YouTube nudge unmutable across tracks, preserves playing YT across hidden pause resume, and guards guest online/post-unlock/video-click paths', async ({
+    browser,
+  }) => {
+    const host = await newSession(browser);
+    const guest = await newSession(browser);
+    const errors: string[] = [];
+    host.page.on('pageerror', (e) => errors.push(`host: ${e.message}`));
+    guest.page.on('pageerror', (e) => errors.push(`guest: ${e.message}`));
+
+    const stripTestMode = async (page: Page) => {
+      await page.route('**/r/*', async (route) => {
+        const response = await route.fetch();
+        const ct = response.headers()['content-type'] || '';
+        if (!ct.includes('text/html')) {
+          await route.fulfill({ response });
+          return;
+        }
+        const body = (await response.text()).replace(/window\.__JUKEBOX_TEST__=true;/g, '');
+        await route.fulfill({ response, body });
+      });
+    };
+
+    try {
+      await stripTestMode(host.page);
+      await stripTestMode(guest.page);
+
+      await host.page.route('**/api/media/resolve*', async (route) => {
+        const url = new URL(route.request().url());
+        const provider = url.searchParams.get('provider') || '';
+        const id = url.searchParams.get('id') || '';
+        if (provider === 'soundcloud') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ ok: false, fallback: 'iframe', reason: 'no-transcoding' }),
+          });
+          return;
+        }
+        if (provider === 'youtube' && id === 'dQw4w9WgXcQ') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ ok: false, fallback: 'iframe', reason: 'live' }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+
+      await host.page.route('https://w.soundcloud.com/player/**', async (route) => {
+        await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
+      });
+
+      await host.page.addInitScript(() => {
+        let forcedHidden = false;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => forcedHidden });
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden = (v: boolean) => {
+          forcedHidden = v;
+          document.dispatchEvent(new Event('visibilitychange'));
+        };
+
+        let blockNextNativeUnmuted = false;
+        (window as typeof window & { __blockNextNativeUnmuted?: () => void }).__blockNextNativeUnmuted = () => {
+          blockNextNativeUnmuted = true;
+        };
+        const origPlay = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function patchedPlay(this: HTMLMediaElement) {
+          if (this.id === 'native-audio' && !this.muted && this.src.includes('/api/media/stream') && blockNextNativeUnmuted) {
+            blockNextNativeUnmuted = false;
+            return Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'));
+          }
+          return origPlay.call(this);
+        };
+
+        // Stub SoundCloud Widget that can emit a ghost PLAY while parked.
+        type ScFn = (payload?: unknown) => void;
+        const scWidgets: Array<Record<string, unknown>> = [];
+        const Events = {
+          READY: 'ready',
+          PLAY: 'play',
+          PAUSE: 'pause',
+          PLAY_PROGRESS: 'playProgress',
+          SEEK: 'seek',
+          FINISH: 'finish',
+          ERROR: 'error',
+        };
+        const Widget = (iframe: HTMLIFrameElement) => {
+          const handlers = new Map<string, ScFn[]>();
+          const emit = (ev: string, payload?: unknown) => {
+            for (const fn of handlers.get(ev) || []) fn(payload);
+          };
+          const inst = {
+            iframe,
+            paused: true,
+            pauseCalls: 0,
+            position: 0,
+            duration: 180_000,
+            bind(ev: string, fn: ScFn) {
+              const list = handlers.get(ev) || [];
+              list.push(fn);
+              handlers.set(ev, list);
+            },
+            load(_url: string, opts?: { callback?: () => void }) {
+              this.paused = true;
+              this.position = 0;
+              setTimeout(() => opts?.callback?.(), 10);
+            },
+            play() {
+              this.paused = false;
+              emit(Events.PLAY, { currentPosition: this.position, relativePosition: 0 });
+              setTimeout(() => {
+                if (this.paused) return;
+                this.position = 3000;
+                emit(Events.PLAY_PROGRESS, { currentPosition: 3000, relativePosition: 3000 / this.duration });
+              }, 15);
+            },
+            pause() {
+              this.paused = true;
+              this.pauseCalls += 1;
+              emit(Events.PAUSE, { currentPosition: this.position, relativePosition: this.position / this.duration });
+            },
+            seekTo(ms: number) {
+              this.position = ms;
+            },
+            setVolume() {},
+            getDuration(cb: (ms: number) => void) {
+              setTimeout(() => cb(this.duration), 5);
+            },
+            getPosition(cb: (ms: number) => void) {
+              setTimeout(() => cb(this.position), 5);
+            },
+            __emitGhostPlay() {
+              this.paused = false;
+              emit(Events.PLAY, { currentPosition: 5000, relativePosition: 0.05 });
+            },
+          };
+          scWidgets.push(inst);
+          setTimeout(() => emit(Events.READY), 10);
+          return inst;
+        };
+        (Widget as unknown as { Events: typeof Events }).Events = Events;
+        (window as unknown as { SC: { Widget: typeof Widget }; __scWidgets: unknown[] }).SC = { Widget };
+        (window as unknown as { __scWidgets: unknown[] }).__scWidgets = scWidgets;
+
+        // Stub YouTube Player that blocks initial unmuted playVideo() so the 1.5s autoplay nudge
+        // fires mute() + playVideo() (testing Bug 3), and then resumes on hidden pause (Bug 5).
+        const ytPlayers: Array<Record<string, unknown>> = [];
+        class FakeYTPlayer {
+          iframe: HTMLIFrameElement;
+          events: Record<string, (ev?: unknown) => void>;
+          videoId: string;
+          state = -1;
+          muted: boolean;
+          destroyCalls = 0;
+          playVideoCalls = 0;
+          loadVideoByIdCalls = 0;
+          playMode: 'normal' | 'slow-resume' | 'stuck' = 'normal';
+          refuseInitialUnmuted: boolean;
+          currentTime = 0;
+          duration = 120;
+
+          constructor(mountId: string, opts: { videoId: string; playerVars: Record<string, unknown>; events: Record<string, (ev?: unknown) => void> }) {
+            this.videoId = opts.videoId;
+            this.events = opts.events;
+            this.muted = opts.playerVars.mute === 1;
+            const mount = document.getElementById(mountId);
+            this.iframe = document.createElement('iframe');
+            mount?.replaceWith(this.iframe);
+            ytPlayers.push(this as unknown as Record<string, unknown>);
+            // Only the initial player refuses unmuted autoplay (for Step 4);
+            // rebuilt players after lock recovery resume unmuted cleanly.
+            this.refuseInitialUnmuted = ytPlayers.length === 1;
+            setTimeout(() => this.events.onReady?.(), 15);
+          }
+          getVideoData() {
+            return { video_id: this.videoId, isLive: false };
+          }
+          getPlayerState() {
+            return this.state;
+          }
+          getCurrentTime() {
+            return this.currentTime;
+          }
+          getDuration() {
+            return this.duration;
+          }
+          isMuted() {
+            return this.muted;
+          }
+          mute() {
+            this.muted = true;
+          }
+          unMute() {
+            this.muted = false;
+          }
+          setVolume() {}
+          seekTo(t: number) {
+            this.currentTime = t;
+          }
+          playVideo() {
+            this.playVideoCalls += 1;
+            // Refuse initial unmuted autoplay so scheduleYouTubeAutoplayNudge fires at 1.5s!
+            if (this.refuseInitialUnmuted && !this.muted && this.state === -1) {
+              this.state = 5;
+              return;
+            }
+            if (this.playMode === 'stuck') {
+              return;
+            }
+            if (this.playMode === 'slow-resume') {
+              this.playMode = 'normal';
+              setTimeout(() => {
+                this.state = 3;
+                this.events.onStateChange?.({ data: 3 });
+              }, 500);
+              setTimeout(() => {
+                this.state = 1;
+                this.events.onStateChange?.({ data: 1 });
+              }, 750);
+              return;
+            }
+            this.state = 1;
+            this.events.onStateChange?.({ data: 1 });
+          }
+          pauseVideo() {
+            this.state = 2;
+            this.events.onStateChange?.({ data: 2 });
+          }
+          loadVideoById(arg: { videoId: string }) {
+            this.loadVideoByIdCalls += 1;
+            this.videoId = arg.videoId;
+            this.state = 1;
+            this.events.onStateChange?.({ data: 1 });
+          }
+          cueVideoById(arg: { videoId: string }) {
+            this.videoId = arg.videoId;
+            this.state = 5;
+          }
+          destroy() {
+            this.destroyCalls += 1;
+            this.iframe.remove();
+          }
+          __emitHiddenPause() {
+            this.state = 2;
+            this.events.onStateChange?.({ data: 2 });
+          }
+          __emitPostUnlockPause(mode: 'slow-resume' | 'stuck') {
+            this.playMode = mode;
+            this.state = 2;
+            this.events.onStateChange?.({ data: 2 });
+          }
+        }
+        (window as unknown as { YT: { Player: typeof FakeYTPlayer }; __ytPlayers: unknown[] }).YT = { Player: FakeYTPlayer };
+        (window as unknown as { __ytPlayers: unknown[] }).__ytPlayers = ytPlayers;
+      });
+
+      await guest.page.addInitScript(() => {
+        let forcedHidden = false;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => forcedHidden });
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden = (v: boolean) => {
+          forcedHidden = v;
+          document.dispatchEvent(new Event('visibilitychange'));
+        };
+      });
+
+      const code = await startRoom(host.page, 'AuditHost');
+      // Queue: DRM SC 1 -> Native YT (VIDEO_A) -> DRM SC 2 (keeps SC parked during VIDEO_A!) -> YT iframe (VIDEO_B) -> Native YT (ytpl0000003)
+      await addLink(host.page, 'https://soundcloud.com/forss/flickermood');
+      await addLink(host.page, VIDEO_A);
+      await addLink(host.page, 'https://soundcloud.com/forss/soulhack');
+      await addLink(host.page, VIDEO_B);
+      await addLink(host.page, 'https://www.youtube.com/watch?v=ytpl0000003');
+
+      await expect(host.page.locator('#now-title')).toHaveText('Flickermood');
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __scWidgets?: Array<{ position: number }> }).__scWidgets;
+        return Boolean(list && list.length === 1 && list[0].position >= 2500);
+      }, { timeout: 10_000 });
+
+      // Skip to VIDEO_A (native) -> SC iframe stays parked because Soulhack is queued.
+      await host.page.locator('#skip-btn').click();
+      await expect(host.page.locator('#now-title')).toHaveText(VIDEO_A_TITLE, { timeout: 10_000 });
+      await host.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && audio.readyState >= 1 && !audio.paused);
+      }, { timeout: 10_000 });
+
+      // 1. Parked SoundCloud widget emits a ghost PLAY -> MUST immediately be paused (Bug 4)!
+      const ghostSilenced = await host.page.evaluate(() => {
+        const w = (window as unknown as {
+          __scWidgets: Array<{ paused: boolean; pauseCalls: number; __emitGhostPlay: () => void }>;
+        }).__scWidgets[0];
+        const before = w.pauseCalls;
+        w.__emitGhostPlay();
+        return { paused: w.paused, delta: w.pauseCalls - before };
+      });
+      expect(ghostSilenced.paused).toBe(true);
+      expect(ghostSilenced.delta).toBeGreaterThanOrEqual(1);
+
+      // Join guest on Native VIDEO_A to test Bug 6 (guest 'online' while ended) and Bug 8 (post-unlock pause).
+      await joinRoom(guest.page, code, 'AuditGuest');
+      await guest.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && audio.readyState >= 1 && !audio.paused);
+      }, { timeout: 10_000 });
+
+      // Keep VIDEO_A from naturally ending on host while testing guest paths.
+      await host.page.evaluate(() => {
+        const t = setInterval(() => {
+          const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+          if (audio && !audio.paused && audio.currentTime > 2.6) audio.currentTime = 1.2;
+        }, 350);
+        (window as typeof window & { __holdTimer?: ReturnType<typeof setInterval> }).__holdTimer = t;
+      });
+
+      // 2. Guest 'online' event while audio.ended === true MUST NOT call audio.play() (Bug 6)!
+      const guestOnlinePlayCalls = await guest.page.evaluate(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement;
+        let calls = 0;
+        const origPlay = audio.play.bind(audio);
+        audio.play = () => {
+          calls += 1;
+          return origPlay();
+        };
+        Object.defineProperty(audio, 'ended', { configurable: true, get: () => true });
+        Object.defineProperty(audio, 'paused', { configurable: true, get: () => true });
+        window.dispatchEvent(new Event('online'));
+        delete (audio as unknown as Record<string, unknown>).ended;
+        delete (audio as unknown as Record<string, unknown>).paused;
+        audio.play = origPlay;
+        return calls;
+      });
+      expect(guestOnlinePlayCalls).toBe(0);
+
+      // 3. Guest queued OS pause right after unlock (isRecentlyHidden) MUST NOT lock guestLocalPause = true (Bug 8)!
+      await guest.page.evaluate(() => {
+        const win = window as typeof window & { __setHidden?: (v: boolean) => void };
+        win.__setHidden?.(true);
+        win.__setHidden?.(false);
+        const audio = document.getElementById('native-audio') as HTMLAudioElement;
+        audio.pause();
+      });
+      // Next periodic sync (<= 4s) must automatically resume the guest instead of staying locally paused!
+      await guest.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && !audio.paused);
+      }, { timeout: 6000 });
+
+      // 4. Advance to YouTube iframe (VIDEO_B) where unmuted playVideo is refused ->
+      //    1.5s nudge auto-mutes -> updatePlayerChrome MUST NOT misclassify as userExplicitMute (Bug 3)!
+      await host.page.evaluate(() => {
+        const win = window as typeof window & { __holdTimer?: ReturnType<typeof setInterval> };
+        if (win.__holdTimer) clearInterval(win.__holdTimer);
+      });
+      await host.page.locator('#skip-btn').click(); // -> Soulhack
+      await expect(host.page.locator('#now-title')).toHaveText('Soulhack', { timeout: 10_000 });
+      await host.page.locator('#skip-btn').click(); // -> VIDEO_B (YT iframe)
+      await expect(host.page.locator('#now-title')).toHaveText(VIDEO_B_TITLE, { timeout: 10_000 });
+
+      // Wait for 1.5s autoplay nudge to mute and start playing, then wait 600ms past a 500ms chrome poll!
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __ytPlayers?: Array<{ state: number; muted: boolean }> }).__ytPlayers;
+        return Boolean(list && list.length === 1 && list[0].state === 1 && list[0].muted === true);
+      }, { timeout: 5000 });
+      await host.page.waitForTimeout(700);
+
+      // Global click on non-media UI (room heading) MUST auto-unmute YouTube (fails if misclassified as userExplicitMute)!
+      await host.page.locator('#room-name').click();
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __ytPlayers?: Array<{ muted: boolean }> }).__ytPlayers;
+        return Boolean(list && list.length === 1 && list[0].muted === false);
+      }, { timeout: 3000 });
+
+      // 5. While hidden on YouTube iframe, OS pause triggers playVideo() which succeeds ->
+      //    unlocking later MUST NOT destroy/reload the playing YouTube player (Bug 5)!
+      await host.page.evaluate(() => {
+        const win = window as typeof window & {
+          __setHidden?: (v: boolean) => void;
+          __ytPlayers: Array<{ __emitHiddenPause: () => void }>;
+        };
+        win.__setHidden?.(true);
+        win.__ytPlayers[0].__emitHiddenPause();
+      });
+      await host.page.waitForTimeout(100);
+      await host.page.evaluate(() => {
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden?.(false);
+      });
+      await host.page.waitForTimeout(300);
+      const ytAfterUnlock = await host.page.evaluate(() => {
+        const list = (window as unknown as { __ytPlayers: Array<{ state: number; destroyCalls: number }> }).__ytPlayers;
+        return { count: list.length, state: list[0].state, destroyCalls: list[0].destroyCalls };
+      });
+      expect(ytAfterUnlock).toEqual({ count: 1, state: 1, destroyCalls: 0 });
+
+      // 5b. A post-unlock YouTube state=2 triggers playVideo() on unlock even after a prior
+      //     hidden pause on the same track; transitioning 2 -> 3 -> 1 in 500-750ms
+      //     (>300ms, <1200ms) MUST NOT destroy or rebuild the iframe!
+      const playCallsBefore5b = await host.page.evaluate(() => {
+        const p = (window as unknown as {
+          __ytPlayers: Array<{ playVideoCalls: number; __emitPostUnlockPause: (m: 'slow-resume' | 'stuck') => void }>;
+        }).__ytPlayers[0];
+        const before = p.playVideoCalls;
+        p.__emitPostUnlockPause('slow-resume');
+        return before;
+      });
+      await host.page.waitForTimeout(1350);
+      const ytAfterSlowResume = await host.page.evaluate(() => {
+        const list = (window as unknown as {
+          __ytPlayers: Array<{ state: number; destroyCalls: number; playVideoCalls: number; loadVideoByIdCalls: number }>;
+        }).__ytPlayers;
+        return {
+          count: list.length,
+          state: list[0].state,
+          destroyCalls: list[0].destroyCalls,
+          loadVideoByIdCalls: list[0].loadVideoByIdCalls,
+          playVideoCalls: list[0].playVideoCalls,
+        };
+      });
+      expect(ytAfterSlowResume).toEqual({
+        count: 1,
+        state: 1,
+        destroyCalls: 0,
+        loadVideoByIdCalls: 0,
+        playVideoCalls: playCallsBefore5b + 1,
+      });
+
+      // 5c. A genuinely wedged post-unlock YouTube state=2 (playVideo() leaves state=2 past 1200ms)
+      //     MUST wait >500ms and then trigger recoverFromIframeLockInterrupt(), tearing down the
+      //     wedged iframe and rebuilding a fresh playing player cleanly!
+      await host.page.evaluate(() => {
+        const win = window as typeof window & {
+          __setHidden?: (v: boolean) => void;
+          __ytPlayers: Array<{ __emitPostUnlockPause: (m: 'slow-resume' | 'stuck') => void }>;
+        };
+        win.__setHidden?.(true);
+        win.__setHidden?.(false);
+        win.__ytPlayers[0].__emitPostUnlockPause('stuck');
+      });
+      await host.page.waitForTimeout(500);
+      const ytMidStuck = await host.page.evaluate(() => {
+        const list = (window as unknown as { __ytPlayers: Array<{ state: number; destroyCalls: number }> }).__ytPlayers;
+        return { count: list.length, state: list[0].state, destroyCalls: list[0].destroyCalls };
+      });
+      expect(ytMidStuck).toEqual({ count: 1, state: 2, destroyCalls: 0 });
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __ytPlayers?: Array<{ state: number; destroyCalls: number; muted: boolean }> }).__ytPlayers;
+        return Boolean(list && list.length === 2 && list[0].destroyCalls === 1 && list[1].state === 1 && list[1].muted === false);
+      }, { timeout: 4000 });
+
+      // 6. Advancing to the next native track starts UNMUTED (confirms userExplicitMute remained false)!
+      await host.page.locator('#skip-btn').click();
+      await expect(host.page.locator('#now-title')).toHaveText('Starlight Exit', { timeout: 10_000 });
+      await host.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && audio.readyState >= 1 && !audio.muted && !audio.paused);
+      }, { timeout: 10_000 });
+
+      // 7. Host clicking #native-video while autoMuted MUST unmute and keep playing (Bug 7),
+      //    never pause the room!
+      await addLink(host.page, VIDEO_A);
+      await host.page.evaluate(() => {
+        (window as typeof window & { __blockNextNativeUnmuted?: () => void }).__blockNextNativeUnmuted?.();
+      });
+      await host.page.locator('#skip-btn').click();
+      await expect(host.page.locator('#now-title')).toHaveText(VIDEO_A_TITLE, { timeout: 10_000 });
+      await host.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        return Boolean(audio && audio.readyState >= 1 && audio.muted && !audio.paused);
+      }, { timeout: 10_000 });
+      await host.page.evaluate(() => {
+        const video = document.getElementById('native-video') as HTMLVideoElement;
+        video.hidden = false;
+        video.click();
+      });
+      await host.page.waitForFunction(() => {
+        const audio = document.getElementById('native-audio') as HTMLAudioElement | null;
+        const state = (window as unknown as { JukeboxMedia: { getState: () => { playing: boolean } } }).JukeboxMedia.getState();
+        return Boolean(audio && !audio.muted && !audio.paused && state.playing);
+      }, { timeout: 5000 });
+
+      expect(errors).toEqual([]);
+    } finally {
+      await closeSession(host.context);
+      await closeSession(guest.context);
+    }
+  });
 });

@@ -454,9 +454,11 @@ export class RoomStore {
     return true;
   }
 
-  setPlayback(room, { playing, position }) {
+  setPlayback(room, { playing, position, preserveResumeOnHostReconnect = false }) {
     const wasPlaying = room.playback.playing;
-    room.resumeOnHostReconnect = false;
+    if (!preserveResumeOnHostReconnect) {
+      room.resumeOnHostReconnect = false;
+    }
     if (!room.nowPlaying) {
       room.playback = playbackAt();
     } else {

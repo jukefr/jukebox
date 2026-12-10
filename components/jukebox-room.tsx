@@ -233,8 +233,8 @@ export function JukeboxRoom({
                   </span>
                   <span id="audio-source-label">{t.soundCloud}</span>
                 </a>
-                <div className="sc-host" id="soundcloud-host" aria-hidden="true" />
               </div>
+              <div className="sc-host" id="soundcloud-host" aria-hidden="true" />
 
               <div className="player-placeholder" id="player-placeholder">
                 <div className="placeholder-art" aria-hidden="true">
@@ -527,6 +527,10 @@ export function JukeboxRoom({
         <div className="mini-progress" dir="ltr" aria-hidden="true">
           <div className="mini-progress-fill" id="mini-progress-fill" />
         </div>
+        <button className="mini-sound-bar" id="mini-sound-btn" type="button" hidden>
+          <Icon name="mute" size={15} />
+          <span>{t.tapForSound}</span>
+        </button>
         <div className="mini-player-inner">
           <button
             className="mini-art-btn"

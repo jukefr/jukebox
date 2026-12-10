@@ -61,11 +61,6 @@ export function shouldRecoverNativeEnd({
   const cur = Number.isFinite(currentTime) && currentTime > 0 ? currentTime : 0;
   const dur = Number.isFinite(duration) && duration > 0 ? duration : 0;
 
-  // Never advance/skip on a premature track end while the phone is locked;
-  // scheduleNativeRecovery retries up to maxRecoveries and then holds until
-  // foreground or lock-screen Play.
-  if (hidden) return true;
-
   // If the <audio> container itself reports substantial remaining duration,
   // this is a mid-stream drop, never a metadata mismatch — recover or fall
   // back rather than skipping.
@@ -73,22 +68,33 @@ export function shouldRecoverNativeEnd({
   const containerStillHasAudio = dur > 0 && dur - cur > containerTolerance;
   if (containerStillHasAudio) return true;
 
-  // When visible and the container itself ended at the exact same timestamp
-  // (>= 10s) after a fresh retry (only durationHint was larger), accept that
-  // the actual media file ends there rather than looping.
-  if (
-    recoveryCount >= 1
-    && lastRecoveryPosition !== null
+  const sameContainerEnd = (
+    lastRecoveryPosition !== null
     && Number.isFinite(lastRecoveryPosition)
     && cur >= 10
     && Math.abs(cur - lastRecoveryPosition) < 1.5
-  ) {
+  );
+
+  // While locked (hidden), retry up to maxRecoveries and never skip on a
+  // zero/unknown duration or mid-container drop. Only accept EOF when the
+  // container itself repeatedly ended at the exact same timestamp (>= 10s)
+  // across maxRecoveries fresh retries (only durationHint was larger).
+  if (hidden) {
+    if (dur > 0 && recoveryCount >= maxRecoveries && sameContainerEnd) {
+      return false;
+    }
+    return true;
+  }
+
+  // When visible and the container itself ended at the exact same timestamp
+  // (>= 10s) after a fresh retry (only durationHint was larger), accept that
+  // the actual media file ends there rather than looping.
+  if (recoveryCount >= 1 && sameContainerEnd) {
     return false;
   }
 
   // Otherwise always route through recovery (which retries up to maxRecoveries
   // and then falls back to iframe when visible) instead of skipping mid-song.
-  void maxRecoveries;
   return true;
 }
 
@@ -139,11 +145,18 @@ export function shouldIgnoreIframeEnd({
   hasStarted = true,
   provider = 'youtube',
   currentTime = 0,
+  confirmedPreview = false,
 } = {}) {
   if (!premature) return false;
-  if (hidden || recentlyHidden || !hasStarted) return true;
-  if (provider === 'youtube') return true;
+  if (!hasStarted) return true;
   const cur = Number.isFinite(currentTime) && currentTime > 0 ? currentTime : 0;
+  // Confirmed SoundCloud Go+ 30-second previews (policy SNIP or relativePosition === 1)
+  // advance cleanly even when the tab is hidden or just returned to the foreground.
+  if (provider === 'soundcloud' && confirmedPreview && cur >= 27 && cur <= 33) {
+    return false;
+  }
+  if (hidden || recentlyHidden) return true;
+  if (provider === 'youtube') return true;
   // Allow visible SoundCloud Go+ 30-second previews to advance when the widget
   // reports full track duration but stops cleanly at 30s.
   if (provider === 'soundcloud' && cur >= 27 && cur <= 33) return false;
@@ -183,4 +196,149 @@ export function shouldFallbackToIframeWhileHidden({
     return reason === 'live';
   }
   return false;
+}
+
+/**
+ * Check whether an HTMLAudioElement can play a progressive audio MIME type
+ * (guards iOS Safari against unplayable audio/webm Opus streams).
+ */
+export function canPlayProgressiveMime(audio, mimeType) {
+  if (!audio || typeof audio.canPlayType !== 'function') return true;
+  const raw = String(mimeType || '').trim();
+  if (!raw) return true;
+  try {
+    if (audio.canPlayType(raw)) return true;
+    const base = raw.split(';')[0].trim();
+    if (base && base !== raw && audio.canPlayType(base)) return true;
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Smooth server clock offset while rejecting single sleep/throttle outliers
+ * (e.g. a Socket.IO message queued while the phone was suspended). If 3
+ * consecutive samples agree within 1.5s in a new range, treat it as a real
+ * device clock adjustment and re-anchor.
+ */
+export function updateClockOffset(state, sample) {
+  const prev = state || {
+    synced: false,
+    offset: 0,
+    outlierCount: 0,
+    outlierAnchor: 0,
+  };
+  if (!Number.isFinite(sample)) return prev;
+  if (!prev.synced) {
+    return {
+      synced: true,
+      offset: sample,
+      outlierCount: 0,
+      outlierAnchor: 0,
+    };
+  }
+  const delta = sample - prev.offset;
+  if (Math.abs(delta) > 3000) {
+    const consistentWithOutlier = prev.outlierCount > 0 && Math.abs(sample - prev.outlierAnchor) <= 1500;
+    const nextCount = consistentWithOutlier ? prev.outlierCount + 1 : 1;
+    if (nextCount >= 3) {
+      return {
+        synced: true,
+        offset: sample,
+        outlierCount: 0,
+        outlierAnchor: 0,
+      };
+    }
+    return {
+      synced: true,
+      offset: prev.offset,
+      outlierCount: nextCount,
+      outlierAnchor: sample,
+    };
+  }
+  const clampedStep = Math.max(-500, Math.min(500, delta * 0.2));
+  return {
+    synced: true,
+    offset: prev.offset + clampedStep,
+    outlierCount: 0,
+    outlierAnchor: 0,
+  };
+}
+
+/**
+ * Reconcile an incoming SoundCloud PLAY_PROGRESS timestamp without locking out
+ * after a buffering stall > 1s.
+ *
+ * Rejects genuine backward jumps relative to the last real widget position
+ * right after a seek or while playing, while accepting positions at/ahead of
+ * lastPosition even when wall-clock extrapolation drifted ahead during a stall.
+ */
+export function reconcileSoundCloudPosition({
+  next = 0,
+  force = false,
+  playing = false,
+  lastPosition = 0,
+  lastPositionAt = 0,
+  now = 0,
+  lastForcedSeekAt = 0,
+  consecutiveOutliers = 0,
+  lastOutlier = 0,
+} = {}) {
+  const cleanNext = Math.max(0, Number(next) || 0);
+  if (force || !playing) {
+    return {
+      accepted: true,
+      position: cleanNext,
+      positionAt: now,
+      consecutiveOutliers: 0,
+      lastOutlier: 0,
+    };
+  }
+
+  const elapsed = Math.max(0, (now - lastPositionAt) / 1000);
+  const extrapolated = lastPosition + elapsed;
+  const recentSeek = lastForcedSeekAt > 0 && now - lastForcedSeekAt < 2500;
+
+  // Reject genuine backward jumps (e.g. stale pre-seek PLAY_PROGRESS),
+  // or impossible forward teleports beyond extrapolated + 4s.
+  // Importantly, compare backward jumps against lastPosition (not extrapolated)
+  // so a buffering stall > 1s never permanently locks out subsequent progress!
+  const backwardJump = cleanNext < lastPosition - (recentSeek ? 0.5 : 1.0);
+  const forwardJump = cleanNext > extrapolated + 4.0;
+
+  if (!backwardJump && !forwardJump) {
+    return {
+      accepted: true,
+      position: cleanNext,
+      positionAt: now,
+      consecutiveOutliers: 0,
+      lastOutlier: 0,
+    };
+  }
+
+  // Self-heal if 2 consecutive progress events corroborate the new timeline
+  // (e.g. after an unannounced widget seek or codec resync).
+  if (
+    !recentSeek
+    && consecutiveOutliers >= 1
+    && cleanNext >= lastOutlier - 0.25
+    && cleanNext <= lastOutlier + 2.5
+  ) {
+    return {
+      accepted: true,
+      position: cleanNext,
+      positionAt: now,
+      consecutiveOutliers: 0,
+      lastOutlier: 0,
+    };
+  }
+
+  return {
+    accepted: false,
+    position: lastPosition,
+    positionAt: lastPositionAt,
+    consecutiveOutliers: consecutiveOutliers + 1,
+    lastOutlier: cleanNext,
+  };
 }

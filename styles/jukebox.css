@@ -1006,6 +1006,16 @@ body:has(.jb-room) .site-foot {
   border: 0;
 }
 
+.youtube-player.is-parked {
+  position: absolute;
+  width: 1px !important;
+  height: 1px !important;
+  inset-inline-start: -9999px;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
 .native-audio {
   position: absolute;
   width: 0;
@@ -2139,6 +2149,32 @@ body:has(.jb-room) .site-foot {
   height: 100%;
   width: 0;
   background: var(--color-pink);
+}
+
+.mini-sound-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  width: 100%;
+  border: 0;
+  border-bottom: var(--rule-ink) solid var(--color-ink);
+  background: var(--color-accent-2);
+  color: var(--color-accent-2-ink);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  padding: var(--space-2xs) var(--space-sm);
+  cursor: pointer;
+}
+
+.mini-sound-bar[hidden] {
+  display: none;
+}
+
+.mini-sound-bar:hover {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
 .mini-player-inner {

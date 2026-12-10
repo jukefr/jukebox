@@ -60,6 +60,61 @@ function isTimeBuffered(sb, seconds) {
   return false;
 }
 
+function hasBufferedBefore(sb, time) {
+  try {
+    const ranges = sb.buffered;
+    return Boolean(ranges && ranges.length > 0 && ranges.start(0) < time - 0.5);
+  } catch {
+    return false;
+  }
+}
+
+function isSegmentBuffered(sb, seg) {
+  if (!seg) return false;
+  try {
+    const ranges = sb.buffered;
+    if (!ranges || ranges.length === 0) return false;
+    const dur = Math.max(0, Number(seg.duration) || 0);
+    const mid = seg.start + dur * 0.5;
+    const edgePad = Math.min(0.6, dur * 0.35);
+    const tol = Math.min(0.35, dur * 0.25);
+    const checkStart = seg.start + edgePad;
+    const checkEnd = Math.max(checkStart, seg.start + dur - edgePad);
+    for (let index = 0; index < ranges.length; index += 1) {
+      const rStart = ranges.start(index);
+      const rEnd = ranges.end(index);
+      if (
+        rStart <= checkStart + tol
+        && rEnd >= checkEnd - tol
+        && rStart <= mid + tol
+        && rEnd >= mid - tol
+      ) {
+        return true;
+      }
+    }
+  } catch {
+    // SourceBuffer may have been removed.
+  }
+  return false;
+}
+
+function isRangeContiguouslyBuffered(sb, fromSeconds, toSeconds) {
+  try {
+    const ranges = sb.buffered;
+    if (!ranges || ranges.length === 0) return false;
+    const targetStart = Math.max(0, Number(fromSeconds) || 0);
+    const targetEnd = Math.max(targetStart, Number(toSeconds) || 0);
+    for (let index = 0; index < ranges.length; index += 1) {
+      if (ranges.start(index) <= targetStart + 0.6 && ranges.end(index) >= targetEnd - 0.6) {
+        return true;
+      }
+    }
+  } catch {
+    // SourceBuffer may have been removed.
+  }
+  return false;
+}
+
 function waitForUpdateEnd(sb) {
   if (!sb.updating) return Promise.resolve();
   return new Promise((resolve) => {
@@ -67,10 +122,33 @@ function waitForUpdateEnd(sb) {
   });
 }
 
+/**
+ * @param {any} audio
+ * @param {string} manifestUrl
+ * @param {{
+ *   startTime?: number,
+ *   prefetchedManifest?: any,
+ *   onSourceAttached?: () => void,
+ *   onReady?: (duration: number) => void,
+ *   onError?: (reason: unknown) => void,
+ *   segmentTimeoutMs?: number,
+ *   manifestTimeoutMs?: number,
+ *   retryDelays?: number[],
+ * }} [options]
+ */
 export function createHlsAudioLoader(
   audio,
   manifestUrl,
-  { startTime = 0, prefetchedManifest = null, onSourceAttached, onReady, onError } = {},
+  {
+    startTime = 0,
+    prefetchedManifest = null,
+    onSourceAttached,
+    onReady,
+    onError,
+    segmentTimeoutMs = 15_000,
+    manifestTimeoutMs = 12_000,
+    retryDelays = [400, 1200],
+  } = {},
 ) {
   let destroyed = false;
   let controller = new AbortController();
@@ -83,6 +161,8 @@ export function createHlsAudioLoader(
   let pumpRunning = false;
   let pumpRestart = false;
   let nextCursor = 0;
+  let pumpStartIndex = -1;
+  let activeFetchIndex = -1;
   let lastAppendedIndex = -1;
   const loaded = new Set();
 
@@ -126,29 +206,99 @@ export function createHlsAudioLoader(
     });
   }
 
-  async function fetchArrayBuffer(url, signal) {
-    const delays = [400, 1200];
+  async function fetchWithTimeout(url, signal, timeoutMs, parseAs) {
+    const attemptController = new AbortController();
+    let timedOut = false;
+    const onParentAbort = () => attemptController.abort();
+    if (signal.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    signal.addEventListener('abort', onParentAbort, { once: true });
+    const timer = timeoutMs > 0
+      ? setTimeout(() => {
+        timedOut = true;
+        attemptController.abort();
+      }, timeoutMs)
+      : null;
+
+    try {
+      const response = await fetch(url, { signal: attemptController.signal });
+      if (!response.ok) {
+        const err = new Error(`${parseAs === 'json' ? 'manifest' : 'segment'} status ${response.status}`);
+        err.status = response.status;
+        throw err;
+      }
+      if (parseAs === 'json') return await response.json();
+      return await response.arrayBuffer();
+    } catch (error) {
+      if (timedOut) {
+        const timeoutErr = new Error(`${parseAs === 'json' ? 'manifest' : 'segment'} timeout`);
+        timeoutErr.name = 'TimeoutError';
+        throw timeoutErr;
+      }
+      if (destroyed || signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      throw error;
+    } finally {
+      if (timer) clearTimeout(timer);
+      signal.removeEventListener('abort', onParentAbort);
+    }
+  }
+
+  async function fetchWithRetry(url, signal, { timeoutMs, parseAs }) {
+    const delays = Array.isArray(retryDelays) ? retryDelays : [400, 1200];
     let lastError = null;
     for (let attempt = 0; attempt <= delays.length; attempt += 1) {
       if (destroyed || signal.aborted) {
         throw new DOMException('Aborted', 'AbortError');
       }
       try {
-        const response = await fetch(url, { signal });
-        if (response.ok) return response.arrayBuffer();
-        lastError = new Error(`segment status ${response.status}`);
-        if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
-          throw lastError;
-        }
+        return await fetchWithTimeout(url, signal, timeoutMs, parseAs);
       } catch (error) {
         if (destroyed || signal.aborted || error?.name === 'AbortError') throw error;
         lastError = error;
+        const status = Number(error?.status) || 0;
+        if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          throw error;
+        }
       }
       if (attempt < delays.length) {
         await sleep(delays[attempt], signal);
       }
     }
-    throw lastError || new Error('segment fetch failed');
+    throw lastError || new Error(`${parseAs === 'json' ? 'manifest' : 'segment'} fetch failed`);
+  }
+
+  function fetchArrayBuffer(url, signal) {
+    return fetchWithRetry(url, signal, { timeoutMs: segmentTimeoutMs, parseAs: 'arrayBuffer' });
+  }
+
+  function reconcileLoadedWithBuffered() {
+    if (!sourceBuffer || !manifest) return;
+    for (const index of [...loaded]) {
+      const seg = manifest.segments[index];
+      if (!seg || !isSegmentBuffered(sourceBuffer, seg)) {
+        loaded.delete(index);
+      }
+    }
+  }
+
+  async function evictBefore(cutoff) {
+    if (destroyed || !sourceBuffer || !manifest) return false;
+    if (cutoff <= 1 || !hasBufferedBefore(sourceBuffer, cutoff)) return false;
+    await waitForUpdateEnd(sourceBuffer);
+    if (destroyed || !sourceBuffer || mediaSource?.readyState === 'closed') return false;
+    sourceBuffer.remove(0, cutoff);
+    await waitForUpdateEnd(sourceBuffer);
+    for (const index of [...loaded]) {
+      const seg = manifest.segments[index];
+      // Delete both fully evicted AND straddling segments whose leading audio was trimmed.
+      if (!seg || seg.start < cutoff || !isSegmentBuffered(sourceBuffer, seg)) {
+        loaded.delete(index);
+      }
+    }
+    return true;
   }
 
   async function appendData(buffer, { timestampOffset = null } = {}) {
@@ -166,33 +316,43 @@ export function createHlsAudioLoader(
       }
     };
 
-    try {
+    const tryAppend = async () => {
+      await waitForUpdateEnd(sourceBuffer);
+      if (destroyed || !sourceBuffer || mediaSource?.readyState === 'closed') return false;
       applyOffset();
       sourceBuffer.appendBuffer(buffer);
       await waitForUpdateEnd(sourceBuffer);
       return true;
+    };
+
+    try {
+      return await tryAppend();
     } catch (error) {
       if (error?.name !== 'QuotaExceededError') throw error;
-      // Evict played audio more than 25 seconds behind the playhead and retry.
+
       const currentTime = audio.currentTime || 0;
-      const keepFrom = Math.max(0, currentTime - 25);
-      if (keepFrom > 1) {
-        await waitForUpdateEnd(sourceBuffer);
-        if (destroyed || !sourceBuffer) return false;
-        sourceBuffer.remove(0, keepFrom);
-        await waitForUpdateEnd(sourceBuffer);
-        for (const index of [...loaded]) {
-          const seg = manifest.segments[index];
-          if (seg && seg.start + seg.duration <= keepFrom) loaded.delete(index);
+      // Try evicting played audio behind playhead (25s behind, then tighter 5s behind).
+      const evictionCutoffs = [
+        Math.max(0, currentTime - 25),
+        Math.max(0, currentTime - 5),
+      ];
+      for (const cutoff of evictionCutoffs) {
+        const evicted = await evictBefore(cutoff);
+        if (!evicted) continue;
+        try {
+          return await tryAppend();
+        } catch (retryError) {
+          if (retryError?.name !== 'QuotaExceededError') throw retryError;
         }
-        applyOffset();
-        sourceBuffer.appendBuffer(buffer);
-        await waitForUpdateEnd(sourceBuffer);
-        return true;
       }
-      // If nothing behind the playhead can be evicted yet but we already have
-      // generous forward buffer (>= 20s), pause lookahead instead of crashing.
-      if (isTimeBuffered(sourceBuffer, currentTime + 20)) {
+
+      // If buffer is still full but we already have forward audio buffered,
+      // pause lookahead cleanly instead of crashing MSE on long mixes.
+      if (
+        isTimeBuffered(sourceBuffer, currentTime + 20)
+        || isTimeBuffered(sourceBuffer, currentTime + 10)
+        || isTimeBuffered(sourceBuffer, currentTime + 2)
+      ) {
         return false;
       }
       throw error;
@@ -202,23 +362,29 @@ export function createHlsAudioLoader(
   async function loadSegment(index, signal) {
     if (destroyed || !manifest) return false;
     if (index < 0 || index >= manifest.segments.length) return false;
-    if (loaded.has(index)) return true;
+    if (loaded.has(index) && isSegmentBuffered(sourceBuffer, manifest.segments[index])) return true;
+    loaded.delete(index);
 
     const seg = manifest.segments[index];
-    const data = await fetchArrayBuffer(seg.url, signal);
-    if (destroyed || signal.aborted) return false;
-    // Raw MPEG audio segments lack container timestamps; set timestampOffset
-    // whenever starting/seeking (lastAppendedIndex === -1) or appending
-    // out-of-sequence so audio never piles up at the wrong offset or ends early.
-    const needsOffset = !manifest.initUrl
-      && sourceBuffer?.mode === 'sequence'
-      && (lastAppendedIndex === -1 || index !== lastAppendedIndex + 1);
-    const ok = await appendData(data, { timestampOffset: needsOffset ? seg.start : null });
-    if (ok) {
-      loaded.add(index);
-      lastAppendedIndex = index;
+    activeFetchIndex = index;
+    try {
+      const data = await fetchArrayBuffer(seg.url, signal);
+      if (destroyed || signal.aborted) return false;
+      // Raw MPEG audio segments lack container timestamps; set timestampOffset
+      // whenever starting/seeking (lastAppendedIndex === -1) or appending
+      // out-of-sequence so audio never piles up at the wrong offset or ends early.
+      const needsOffset = !manifest.initUrl
+        && sourceBuffer?.mode === 'sequence'
+        && (lastAppendedIndex === -1 || index !== lastAppendedIndex + 1);
+      const ok = await appendData(data, { timestampOffset: needsOffset ? seg.start : null });
+      if (ok) {
+        loaded.add(index);
+        lastAppendedIndex = index;
+      }
+      return ok;
+    } finally {
+      if (activeFetchIndex === index) activeFetchIndex = -1;
     }
-    return ok;
   }
 
   function schedulePump(fromIndex) {
@@ -236,6 +402,7 @@ export function createHlsAudioLoader(
   function maybeEndOfStream() {
     if (destroyed || !manifest || !sourceBuffer || !mediaSource) return;
     if (pumpRestart || mediaSource.readyState !== 'open' || sourceBuffer.updating) return;
+    reconcileLoadedWithBuffered();
     const total = manifest.segments.length;
     if (total === 0 || !loaded.has(total - 1) || sourceBuffer.buffered.length === 0) return;
 
@@ -244,7 +411,14 @@ export function createHlsAudioLoader(
       : Math.max(0, Number(startTime) || 0);
     const playIndex = segmentIndexForTime(manifest.segments, effectiveTime);
     for (let index = playIndex; index < total; index += 1) {
-      if (!loaded.has(index)) return;
+      if (!loaded.has(index) || !isSegmentBuffered(sourceBuffer, manifest.segments[index])) {
+        return;
+      }
+    }
+    const lastSeg = manifest.segments[total - 1];
+    const tailEnd = lastSeg ? lastSeg.start + lastSeg.duration : 0;
+    if (tailEnd > 0 && !isRangeContiguouslyBuffered(sourceBuffer, effectiveTime, tailEnd)) {
+      return;
     }
     try {
       mediaSource.endOfStream();
@@ -261,12 +435,21 @@ export function createHlsAudioLoader(
       while (!destroyed && manifest && sourceBuffer) {
         pumpRestart = false;
         const signal = controller.signal;
+        pumpStartIndex = nextCursor;
 
         if (manifest.initUrl && !initLoaded) {
-          const initData = await fetchArrayBuffer(manifest.initUrl, signal);
-          if (destroyed || signal.aborted) break;
-          await appendData(initData);
-          initLoaded = true;
+          activeFetchIndex = nextCursor;
+          try {
+            const initData = await fetchArrayBuffer(manifest.initUrl, signal);
+            if (destroyed || signal.aborted) break;
+            // Keep activeFetchIndex set across appendData(initData) because
+            // appending the init segment fires loadedmetadata -> audio.currentTime
+            // = startTime -> onSeeking() synchronously/asynchronously.
+            await appendData(initData);
+            initLoaded = true;
+          } finally {
+            activeFetchIndex = -1;
+          }
         }
 
         const total = manifest.segments.length;
@@ -278,7 +461,8 @@ export function createHlsAudioLoader(
 
         for (let index = nextCursor; index < maxAhead; index += 1) {
           if (destroyed || signal.aborted || pumpRestart) break;
-          if (loaded.has(index)) continue;
+          if (loaded.has(index) && isSegmentBuffered(sourceBuffer, manifest.segments[index])) continue;
+          loaded.delete(index);
 
           const ok = await loadSegment(index, signal);
           if (!ok || destroyed || signal.aborted) {
@@ -318,6 +502,8 @@ export function createHlsAudioLoader(
       }
     } finally {
       pumpRunning = false;
+      pumpStartIndex = -1;
+      activeFetchIndex = -1;
       if (pumpRestart && !destroyed) {
         pumpRestart = false;
         runPump();
@@ -339,6 +525,7 @@ export function createHlsAudioLoader(
 
   function onSeeking() {
     if (destroyed || !manifest || !sourceBuffer) return;
+    reconcileLoadedWithBuffered();
     const target = audio.currentTime || 0;
     const targetIndex = segmentIndexForTime(manifest.segments, target);
     const buffered = isTimeBuffered(sourceBuffer, target);
@@ -346,6 +533,19 @@ export function createHlsAudioLoader(
       const startIndex = !buffered && loaded.has(targetIndex) && targetIndex > 0
         ? targetIndex - 1
         : safeStartIndex(target);
+      // Do not abort our own in-flight fetch if the pump is already loading
+      // init or the exact initial/target segment range (e.g. mid-track start
+      // where init metadata triggers audio.currentTime = startTime). Never
+      // suppress genuine forward seeks where the pump is still far behind.
+      const alreadyLoadingTarget = (
+        pumpRunning
+        && !pumpRestart
+        && pumpStartIndex >= 0
+        && pumpStartIndex <= startIndex
+        && activeFetchIndex >= startIndex
+        && activeFetchIndex <= targetIndex
+      );
+      if (alreadyLoadingTarget) return;
       lastAppendedIndex = -1;
       controller.abort();
       controller = new AbortController();
@@ -357,6 +557,7 @@ export function createHlsAudioLoader(
 
   function onTimeUpdate() {
     if (destroyed || !manifest || !sourceBuffer || pumpRunning) return;
+    reconcileLoadedWithBuffered();
     const currentIndex = segmentIndexForTime(manifest.segments, audio.currentTime || 0);
     const lookaheadEnd = Math.min(manifest.segments.length, currentIndex + 12);
     for (let index = currentIndex; index < lookaheadEnd; index += 1) {
@@ -417,9 +618,10 @@ export function createHlsAudioLoader(
         attachManifest(prefetchedManifest);
         return;
       }
-      const response = await fetch(manifestUrl, { signal: controller.signal });
-      if (!response.ok) throw new Error(`manifest status ${response.status}`);
-      const loadedManifest = await response.json();
+      const loadedManifest = await fetchWithRetry(manifestUrl, controller.signal, {
+        timeoutMs: manifestTimeoutMs,
+        parseAs: 'json',
+      });
       attachManifest(loadedManifest);
     } catch (error) {
       if (!destroyed && error?.name !== 'AbortError') {

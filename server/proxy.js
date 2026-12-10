@@ -58,6 +58,7 @@ const FIXTURE_PNG = Buffer.from(
 const streamCache = new Map();
 const hlsCache = new Map();
 const inFlightStreams = new Map();
+const inFlightRefreshes = new Map();
 let scClientIdCache = { value: '', expiresAt: 0 };
 let scClientIdInFlight = null;
 let fixtureWavCache = null;
@@ -146,8 +147,10 @@ async function fetchAllowed(rawUrl, init = {}) {
   let current = safeUpstreamMediaUrl(rawUrl);
   if (!current) throw new Error('Disallowed upstream URL');
 
+  const effectiveInit = init.signal ? init : { ...init, signal: AbortSignal.timeout(15_000) };
+
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
-    const response = await fetch(current, { ...init, redirect: 'manual' });
+    const response = await fetch(current, { ...effectiveInit, redirect: 'manual' });
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
       response.body?.cancel().catch(() => {});
@@ -178,8 +181,12 @@ function parseTotalLength(response) {
 /**
  * Verify that an upstream media URL actually streams with Range: bytes=0-
  * (catches YouTube PO-token 403s that still appear as status=OK in InnerTube).
+ * Bounded probes like Range: bytes=0-1 cannot be used here because
+ * googlevideo.com returns 206 Partial Content for tiny bounded ranges even on
+ * PO-token-blocked adaptive streams, then rejects the browser's Range: bytes=0-
+ * stream request with 403. We cancel response.body immediately after headers.
  */
-async function probeStreamUrl(url, userAgent) {
+export async function probeStreamUrl(url, userAgent) {
   try {
     const response = await fetchAllowed(url, {
       method: 'GET',
@@ -526,6 +533,8 @@ function buildRewrittenM3u8(token, manifest) {
   return `${lines.join('\n')}\n`;
 }
 
+const VIDEO_PROBE_BUDGET_MS = 1200;
+
 async function findStreamableCandidate(candidates, fallbackUa, limit = 4) {
   for (const item of candidates.slice(0, limit)) {
     const ua = item.userAgent || fallbackUa || BROWSER_UA;
@@ -535,7 +544,28 @@ async function findStreamableCandidate(candidates, fallbackUa, limit = 4) {
   return null;
 }
 
-async function resolveYouTubeInnerTube(videoId) {
+async function resolveCompanionVideo(videoPromise, { audioOnly = false } = {}) {
+  if (!videoPromise) return { workingVideo: null, pendingVideoPromise: null };
+  if (audioOnly) {
+    return { workingVideo: null, pendingVideoPromise: videoPromise };
+  }
+  const sentinel = Symbol('video-probe-budget');
+  let timer = null;
+  const settled = await Promise.race([
+    videoPromise,
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(sentinel), VIDEO_PROBE_BUDGET_MS);
+      timer.unref?.();
+    }),
+  ]);
+  if (timer) clearTimeout(timer);
+  if (settled === sentinel) {
+    return { workingVideo: null, pendingVideoPromise: videoPromise };
+  }
+  return { workingVideo: settled, pendingVideoPromise: null };
+}
+
+async function resolveYouTubeInnerTube(videoId, { audioOnly = false } = {}) {
   let muxedFallback = null;
 
   for (const cfg of INNERTUBE_CLIENTS) {
@@ -575,10 +605,14 @@ async function resolveYouTubeInnerTube(videoId) {
         : [];
 
       const audioCandidates = rankYouTubeAudioFormats(adaptive, formats);
-      const workingAudio = await findStreamableCandidate(audioCandidates, cfg.userAgent, 3);
+      const videoCandidates = rankYouTubeVideoFormats(adaptive, formats);
+      const audioPromise = findStreamableCandidate(audioCandidates, cfg.userAgent, 3);
+      const videoPromise = videoCandidates.length > 0
+        ? findStreamableCandidate(videoCandidates, cfg.userAgent, 2)
+        : null;
+      const workingAudio = await audioPromise;
       if (workingAudio) {
-        const videoCandidates = rankYouTubeVideoFormats(adaptive, formats);
-        const workingVideo = await findStreamableCandidate(videoCandidates, cfg.userAgent, 2);
+        const { workingVideo, pendingVideoPromise } = await resolveCompanionVideo(videoPromise, { audioOnly });
         const duration = lengthSeconds > 0
           ? lengthSeconds
           : Math.round((Number(workingAudio.item.approxDurationMs) || 0) / 1000);
@@ -596,8 +630,11 @@ async function resolveYouTubeInnerTube(videoId) {
           userAgent: workingAudio.ua,
           videoUserAgent: workingVideo?.ua || workingAudio.ua,
           duration,
+          _pendingVideoPromise: pendingVideoPromise,
         };
       }
+      // Audio failed; ignore background companion video probe errors.
+      videoPromise?.catch(() => {});
 
       // Keep a verified muxed MP4 (e.g. itag 18: 128kbps AAC + 360p H.264) as a
       // zero-dependency fallback if yt-dlp cannot supply adaptive audio.
@@ -636,16 +673,20 @@ async function resolveYouTubeInnerTube(videoId) {
   return muxedFallback;
 }
 
-async function resolveYouTubeFormatsFromYtDlpInfo(info) {
+async function resolveYouTubeFormatsFromYtDlpInfo(info, { audioOnly = false } = {}) {
   if (!info || info.is_live) {
     return info?.is_live ? { ok: false, fallback: 'iframe', reason: 'live' } : null;
   }
   const { adaptive, muxed } = normalizeYtDlpFormats(Array.isArray(info?.formats) ? info.formats : []);
   const audioCandidates = rankYouTubeAudioFormats(adaptive);
-  const workingAudio = await findStreamableCandidate(audioCandidates, BROWSER_UA, 4);
+  const videoCandidates = rankYouTubeVideoFormats(adaptive);
+  const audioPromise = findStreamableCandidate(audioCandidates, BROWSER_UA, 4);
+  const videoPromise = videoCandidates.length > 0
+    ? findStreamableCandidate(videoCandidates, BROWSER_UA, 3)
+    : null;
+  const workingAudio = await audioPromise;
   if (workingAudio) {
-    const videoCandidates = rankYouTubeVideoFormats(adaptive);
-    const workingVideo = await findStreamableCandidate(videoCandidates, BROWSER_UA, 3);
+    const { workingVideo, pendingVideoPromise } = await resolveCompanionVideo(videoPromise, { audioOnly });
     return {
       ok: true,
       provider: 'youtube',
@@ -660,8 +701,10 @@ async function resolveYouTubeFormatsFromYtDlpInfo(info) {
       userAgent: workingAudio.ua,
       videoUserAgent: workingVideo?.ua || workingAudio.ua,
       duration: Number(info?.duration) || 0,
+      _pendingVideoPromise: pendingVideoPromise,
     };
   }
+  videoPromise?.catch(() => {});
 
   const workingMuxed = await findStreamableCandidate(muxed, BROWSER_UA, 2);
   if (workingMuxed) {
@@ -701,10 +744,10 @@ async function fetchYtDlpVideoInfo(videoId) {
   return JSON.parse(stdout);
 }
 
-async function resolveYouTubeViaYtDlp(videoId) {
+async function resolveYouTubeViaYtDlp(videoId, { audioOnly = false } = {}) {
   try {
     const info = await fetchYtDlpVideoInfo(videoId);
-    return await resolveYouTubeFormatsFromYtDlpInfo(info);
+    return await resolveYouTubeFormatsFromYtDlpInfo(info, { audioOnly });
   } catch {
     return null;
   }
@@ -737,12 +780,16 @@ async function fetchYouTubeYtDlpMeta(videoId) {
     if (!getCached(streamCache, cacheKey)) {
       const resolved = await resolveYouTubeFormatsFromYtDlpInfo(info);
       if (resolved?.ok) {
+        const { _pendingVideoPromise, ...cleanResolved } = resolved;
         const now = Date.now();
-        setCached(streamCache, cacheKey, {
-          ...resolved,
+        const entry = {
+          ...cleanResolved,
           createdAt: now,
+          refreshedAt: 0,
           expiresAt: now + STREAM_CACHE_TTL_MS,
-        });
+        };
+        setCached(streamCache, cacheKey, entry);
+        attachDeferredVideo(entry, _pendingVideoPromise);
       }
     }
 
@@ -762,8 +809,17 @@ async function fetchYouTubeYtDlpMeta(videoId) {
   }
 }
 
-async function resolveYouTubeStreamUncached(videoId) {
-  const inner = await resolveYouTubeInnerTube(videoId);
+/**
+ * Resolve a YouTube stream without reading or writing the stream cache.
+ *
+ * @param {string} videoId
+ * @param {{ audioOnly?: boolean, ytDlpResolver?: (id: string, opts?: { audioOnly?: boolean }) => Promise<any> }} [options]
+ */
+export async function resolveYouTubeStreamUncached(
+  videoId,
+  { audioOnly = false, ytDlpResolver = resolveYouTubeViaYtDlp } = {},
+) {
+  const inner = await resolveYouTubeInnerTube(videoId, { audioOnly });
   if (inner && inner.ok === false && inner.reason === 'live') {
     return inner;
   }
@@ -773,7 +829,7 @@ async function resolveYouTubeStreamUncached(videoId) {
   }
 
   // Otherwise try yt-dlp for full-quality adaptive audio + 720p video.
-  const ytdlp = await resolveYouTubeViaYtDlp(videoId);
+  const ytdlp = await ytDlpResolver(videoId, { audioOnly });
   if (ytdlp && ytdlp.ok === false && ytdlp.reason === 'live') {
     return ytdlp;
   }
@@ -867,10 +923,46 @@ export async function fetchYouTubeInnerTubeMeta(
   return { ok: false, reason: 'unavailable' };
 }
 
-async function resolveYouTubeStream(videoId, { bypassCache = false } = {}) {
+function attachDeferredVideo(entry, pendingVideoPromise) {
+  if (!entry || !pendingVideoPromise) return;
+  const job = pendingVideoPromise
+    .then((workingVideo) => {
+      if (!workingVideo?.item?.url) return;
+      if (!entry.videoStreamUrl) {
+        entry.videoStreamUrl = workingVideo.item.url;
+        entry.videoMimeType = workingVideo.item.mimeType || '';
+        entry.videoContentLength = workingVideo.probe.contentLength || Number(workingVideo.item.contentLength) || 0;
+        entry.videoUserAgent = workingVideo.ua || entry.userAgent;
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (entry._pendingVideoPromise === job) {
+        entry._pendingVideoPromise = null;
+      }
+    });
+  entry._pendingVideoPromise = job;
+}
+
+async function resolveYouTubeStream(videoId, { bypassCache = false, failedUrl = '', audioOnly = false } = {}) {
   const cacheKey = `youtube:${videoId}`;
   const cached = getCached(streamCache, cacheKey);
-  if (cached && (!bypassCache || Date.now() - (cached.createdAt || 0) < 5000)) {
+  const cachedMatchesFailed = Boolean(
+    failedUrl && cached && (cached.audioStreamUrl === failedUrl || cached.videoStreamUrl === failedUrl),
+  );
+  const recentlyRefreshed = Boolean(cached?.refreshedAt && Date.now() - cached.refreshedAt < 1200);
+  if (cached && (!bypassCache || (!cachedMatchesFailed && recentlyRefreshed))) {
+    if (!audioOnly && !cached.videoStreamUrl && cached._pendingVideoPromise) {
+      let timer = null;
+      await Promise.race([
+        cached._pendingVideoPromise,
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, VIDEO_PROBE_BUDGET_MS);
+          timer.unref?.();
+        }),
+      ]);
+      if (timer) clearTimeout(timer);
+    }
     return cached;
   }
 
@@ -885,18 +977,23 @@ async function resolveYouTubeStream(videoId, { bypassCache = false } = {}) {
       videoMimeType: '',
       duration: 4,
       createdAt: now,
+      refreshedAt: bypassCache ? now : 0,
       expiresAt: now + STREAM_CACHE_TTL_MS,
     };
     setCached(streamCache, cacheKey, entry);
     return entry;
   }
 
-  if (!bypassCache && inFlightStreams.has(cacheKey)) {
+  if (bypassCache) {
+    if (inFlightRefreshes.has(cacheKey)) {
+      return inFlightRefreshes.get(cacheKey);
+    }
+  } else if (inFlightStreams.has(cacheKey)) {
     return inFlightStreams.get(cacheKey);
   }
 
   const job = (async () => {
-    const resolved = await resolveYouTubeStreamUncached(videoId);
+    const resolved = await resolveYouTubeStreamUncached(videoId, { audioOnly });
     if (!resolved || !resolved.ok) {
       return {
         ok: false,
@@ -904,21 +1001,25 @@ async function resolveYouTubeStream(videoId, { bypassCache = false } = {}) {
         reason: resolved?.reason || 'unavailable',
       };
     }
+    const { _pendingVideoPromise, ...cleanResolved } = resolved;
     const now = Date.now();
     const entry = {
-      ...resolved,
+      ...cleanResolved,
       createdAt: now,
+      refreshedAt: bypassCache ? now : 0,
       expiresAt: now + STREAM_CACHE_TTL_MS,
     };
     setCached(streamCache, cacheKey, entry);
+    attachDeferredVideo(entry, _pendingVideoPromise);
     return entry;
   })();
 
-  if (!bypassCache) inFlightStreams.set(cacheKey, job);
+  const flightMap = bypassCache ? inFlightRefreshes : inFlightStreams;
+  flightMap.set(cacheKey, job);
   try {
     return await job;
   } finally {
-    if (inFlightStreams.get(cacheKey) === job) inFlightStreams.delete(cacheKey);
+    if (flightMap.get(cacheKey) === job) flightMap.delete(cacheKey);
   }
 }
 
@@ -1056,10 +1157,19 @@ async function fetchSoundCloudTrackMedia(trackId) {
     return { ok: false, fallback: 'iframe', reason: 'invalid-transcoding-url' };
   }
   const sep = safeTranscodingUrl.includes('?') ? '&' : '?';
-  const resolveResp = await fetchAllowed(
+  let resolveResp = await fetchAllowed(
     `${safeTranscodingUrl}${sep}client_id=${encodeURIComponent(clientId)}`,
     { headers: { 'user-agent': BROWSER_UA, accept: 'application/json' }, signal: AbortSignal.timeout(8000) },
   );
+  if (resolveResp.status === 401 || resolveResp.status === 403) {
+    resolveResp.body?.cancel?.().catch(() => {});
+    clientId = await getSoundCloudClientId(true);
+    if (!clientId) return { ok: false, fallback: 'iframe', reason: 'no-client-id' };
+    resolveResp = await fetchAllowed(
+      `${safeTranscodingUrl}${sep}client_id=${encodeURIComponent(clientId)}`,
+      { headers: { 'user-agent': BROWSER_UA, accept: 'application/json' }, signal: AbortSignal.timeout(8000) },
+    );
+  }
   if (!resolveResp.ok) {
     resolveResp.body?.cancel?.().catch(() => {});
     return { ok: false, fallback: 'iframe', reason: `media-${resolveResp.status}` };
@@ -1479,10 +1589,12 @@ async function refreshSoundCloudHlsManifest(manifest) {
   return job;
 }
 
-async function resolveSoundCloudStream(trackId, { bypassCache = false } = {}) {
+async function resolveSoundCloudStream(trackId, { bypassCache = false, failedUrl = '' } = {}) {
   const cacheKey = `soundcloud:${trackId}`;
   const cached = getCached(streamCache, cacheKey);
-  if (cached && (!bypassCache || Date.now() - (cached.createdAt || 0) < 5000)) {
+  const cachedMatchesFailed = Boolean(failedUrl && cached && cached.audioStreamUrl === failedUrl);
+  const recentlyRefreshed = Boolean(cached?.refreshedAt && Date.now() - cached.refreshedAt < 1200);
+  if (cached && (!bypassCache || (!cachedMatchesFailed && recentlyRefreshed))) {
     return cached;
   }
 
@@ -1513,6 +1625,7 @@ async function resolveSoundCloudStream(trackId, { bypassCache = false } = {}) {
         mimeType: 'audio/wav',
         duration: 4,
         createdAt: now,
+        refreshedAt: bypassCache ? now : 0,
         expiresAt: now + SC_STREAM_CACHE_TTL_MS,
       };
       setCached(streamCache, cacheKey, entry);
@@ -1527,13 +1640,18 @@ async function resolveSoundCloudStream(trackId, { bypassCache = false } = {}) {
       mimeType: 'audio/wav',
       duration: 4,
       createdAt: now,
+      refreshedAt: bypassCache ? now : 0,
       expiresAt: now + SC_STREAM_CACHE_TTL_MS,
     };
     setCached(streamCache, cacheKey, entry);
     return entry;
   }
 
-  if (!bypassCache && inFlightStreams.has(cacheKey)) {
+  if (bypassCache) {
+    if (inFlightRefreshes.has(cacheKey)) {
+      return inFlightRefreshes.get(cacheKey);
+    }
+  } else if (inFlightStreams.has(cacheKey)) {
     return inFlightStreams.get(cacheKey);
   }
 
@@ -1546,6 +1664,7 @@ async function resolveSoundCloudStream(trackId, { bypassCache = false } = {}) {
       const entry = {
         ...fetched,
         createdAt: now,
+        refreshedAt: bypassCache ? now : 0,
         expiresAt: now + SC_STREAM_CACHE_TTL_MS,
       };
       setCached(streamCache, cacheKey, entry);
@@ -1570,17 +1689,19 @@ async function resolveSoundCloudStream(trackId, { bypassCache = false } = {}) {
       mimeType: fetched.mimeType,
       duration: fetched.duration,
       createdAt: now,
+      refreshedAt: bypassCache ? now : 0,
       expiresAt: now + SC_STREAM_CACHE_TTL_MS,
     };
     setCached(streamCache, cacheKey, entry);
     return entry;
   })();
 
-  if (!bypassCache) inFlightStreams.set(cacheKey, job);
+  const flightMap = bypassCache ? inFlightRefreshes : inFlightStreams;
+  flightMap.set(cacheKey, job);
   try {
     return await job;
   } finally {
-    if (inFlightStreams.get(cacheKey) === job) inFlightStreams.delete(cacheKey);
+    if (flightMap.get(cacheKey) === job) flightMap.delete(cacheKey);
   }
 }
 
@@ -1629,9 +1750,74 @@ function sendBufferWithRange(req, res, buffer, contentType) {
   res.end(buffer);
 }
 
-export async function pipeUpstreamResponse(req, res, upstream, controller) {
+const UPSTREAM_CONNECT_TIMEOUT_MS = 12_000;
+const UPSTREAM_IDLE_TIMEOUT_MS = 20_000;
+
+async function fetchWithConnectTimeout(runFetch, controller, timeoutMs = UPSTREAM_CONNECT_TIMEOUT_MS) {
+  let timedOut = false;
+  const timer = timeoutMs > 0
+    ? setTimeout(() => {
+      timedOut = true;
+      if (!controller.signal.aborted) controller.abort();
+    }, timeoutMs)
+    : null;
+  timer?.unref?.();
+  try {
+    return await runFetch(controller.signal);
+  } catch (error) {
+    if (timedOut) {
+      const timeoutErr = new Error('Upstream connect timeout');
+      timeoutErr.name = 'TimeoutError';
+      throw timeoutErr;
+    }
+    throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function pipeUpstreamResponse(
+  req,
+  res,
+  upstream,
+  controller,
+  { idleTimeoutMs = UPSTREAM_IDLE_TIMEOUT_MS } = {},
+) {
   let nodeStream = null;
+  let idleTimer = null;
+  let waitingForDrain = false;
+  let streamEnded = false;
+  const clearIdleTimer = () => {
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+  };
+  const armIdleTimer = () => {
+    clearIdleTimer();
+    if (!idleTimeoutMs || idleTimeoutMs <= 0 || waitingForDrain || streamEnded) return;
+    idleTimer = setTimeout(() => {
+      idleTimer = null;
+      if (waitingForDrain || streamEnded) return;
+      if (!controller.signal.aborted) controller.abort();
+      if (nodeStream && !nodeStream.destroyed) nodeStream.destroy();
+      if (!res.writableEnded) res.destroy();
+    }, idleTimeoutMs);
+    idleTimer.unref?.();
+  };
+  const onDrain = () => {
+    if (!waitingForDrain) return;
+    waitingForDrain = false;
+    if (streamEnded || res.destroyed || res.writableEnded) return;
+    if (nodeStream && !nodeStream.destroyed) {
+      armIdleTimer();
+      nodeStream.resume();
+    }
+  };
   const cleanup = () => {
+    waitingForDrain = false;
+    clearIdleTimer();
+    res.off('drain', onDrain);
     if (!res.writableEnded && !controller.signal.aborted) controller.abort();
     if (nodeStream && !nodeStream.destroyed) nodeStream.destroy();
   };
@@ -1650,6 +1836,7 @@ export async function pipeUpstreamResponse(req, res, upstream, controller) {
   res.setHeader('Cache-Control', 'private, max-age=300, no-transform');
 
   if (req.method === 'HEAD' || !upstream.body) {
+    clearIdleTimer();
     upstream.body?.cancel().catch(() => {});
     res.end();
     return;
@@ -1658,15 +1845,40 @@ export async function pipeUpstreamResponse(req, res, upstream, controller) {
   const expectedLength = Number(contentLength || 0);
   let bytesSent = 0;
   nodeStream = Readable.fromWeb(upstream.body);
+  armIdleTimer();
   nodeStream.on('data', (chunk) => {
     bytesSent += chunk.length;
+    if (res.destroyed || res.writableEnded) {
+      cleanup();
+      return;
+    }
+    const canContinue = res.write(chunk);
+    if (!canContinue) {
+      // Client TCP socket is backpressured (browser buffered ahead or paused):
+      // pause upstream reads and disarm the upstream idle timer until drain so
+      // long songs and paused streams are never killed by client backpressure.
+      waitingForDrain = true;
+      clearIdleTimer();
+      nodeStream.pause();
+      res.once('drain', onDrain);
+    } else {
+      armIdleTimer();
+    }
   });
   nodeStream.on('error', () => {
+    streamEnded = true;
+    waitingForDrain = false;
+    clearIdleTimer();
+    res.off('drain', onDrain);
     // Destroy rather than end cleanly so the browser recognizes a truncated
     // stream instead of firing a premature "ended" event mid-song.
     if (!res.writableEnded) res.destroy();
   });
   nodeStream.on('end', () => {
+    streamEnded = true;
+    waitingForDrain = false;
+    clearIdleTimer();
+    res.off('drain', onDrain);
     if (expectedLength > 0 && bytesSent < expectedLength) {
       if (!res.writableEnded) res.destroy();
       return;
@@ -1674,9 +1886,12 @@ export async function pipeUpstreamResponse(req, res, upstream, controller) {
     if (!res.writableEnded) res.end();
   });
   res.on('error', () => {
+    streamEnded = true;
+    waitingForDrain = false;
+    clearIdleTimer();
+    res.off('drain', onDrain);
     nodeStream.destroy();
   });
-  nodeStream.pipe(res, { end: false });
 }
 
 /**
@@ -1691,10 +1906,11 @@ export function mountMediaProxy(app) {
       return res.status(400).json({ ok: false, error: 'Invalid media parameters.' });
     }
     const bypassCache = req.query?.refresh === '1';
+    const audioOnly = req.query?.audioOnly === '1';
 
     try {
       const resolved = params.provider === 'youtube'
-        ? await resolveYouTubeStream(params.id, { bypassCache })
+        ? await resolveYouTubeStream(params.id, { bypassCache, audioOnly })
         : await resolveSoundCloudStream(params.id, { bypassCache });
 
       if (!resolved.ok) {
@@ -1767,22 +1983,56 @@ export function mountMediaProxy(app) {
       }
 
       let activeController = null;
+      let clientClosed = false;
       const abortActive = () => {
+        clientClosed = true;
         if (!res.writableEnded && activeController && !activeController.signal.aborted) {
           activeController.abort();
         }
       };
       res.once('close', abortActive);
 
-      const fetchStream = async (targetUrl, ua, controller, { method, range } = {}) => {
+      const fetchStreamOnce = async (targetUrl, ua, controller, { method, range } = {}) => {
         const headers = { 'user-agent': ua || BROWSER_UA };
         const effectiveRange = range !== undefined ? range : req.headers.range;
         if (effectiveRange) headers.range = String(effectiveRange);
-        return fetchAllowed(targetUrl, {
-          method: method || (req.method === 'HEAD' ? 'HEAD' : 'GET'),
-          headers,
-          signal: controller.signal,
-        });
+        return fetchWithConnectTimeout(
+          (signal) => fetchAllowed(targetUrl, {
+            method: method || (req.method === 'HEAD' ? 'HEAD' : 'GET'),
+            headers,
+            signal,
+          }),
+          controller,
+        );
+      };
+
+      const fetchStreamWithRetry = async (targetUrl, ua, opts = {}) => {
+        let lastError = null;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          if (clientClosed || res.destroyed || res.writableEnded) {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          const controller = new AbortController();
+          activeController = controller;
+          try {
+            const resp = await fetchStreamOnce(targetUrl, ua, controller, opts);
+            if (resp.status >= 500 && attempt === 0) {
+              resp.body?.cancel().catch(() => {});
+              await new Promise((resolve) => setTimeout(resolve, 200));
+              continue;
+            }
+            return { upstream: resp, controller };
+          } catch (error) {
+            if (clientClosed || res.destroyed || res.writableEnded) throw error;
+            if (error?.name === 'AbortError') throw error;
+            lastError = error;
+            if (attempt === 0) {
+              await new Promise((resolve) => setTimeout(resolve, 200));
+              continue;
+            }
+          }
+        }
+        throw lastError || new Error('Upstream stream fetch failed');
       };
 
       const sendHeadFromRangeProbe = (probeResp, fallbackType) => {
@@ -1808,53 +2058,59 @@ export function mountMediaProxy(app) {
         return res.end();
       };
 
-      let controller = new AbortController();
-      activeController = controller;
-      let upstream = await fetchStream(upstreamUrl, upstreamUa, controller);
+      let { upstream, controller } = await fetchStreamWithRetry(upstreamUrl, upstreamUa);
 
       // Some YouTube edge nodes reject HEAD with 403/405 even when GET Range works.
+      // Use Range: bytes=0- (not bytes=0-0) because googlevideo.com answers tiny
+      // bounded ranges with 206 even on PO-token-blocked streams; sendHeadFromRangeProbe
+      // cancels response.body right after headers.
       if (req.method === 'HEAD' && (upstream.status === 403 || upstream.status === 405)) {
         upstream.body?.cancel().catch(() => {});
-        controller = new AbortController();
-        activeController = controller;
-        const probe = await fetchStream(upstreamUrl, upstreamUa, controller, {
+        const probed = await fetchStreamWithRetry(upstreamUrl, upstreamUa, {
           method: 'GET',
-          range: 'bytes=0-0',
+          range: 'bytes=0-',
         });
-        if (probe.ok || probe.status === 206) {
+        if (probed.upstream.ok || probed.upstream.status === 206) {
           const fallbackType = kind === 'video' ? resolved.videoMimeType : resolved.mimeType;
-          return sendHeadFromRangeProbe(probe, fallbackType);
+          return sendHeadFromRangeProbe(probed.upstream, fallbackType);
         }
-        upstream = probe;
+        upstream = probed.upstream;
+        controller = probed.controller;
       }
 
-      // Signed URLs can expire before our cache TTL; refresh once on 403/410.
+      // Signed URLs can expire before our cache TTL; force-refresh once on 403/410.
       if (upstream.status === 403 || upstream.status === 410) {
+        const expiredUrl = upstreamUrl;
         upstream.body?.cancel().catch(() => {});
-        if (res.destroyed || res.writableEnded) return undefined;
+        if (clientClosed || res.destroyed || res.writableEnded) return undefined;
         resolved = params.provider === 'youtube'
-          ? await resolveYouTubeStream(params.id, { bypassCache: true })
-          : await resolveSoundCloudStream(params.id, { bypassCache: true });
-        if (res.destroyed || res.writableEnded) return undefined;
+          ? await resolveYouTubeStream(params.id, {
+            bypassCache: true,
+            failedUrl: expiredUrl,
+            audioOnly: kind === 'audio',
+          })
+          : await resolveSoundCloudStream(params.id, { bypassCache: true, failedUrl: expiredUrl });
+        if (clientClosed || res.destroyed || res.writableEnded) return undefined;
         upstreamUrl = kind === 'video' ? resolved.videoStreamUrl : resolved.audioStreamUrl;
         upstreamUa = kind === 'video' ? (resolved.videoUserAgent || resolved.userAgent) : resolved.userAgent;
         if (!resolved.ok || !upstreamUrl) {
           return res.status(502).json({ error: 'Upstream stream expired.' });
         }
-        controller = new AbortController();
-        activeController = controller;
         if (req.method === 'HEAD') {
-          const probe = await fetchStream(upstreamUrl, upstreamUa, controller, {
+          const probed = await fetchStreamWithRetry(upstreamUrl, upstreamUa, {
             method: 'GET',
-            range: 'bytes=0-0',
+            range: 'bytes=0-',
           });
-          if (probe.ok || probe.status === 206) {
+          if (probed.upstream.ok || probed.upstream.status === 206) {
             const fallbackType = kind === 'video' ? resolved.videoMimeType : resolved.mimeType;
-            return sendHeadFromRangeProbe(probe, fallbackType);
+            return sendHeadFromRangeProbe(probed.upstream, fallbackType);
           }
-          upstream = probe;
+          upstream = probed.upstream;
+          controller = probed.controller;
         } else {
-          upstream = await fetchStream(upstreamUrl, upstreamUa, controller);
+          const refreshed = await fetchStreamWithRetry(upstreamUrl, upstreamUa);
+          upstream = refreshed.upstream;
+          controller = refreshed.controller;
         }
       }
 
@@ -1911,14 +2167,59 @@ export function mountMediaProxy(app) {
     }
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'private, max-age=120, no-transform');
-    const controller = new AbortController();
+    const clientController = new AbortController();
     res.once('close', () => {
-      if (!res.writableEnded) controller.abort();
+      if (!res.writableEnded) clientController.abort();
     });
+    const fetchConcatSegment = async (url) => {
+      const segController = new AbortController();
+      const onClientAbort = () => segController.abort();
+      clientController.signal.addEventListener('abort', onClientAbort, { once: true });
+      try {
+        const resp = await fetchWithConnectTimeout(
+          (signal) => fetchAllowed(url, { headers: { 'user-agent': BROWSER_UA }, signal }),
+          segController,
+        );
+        return { resp, segController, onClientAbort };
+      } catch (err) {
+        clientController.signal.removeEventListener('abort', onClientAbort);
+        throw err;
+      }
+    };
+    const readConcatBody = async ({ resp, segController, onClientAbort }) => {
+      let readTimer = null;
+      const armReadTimer = () => {
+        if (readTimer) clearTimeout(readTimer);
+        readTimer = setTimeout(() => {
+          readTimer = null;
+          if (!segController.signal.aborted) segController.abort();
+        }, UPSTREAM_IDLE_TIMEOUT_MS);
+        readTimer.unref?.();
+      };
+      try {
+        if (!resp.body) return Buffer.alloc(0);
+        const reader = resp.body.getReader();
+        const chunks = [];
+        try {
+          for (;;) {
+            armReadTimer();
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) chunks.push(Buffer.from(value));
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        return Buffer.concat(chunks);
+      } finally {
+        if (readTimer) clearTimeout(readTimer);
+        clientController.signal.removeEventListener('abort', onClientAbort);
+      }
+    };
     let completed = true;
     try {
       for (let index = 0; index < manifest.segments.length; index += 1) {
-        if (controller.signal.aborted || res.writableEnded) {
+        if (clientController.signal.aborted || res.writableEnded) {
           completed = false;
           break;
         }
@@ -1927,35 +2228,37 @@ export function mountMediaProxy(app) {
           continue;
         }
         let seg = manifest.segments[index];
-        let segResp = await fetchAllowed(seg.url, {
-          headers: { 'user-agent': BROWSER_UA },
-          signal: controller.signal,
-        });
-        if ((segResp.status === 403 || segResp.status === 410) && await refreshSoundCloudHlsManifest(manifest)) {
-          segResp.body?.cancel().catch(() => {});
+        let segFetch;
+        try {
+          segFetch = await fetchConcatSegment(seg.url);
+        } catch (err) {
+          if (clientController.signal.aborted || res.writableEnded) throw err;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          segFetch = await fetchConcatSegment(seg.url);
+        }
+        if ((segFetch.resp.status === 403 || segFetch.resp.status === 410) && await refreshSoundCloudHlsManifest(manifest)) {
+          segFetch.resp.body?.cancel().catch(() => {});
+          clientController.signal.removeEventListener('abort', segFetch.onClientAbort);
           seg = manifest.segments[index];
           if (!seg) {
             completed = false;
             break;
           }
-          segResp = await fetchAllowed(seg.url, {
-            headers: { 'user-agent': BROWSER_UA },
-            signal: controller.signal,
-          });
-        } else if (segResp.status >= 500) {
-          segResp.body?.cancel().catch(() => {});
-          segResp = await fetchAllowed(seg.url, {
-            headers: { 'user-agent': BROWSER_UA },
-            signal: controller.signal,
-          });
+          segFetch = await fetchConcatSegment(seg.url);
+        } else if (segFetch.resp.status >= 500) {
+          segFetch.resp.body?.cancel().catch(() => {});
+          clientController.signal.removeEventListener('abort', segFetch.onClientAbort);
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          segFetch = await fetchConcatSegment(seg.url);
         }
-        if (!segResp.ok) {
-          segResp.body?.cancel().catch(() => {});
+        if (!segFetch.resp.ok) {
+          segFetch.resp.body?.cancel().catch(() => {});
+          clientController.signal.removeEventListener('abort', segFetch.onClientAbort);
           completed = false;
           break;
         }
-        const chunk = Buffer.from(await segResp.arrayBuffer());
-        if (!controller.signal.aborted && !res.writableEnded) {
+        const chunk = await readConcatBody(segFetch);
+        if (!clientController.signal.aborted && !res.writableEnded) {
           const canContinue = res.write(chunk);
           if (!canContinue) {
             await new Promise((resolve) => {
@@ -2025,35 +2328,66 @@ export function mountMediaProxy(app) {
       return res.status(404).json({ error: 'Segment not found.' });
     }
 
-    let controller = new AbortController();
+    let activeController = null;
+    let clientClosed = false;
     res.once('close', () => {
-      if (!res.writableEnded && !controller.signal.aborted) controller.abort();
+      clientClosed = true;
+      if (!res.writableEnded && activeController && !activeController.signal.aborted) {
+        activeController.abort();
+      }
     });
-    const fetchSegment = (targetUrl, sig) => {
+    const fetchSegmentAttempt = (targetUrl) => {
+      const controller = new AbortController();
+      activeController = controller;
       const headers = { 'user-agent': BROWSER_UA };
       if (req.headers.range) headers.range = String(req.headers.range);
-      return fetchAllowed(targetUrl, {
-        method: req.method === 'HEAD' ? 'HEAD' : 'GET',
-        headers,
-        signal: sig,
-      });
+      return fetchWithConnectTimeout(
+        (sig) => fetchAllowed(targetUrl, {
+          method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+          headers,
+          signal: sig,
+        }),
+        controller,
+      ).then((upstream) => ({ upstream, controller }));
+    };
+    const fetchSegmentWithRetry = async (targetUrl) => {
+      let lastError = null;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (clientClosed || res.destroyed || res.writableEnded) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        try {
+          const result = await fetchSegmentAttempt(targetUrl);
+          if (result.upstream.status >= 500 && attempt === 0) {
+            result.upstream.body?.cancel().catch(() => {});
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            continue;
+          }
+          return result;
+        } catch (error) {
+          if (clientClosed || res.destroyed || res.writableEnded) throw error;
+          if (error?.name === 'AbortError') throw error;
+          lastError = error;
+          if (attempt === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            continue;
+          }
+        }
+      }
+      throw lastError || new Error('Segment fetch failed');
     };
     try {
-      let upstream = await fetchSegment(upstreamUrl, controller.signal);
+      let { upstream, controller } = await fetchSegmentWithRetry(upstreamUrl);
       if ((upstream.status === 403 || upstream.status === 410) && await refreshSoundCloudHlsManifest(manifest)) {
         upstream.body?.cancel().catch(() => {});
-        if (res.destroyed || res.writableEnded) return undefined;
+        if (clientClosed || res.destroyed || res.writableEnded) return undefined;
         upstreamUrl = resolveSegmentUrl();
         if (!upstreamUrl || !safeUpstreamMediaUrl(upstreamUrl)) {
           return res.status(502).end();
         }
-        controller = new AbortController();
-        upstream = await fetchSegment(upstreamUrl, controller.signal);
-      } else if (upstream.status >= 500) {
-        upstream.body?.cancel().catch(() => {});
-        if (res.destroyed || res.writableEnded) return undefined;
-        controller = new AbortController();
-        upstream = await fetchSegment(upstreamUrl, controller.signal);
+        const refreshed = await fetchSegmentWithRetry(upstreamUrl);
+        upstream = refreshed.upstream;
+        controller = refreshed.controller;
       }
       if (!upstream.ok && upstream.status !== 206) {
         upstream.body?.cancel().catch(() => {});

@@ -628,4 +628,51 @@ describe('createWakeLockController', () => {
     await flush();
     expect(appendedSources.map((s) => s.type)).toEqual(['video/webm', 'video/mp4']);
   });
+
+  test('automatically reacquires after a non-hidden OS release with rapid-release backoff', async () => {
+    const sentinels = [createFakeSentinel(), createFakeSentinel(), createFakeSentinel(), createFakeSentinel()];
+    let idx = 0;
+
+    const controller = createWakeLockController({
+      navigatorObj: {
+        wakeLock: {
+          request: async () => sentinels[idx++],
+        },
+      },
+      documentObj: { hidden: false },
+      reacquireDelayMs: 25,
+    });
+
+    try {
+      controller.sync(true);
+      await flush();
+      expect(idx).toBe(1);
+      expect(controller.isActive()).toBe(true);
+
+      // External OS release while visible: immediately reports inactive/needsGesture,
+      // then automatically reacquires after reacquireDelayMs without user gesture.
+      sentinels[0].fireExternalRelease();
+      expect(controller.isActive()).toBe(false);
+      expect(controller.needsUserGesture()).toBe(true);
+
+      await new Promise((r) => setTimeout(r, 60));
+      expect(idx).toBe(2);
+      expect(controller.isActive()).toBe(true);
+
+      // Second immediate OS release (e.g. Low Power Mode): caps auto-retries so it never loops.
+      sentinels[1].fireExternalRelease();
+      await new Promise((r) => setTimeout(r, 60));
+      expect(idx).toBe(2);
+      expect(controller.isActive()).toBe(false);
+      expect(controller.needsUserGesture()).toBe(true);
+
+      // Explicit user gesture resets rapid-release cap and acquires again.
+      controller.onUserGesture();
+      await flush();
+      expect(idx).toBe(3);
+      expect(controller.isActive()).toBe(true);
+    } finally {
+      controller.dispose();
+    }
+  });
 });

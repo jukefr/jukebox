@@ -374,4 +374,180 @@ describe('Room server HTTP error handling, socket isolation, and offline-host sa
       await rm(tmpFile, { force: true });
     }
   });
+
+  test('defers host freeze across brief disconnects & presence:hold, preserves resumeOnHostReconnect, resumes on auto-promotion, and arbitrates 2-tab host sockets', async () => {
+    const port = await getFreePort();
+    const tmpFile = path.join(os.tmpdir(), `jukebox-srv-p10-${process.pid}-${Date.now()}.json`);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const proc = spawn(process.execPath, ['server/index.js'], {
+      env: {
+        ...process.env,
+        ROOM_PORT: String(port),
+        ROOMS_FILE: tmpFile,
+        JUKEBOX_MEDIA_FIXTURES: '1',
+        ROOM_HOST_FREEZE_MS: '250',
+        ROOM_HOST_GRACE_MS: '600',
+        ROOM_PRESENCE_HOLD_MS: '500',
+        ROOM_HOST_PRIMARY_STALE_MS: '350',
+      },
+      stdio: 'ignore',
+    });
+
+    const sockets: Array<ReturnType<typeof ioClient>> = [];
+    try {
+      for (let i = 0; i < 50; i += 1) {
+        try {
+          const res = await fetch(`${baseUrl}/healthz`);
+          if (res.ok) break;
+        } catch {
+          // Wait for startup.
+        }
+        await new Promise((r) => setTimeout(r, 80));
+      }
+
+      const makeRoom = async (name: string, userId: string) => {
+        const res = await fetch(`${baseUrl}/api/rooms`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name, userId }),
+        });
+        expect(res.status).toBe(201);
+        return (await res.json()) as { code: string };
+      };
+      const connectSock = async () => {
+        const s = ioClient(baseUrl, { transports: ['websocket'], reconnection: false });
+        sockets.push(s);
+        await new Promise<void>((resolve, reject) => {
+          s.once('connect', resolve);
+          s.once('connect_error', reject);
+        });
+        return s;
+      };
+      const emitAck = (sock: ReturnType<typeof ioClient>, event: string, payload: unknown) =>
+        new Promise<any>((resolve) => sock.emit(event, payload, resolve));
+
+      // 1. Brief host disconnect (< 250ms) and presence:hold MUST NOT freeze playback for guests.
+      const room1 = await makeRoom('HostOne', 'host-one-0001');
+      let hostSock = await connectSock();
+      const guestSock = await connectSock();
+      await emitAck(hostSock, 'join', { code: room1.code, userId: 'host-one-0001', name: 'HostOne' });
+      await emitAck(guestSock, 'join', { code: room1.code, userId: 'guest-one-0001', name: 'GuestOne' });
+      const t1 = await emitAck(hostSock, 'queue:add', { url: 'https://youtu.be/aqz-KE-bpKQ' });
+      const t2 = await emitAck(hostSock, 'queue:add', { url: 'https://youtu.be/dQw4w9WgXcQ' });
+      expect(t1.ok && t2.ok).toBe(true);
+
+      const playbackEvents: Array<{ playing: boolean; position: number }> = [];
+      guestSock.on('playback', (pb: { playing: boolean; position: number }) => playbackEvents.push(pb));
+
+      // Brief blip: disconnect and reconnect within 80ms (< 250ms freeze grace).
+      hostSock.disconnect();
+      await new Promise((r) => setTimeout(r, 80));
+      hostSock = await connectSock();
+      const rejoinedQuick = await emitAck(hostSock, 'join', { code: room1.code, userId: 'host-one-0001', name: 'HostOne' });
+      expect(rejoinedQuick.state.playback.playing).toBe(true);
+      await new Promise((r) => setTimeout(r, 250));
+      expect(playbackEvents.some((e) => e.playing === false)).toBe(false);
+
+      // Locale reload (presence:hold): disconnect and reconnect within 150ms (< 500ms hold).
+      await emitAck(hostSock, 'presence:hold', {});
+      hostSock.disconnect();
+      await new Promise((r) => setTimeout(r, 150));
+      hostSock = await connectSock();
+      const rejoinedHold = await emitAck(hostSock, 'join', { code: room1.code, userId: 'host-one-0001', name: 'HostOne' });
+      expect(rejoinedHold.state.playback.playing).toBe(true);
+      expect(playbackEvents.some((e) => e.playing === false)).toBe(false);
+
+      // 2. Host disconnects past freeze grace (250ms) and eventually auto-promotes guest (600ms)
+      //    with playback resumed automatically!
+      let promotedState: any = null;
+      guestSock.on('state', (st: any) => {
+        if (st.hostId === 'guest-one-0001') promotedState = st;
+      });
+      hostSock.disconnect();
+      await new Promise((r) => setTimeout(r, 320));
+      expect(playbackEvents.some((e) => e.playing === false)).toBe(true);
+
+      // Wait for auto-promotion (600ms total from disconnect) and verify playback resumes.
+      await new Promise((r) => setTimeout(r, 400));
+      expect(promotedState).not.toBeNull();
+      expect(promotedState.hostId).toBe('guest-one-0001');
+      expect(promotedState.playback.playing).toBe(true);
+
+      // 3. Guest removes nowPlaying while host is offline after freeze -> resumeOnHostReconnect
+      //    MUST be preserved so playback resumes when the host returns!
+      const room2 = await makeRoom('HostTwo', 'host-two-0002');
+      let host2 = await connectSock();
+      const guest2 = await connectSock();
+      await emitAck(host2, 'join', { code: room2.code, userId: 'host-two-0002', name: 'HostTwo' });
+      await emitAck(guest2, 'join', { code: room2.code, userId: 'guest-two-0002', name: 'GuestTwo' });
+      const g1 = await emitAck(guest2, 'queue:add', { url: 'https://youtu.be/aqz-KE-bpKQ' });
+      const g2 = await emitAck(guest2, 'queue:add', { url: 'https://youtu.be/dQw4w9WgXcQ' });
+      expect(g1.ok && g2.ok).toBe(true);
+
+      host2.disconnect();
+      await new Promise((r) => setTimeout(r, 320));
+      const rmOffline = await emitAck(guest2, 'queue:remove', { itemId: g1.item.id });
+      expect(rmOffline.ok).toBe(true);
+      // Host reconnects before 600ms host transfer -> playback must auto-resume on track 2!
+      host2 = await connectSock();
+      const host2Back = await emitAck(host2, 'join', { code: room2.code, userId: 'host-two-0002', name: 'HostTwo' });
+      expect(host2Back.state.nowPlaying?.id).toBe(g2.item.id);
+      expect(host2Back.state.playback.playing).toBe(true);
+
+      // 4. 2-tab host socket arbitration: Tab 2's passive playback:update is ignored while
+      //    Tab 1 is active, explicit update switches authority to Tab 2, and disconnecting
+      //    Tab 1 promotes Tab 2 cleanly.
+      const room3 = await makeRoom('DualHost', 'dual-host-0003');
+      const tab1 = await connectSock();
+      const tab2 = await connectSock();
+      const observer = await connectSock();
+      await emitAck(tab1, 'join', { code: room3.code, userId: 'dual-host-0003', name: 'DualHost' });
+      await emitAck(tab2, 'join', { code: room3.code, userId: 'dual-host-0003', name: 'DualHost' });
+      await emitAck(observer, 'join', { code: room3.code, userId: 'obs-user-0003', name: 'Observer' });
+      const d1 = await emitAck(tab1, 'queue:add', { url: 'https://youtu.be/aqz-KE-bpKQ' });
+      expect(d1.ok).toBe(true);
+
+      const obsUpdates: Array<{ playing: boolean; position: number }> = [];
+      observer.on('playback', (pb: { playing: boolean; position: number }) => obsUpdates.push(pb));
+
+      // Passive pause from secondary Tab 2 must be ignored.
+      tab2.emit('playback:update', { playing: false, position: 0, itemId: d1.item.id });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(obsUpdates).toEqual([]);
+
+      // Tab 1's update is accepted.
+      tab1.emit('playback:update', { playing: true, position: 14, itemId: d1.item.id });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(obsUpdates.at(-1)).toMatchObject({ playing: true, position: 14 });
+
+      // Explicit pause from Tab 2 switches primary host authority to Tab 2.
+      tab2.emit('playback:update', { playing: false, position: 15, itemId: d1.item.id, explicit: true });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(obsUpdates.at(-1)).toMatchObject({ playing: false, position: 15 });
+
+      // Now Tab 1's passive heartbeat is ignored while Tab 2 owns authority (within stale window).
+      const countBeforePassive = obsUpdates.length;
+      tab1.emit('playback:update', { playing: true, position: 16, itemId: d1.item.id });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(obsUpdates.length).toBe(countBeforePassive);
+
+      // If Tab 2 goes silent past ROOM_HOST_PRIMARY_STALE_MS (e.g. frozen background tab),
+      // Tab 1's passive playing:true heartbeat promotes Tab 1 cleanly without manual clicks.
+      await new Promise((r) => setTimeout(r, 320));
+      tab1.emit('playback:update', { playing: true, position: 19, itemId: d1.item.id });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(obsUpdates.at(-1)).toMatchObject({ playing: true, position: 19 });
+
+      // Closing Tab 1 automatically transfers authority back to Tab 2.
+      tab1.disconnect();
+      await new Promise((r) => setTimeout(r, 80));
+      tab2.emit('playback:update', { playing: true, position: 22, itemId: d1.item.id });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(obsUpdates.at(-1)).toMatchObject({ playing: true, position: 22 });
+    } finally {
+      for (const s of sockets) s.disconnect();
+      proc.kill('SIGTERM');
+      await rm(tmpFile, { force: true });
+    }
+  });
 });

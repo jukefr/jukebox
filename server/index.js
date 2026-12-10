@@ -14,6 +14,10 @@ const PORT = Number(process.env.ROOM_PORT || process.env.PORT) || 3101;
 const HOST = process.env.ROOM_HOST || '127.0.0.1';
 const ROOMS_FILE = process.env.ROOMS_FILE || path.join(ROOT, 'data', 'rooms.json');
 const HOST_GRACE_MS = Number(process.env.ROOM_HOST_GRACE_MS) || 30_000;
+const HOST_FREEZE_GRACE_MS = process.env.ROOM_HOST_FREEZE_MS !== undefined
+  ? Math.max(0, Number(process.env.ROOM_HOST_FREEZE_MS) || 0)
+  : Math.min(5_000, Math.floor(HOST_GRACE_MS / 2));
+const HOST_PRIMARY_STALE_MS = Number(process.env.ROOM_HOST_PRIMARY_STALE_MS) || 12_000;
 const PLAYLIST_VOTE_TTL_MS = Number(process.env.ROOM_PLAYLIST_VOTE_MS) || DEFAULT_VOTE_TTL_MS;
 const PRESENCE_HOLD_MS = Number(process.env.ROOM_PRESENCE_HOLD_MS) || 6_000;
 
@@ -85,10 +89,12 @@ const io = new Server(server, {
   maxHttpBufferSize: 10 * 1024 * 1024,
 });
 
-/** code -> Map<userId, { userId, name, sockets:Set, joinedAt, heldUntil, holdTimer }> */
+/** code -> Map<userId, { userId, name, sockets:Set, activeHostSocketId, joinedAt, heldUntil, holdTimer }> */
 const presence = new Map();
 /** code -> timeout for promoting a new host */
 const hostTimers = new Map();
+/** code -> timeout for freezing playback after a brief host disconnect */
+const hostFreezeTimers = new Map();
 
 const channel = (code) => `room:${code}`;
 
@@ -201,6 +207,7 @@ function emitLocalizedNoticeToOthers(socket, room, key, params, message) {
 
 function commitApprovedPlaylist(room, vote) {
   const wasEmpty = !room.nowPlaying;
+  const hadResumeIntent = Boolean(room.resumeOnHostReconnect || room.playback.playing);
   const enriched = vote.tracks.map((track) => ({
     ...track,
     addedBy: vote.proposedBy,
@@ -208,7 +215,12 @@ function commitApprovedPlaylist(room, vote) {
   }));
   const result = store.addItems(room, enriched);
   if (wasEmpty && result.added.length > 0 && !isUserOnline(room.code, room.hostId)) {
-    store.setPlayback(room, { playing: false, position: 0 });
+    if (hadResumeIntent) room.resumeOnHostReconnect = true;
+    store.setPlayback(room, {
+      playing: false,
+      position: 0,
+      preserveResumeOnHostReconnect: hadResumeIntent,
+    });
   }
   return {
     addedCount: result.added.length,
@@ -260,7 +272,16 @@ function clearHostTimer(code) {
   }
 }
 
+function clearHostFreezeTimer(code) {
+  const timer = hostFreezeTimers.get(code);
+  if (timer) {
+    clearTimeout(timer);
+    hostFreezeTimers.delete(code);
+  }
+}
+
 function freezePlayback(room) {
+  clearHostFreezeTimer(room.code);
   if (!room.playback.playing) return;
   const elapsed = (Date.now() - room.playback.at) / 1000;
   room.playback = {
@@ -271,6 +292,24 @@ function freezePlayback(room) {
   room.resumeOnHostReconnect = true;
   store.touch(room);
   broadcastPlayback(room);
+}
+
+function scheduleHostFreeze(code, delayMs = HOST_FREEZE_GRACE_MS) {
+  clearHostFreezeTimer(code);
+  const room = store.get(code);
+  if (!room || !room.playback.playing || isUserOnline(code, room.hostId)) return;
+  if (delayMs <= 0) {
+    freezePlayback(room);
+    return;
+  }
+  const timer = setTimeout(() => {
+    hostFreezeTimers.delete(code);
+    const current = store.get(code);
+    if (!current || isUserOnline(code, current.hostId)) return;
+    freezePlayback(current);
+  }, delayMs);
+  timer.unref?.();
+  hostFreezeTimers.set(code, timer);
 }
 
 function scheduleHostTransfer(code) {
@@ -286,11 +325,21 @@ function scheduleHostTransfer(code) {
 
     if (candidates.length === 0) return;
 
+    clearHostFreezeTimer(code);
+    const shouldResume = Boolean(room.resumeOnHostReconnect || room.playback.playing);
     const next = candidates[0];
+    if (!next.activeHostSocketId || !next.sockets.has(next.activeHostSocketId)) {
+      next.activeHostSocketId = next.sockets.values().next().value || null;
+      next.lastActiveHostUpdateAt = Date.now();
+    }
     room.hostId = next.userId;
     room.hostName = next.name;
     room.resumeOnHostReconnect = false;
-    store.touch(room);
+    if (shouldResume && room.nowPlaying && !room.playback.playing) {
+      store.setPlayback(room, { playing: true, position: room.playback.position });
+    } else {
+      store.touch(room);
+    }
     broadcastState(room);
     emitLocalizedNotice(room, 'hostAutoAssigned', { name: next.name, userId: next.userId }, `${next.name} is now the host.`);
   }, HOST_GRACE_MS);
@@ -304,11 +353,16 @@ function socketContext(socket) {
   const room = store.get(code);
   const entry = presence.get(code)?.get(userId);
   if (!room || !entry || !entry.sockets.has(socket.id)) return null;
+  const isHost = room.hostId === userId;
   return {
     room,
     userId,
     name: entry.name,
-    isHost: room.hostId === userId,
+    entry,
+    isHost,
+    isPrimaryHostSocket: Boolean(
+      isHost && (!entry.activeHostSocketId || entry.activeHostSocketId === socket.id || entry.sockets.size <= 1),
+    ),
   };
 }
 
@@ -324,6 +378,11 @@ function expireHeldPresence(code, userId) {
 
   const room = store.get(code);
   if (!room) return;
+
+  if (room.hostId === userId && !isUserOnline(code, userId)) {
+    freezePlayback(room);
+    scheduleHostTransfer(code);
+  }
 
   const notices = reconcilePlaylistVotes(room);
   broadcastState(room);
@@ -345,11 +404,17 @@ function attachSocket(socket, room, { userId, name }) {
     clearEntryHold(entry);
     entry.name = name;
     entry.sockets.add(socket.id);
+    if (!entry.activeHostSocketId || !entry.sockets.has(entry.activeHostSocketId)) {
+      entry.activeHostSocketId = socket.id;
+      entry.lastActiveHostUpdateAt = Date.now();
+    }
   } else {
     entry = {
       userId,
       name,
       sockets: new Set([socket.id]),
+      activeHostSocketId: socket.id,
+      lastActiveHostUpdateAt: Date.now(),
       joinedAt: Date.now(),
       heldUntil: 0,
       holdTimer: null,
@@ -361,6 +426,7 @@ function attachSocket(socket, room, { userId, name }) {
   socket.join(channel(room.code));
   if (room.hostId === userId) {
     room.hostName = name;
+    clearHostFreezeTimer(room.code);
     clearHostTimer(room.code);
     if (room.resumeOnHostReconnect) {
       room.resumeOnHostReconnect = false;
@@ -388,6 +454,10 @@ function detachSocket(socket) {
   let held = false;
   if (entry) {
     entry.sockets.delete(socket.id);
+    if (entry.activeHostSocketId === socket.id) {
+      entry.activeHostSocketId = entry.sockets.values().next().value || null;
+      entry.lastActiveHostUpdateAt = Date.now();
+    }
     if (entry.sockets.size === 0) {
       if (holdOnDisconnect && Date.now() <= holdOnDisconnect && store.get(code)) {
         held = true;
@@ -408,11 +478,12 @@ function detachSocket(socket) {
   const room = store.get(code);
   if (!room) return;
 
+  if (held) return;
+
   if (room.hostId === userId && !isUserOnline(code, userId)) {
-    freezePlayback(room);
+    scheduleHostFreeze(code);
     scheduleHostTransfer(code);
   }
-  if (held) return;
 
   const notices = reconcilePlaylistVotes(room);
   broadcastState(room);
@@ -547,6 +618,7 @@ io.on('connection', (socket) => {
       }
 
       const wasEmpty = !room.nowPlaying;
+      const hadResumeIntent = Boolean(room.resumeOnHostReconnect || room.playback.playing);
       const result = store.addItem(room, {
         provider: meta.provider,
         sourceId: meta.sourceId,
@@ -561,7 +633,12 @@ io.on('connection', (socket) => {
       if (!result.ok) return respond({ ok: false, error: result.error });
 
       if (wasEmpty && !isUserOnline(room.code, room.hostId)) {
-        store.setPlayback(room, { playing: false, position: 0 });
+        if (hadResumeIntent) room.resumeOnHostReconnect = true;
+        store.setPlayback(room, {
+          playing: false,
+          position: 0,
+          preserveResumeOnHostReconnect: hadResumeIntent,
+        });
       }
 
       broadcastState(room);
@@ -633,9 +710,15 @@ io.on('connection', (socket) => {
     if (!isHost && item.addedBy !== userId) {
       return respond({ ok: false, error: 'Only the host can remove videos they did not add.' });
     }
+    const hadResumeIntent = Boolean(room.resumeOnHostReconnect || room.playback.playing);
     const removed = store.removeItem(room, itemId);
     if (removed.removed === 'current' && room.nowPlaying && !isUserOnline(room.code, room.hostId)) {
-      store.setPlayback(room, { playing: false, position: 0 });
+      if (hadResumeIntent) room.resumeOnHostReconnect = true;
+      store.setPlayback(room, {
+        playing: false,
+        position: 0,
+        preserveResumeOnHostReconnect: hadResumeIntent,
+      });
     }
     broadcastState(room);
     return respond({ ok: true });
@@ -668,6 +751,8 @@ io.on('connection', (socket) => {
     const ctx = socketContext(socket);
     if (!ctx) return respond({ ok: false });
     if (!ctx.isHost) return respond({ ok: false, error: 'Only the host can change what is playing.' });
+    ctx.entry.activeHostSocketId = socket.id;
+    ctx.entry.lastActiveHostUpdateAt = Date.now();
     const itemId = typeof payload?.itemId === 'string' ? payload.itemId : '';
     if (!store.playNow(ctx.room, itemId)) {
       return respond({ ok: false, error: 'That video is no longer in the queue.' });
@@ -679,6 +764,21 @@ io.on('connection', (socket) => {
   socket.on('playback:update', (payload) => {
     const ctx = socketContext(socket);
     if (!ctx || !ctx.isHost) return;
+    const now = Date.now();
+    if (payload?.explicit === true) {
+      ctx.entry.activeHostSocketId = socket.id;
+      ctx.entry.lastActiveHostUpdateAt = now;
+    } else if (!ctx.isPrimaryHostSocket) {
+      const primarySilent = now - (ctx.entry.lastActiveHostUpdateAt || 0) >= HOST_PRIMARY_STALE_MS;
+      if (payload?.playing === true && primarySilent) {
+        ctx.entry.activeHostSocketId = socket.id;
+        ctx.entry.lastActiveHostUpdateAt = now;
+      } else {
+        return;
+      }
+    } else {
+      ctx.entry.lastActiveHostUpdateAt = now;
+    }
     const expectedItemId = typeof payload?.itemId === 'string' && payload.itemId ? payload.itemId : '';
     if (expectedItemId && ctx.room.nowPlaying?.id !== expectedItemId) return;
     const position = Number(payload?.position);
@@ -694,6 +794,8 @@ io.on('connection', (socket) => {
     const ctx = socketContext(socket);
     if (!ctx) return respond({ ok: false });
     if (!ctx.isHost) return respond({ ok: false, error: 'Only the host can skip.' });
+    ctx.entry.activeHostSocketId = socket.id;
+    ctx.entry.lastActiveHostUpdateAt = Date.now();
     const expectedItemId = typeof payload?.itemId === 'string' && payload.itemId ? payload.itemId : '';
     if (expectedItemId && ctx.room.nowPlaying?.id !== expectedItemId) {
       return respond({ ok: true, stale: true, playing: ctx.room.nowPlaying?.title || null });
@@ -714,11 +816,19 @@ io.on('connection', (socket) => {
       return respond({ ok: false, error: 'The host is still here.' });
     }
 
+    clearHostFreezeTimer(ctx.room.code);
     clearHostTimer(ctx.room.code);
+    const shouldResume = Boolean(ctx.room.resumeOnHostReconnect || ctx.room.playback.playing);
+    ctx.entry.activeHostSocketId = socket.id;
+    ctx.entry.lastActiveHostUpdateAt = Date.now();
     ctx.room.hostId = ctx.userId;
     ctx.room.hostName = ctx.name;
     ctx.room.resumeOnHostReconnect = false;
-    store.touch(ctx.room);
+    if (shouldResume && ctx.room.nowPlaying && !ctx.room.playback.playing) {
+      store.setPlayback(ctx.room, { playing: true, position: ctx.room.playback.position });
+    } else {
+      store.touch(ctx.room);
+    }
     broadcastState(ctx.room);
     emitLocalizedNotice(ctx.room, 'hostClaimed', { name: ctx.name, userId: ctx.userId }, `${ctx.name} took over as host.`);
     return respond({ ok: true });
@@ -736,6 +846,7 @@ const cleanup = setInterval(() => {
       if (!store.get(code)) {
         clearRoomHolds(code);
         presence.delete(code);
+        clearHostFreezeTimer(code);
         clearHostTimer(code);
         playlistVotes.clearRoom(code);
       }
@@ -759,6 +870,7 @@ async function shutdown(signal) {
   shuttingDown = true;
   console.log(`\n${signal} received, saving rooms...`);
   clearInterval(cleanup);
+  for (const code of [...hostFreezeTimers.keys()]) clearHostFreezeTimer(code);
   for (const code of [...hostTimers.keys()]) clearHostTimer(code);
   for (const code of [...presence.keys()]) clearRoomHolds(code);
   playlistVotes.clearAll();

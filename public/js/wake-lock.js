@@ -146,6 +146,7 @@ function defaultCreateFallbackVideo(documentObj) {
  *   documentObj?: { hidden?: boolean, createElement?: (tag: string) => any, body?: { append?: (node: any) => void } | null } | null,
  *   createFallbackVideo?: (doc: any) => any,
  *   onChange?: (state: { active: boolean, mode: string, needsGesture: boolean }) => void,
+ *   reacquireDelayMs?: number,
  * }} [options]
  */
 export function createWakeLockController({
@@ -153,6 +154,7 @@ export function createWakeLockController({
   documentObj = typeof document !== 'undefined' ? document : null,
   createFallbackVideo = defaultCreateFallbackVideo,
   onChange = () => {},
+  reacquireDelayMs = 3000,
 } = {}) {
   let desired = false;
   let sentinel = null;
@@ -163,6 +165,29 @@ export function createWakeLockController({
   let needsGesture = false;
   let nativeFailedInGesture = false;
   let destroyed = false;
+  let reacquireTimer = null;
+  let sentinelAcquiredAt = 0;
+  let rapidReleaseCount = 0;
+
+  function clearReacquireTimer() {
+    if (reacquireTimer) {
+      clearTimeout(reacquireTimer);
+      reacquireTimer = null;
+    }
+  }
+
+  function scheduleAutoReacquire() {
+    clearReacquireTimer();
+    if (destroyed || !desired || isHidden() || isActive() || isInFlight()) return;
+    if (rapidReleaseCount >= 2) return;
+    const delay = Math.max(0, Number(reacquireDelayMs) || 0);
+    reacquireTimer = setTimeout(() => {
+      reacquireTimer = null;
+      if (destroyed || !desired || isHidden() || isActive() || isInFlight()) return;
+      acquire({ fromGesture: false });
+    }, delay);
+    reacquireTimer?.unref?.();
+  }
 
   const isHidden = () => Boolean(documentObj?.hidden);
   const hasNativeWakeLock = () => Boolean(
@@ -210,6 +235,7 @@ export function createWakeLockController({
     if (changed) {
       if (desired && !destroyed && !isHidden()) {
         needsGesture = true;
+        scheduleAutoReacquire();
       }
       emitChange();
     }
@@ -276,9 +302,11 @@ export function createWakeLockController({
   }
 
   function releaseHeld() {
+    clearReacquireTimer();
     token += 1;
     inFlightToken = 0;
     needsGesture = false;
+    rapidReleaseCount = 0;
 
     const currentSentinel = sentinel;
     sentinel = null;
@@ -425,8 +453,10 @@ export function createWakeLockController({
 
         inFlightToken = 0;
         nativeFailedInGesture = false;
+        clearReacquireTimer();
         stopFallbackVideo();
         sentinel = acquiredSentinel;
+        sentinelAcquiredAt = Date.now();
         needsGesture = false;
 
         if (typeof acquiredSentinel.addEventListener === 'function') {
@@ -435,8 +465,15 @@ export function createWakeLockController({
             () => {
               if (sentinel !== acquiredSentinel) return;
               sentinel = null;
+              const heldMs = Date.now() - sentinelAcquiredAt;
+              if (heldMs < 10_000) {
+                rapidReleaseCount += 1;
+              } else {
+                rapidReleaseCount = 0;
+              }
               if (desired && !destroyed && !isHidden()) {
                 needsGesture = true;
+                scheduleAutoReacquire();
               }
               emitChange();
             },
@@ -479,6 +516,8 @@ export function createWakeLockController({
       reconcileState();
       if (isActive() || isInFlight()) return;
       if (!needsGesture) return;
+      clearReacquireTimer();
+      rapidReleaseCount = 0;
       acquire({ fromGesture: true });
     },
 
