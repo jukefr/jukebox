@@ -430,7 +430,7 @@
     "playlistVoteExpired": "Tiempo agotado: no se añadió {title}.",
     "drmWarnTitle": "Puede pausarse con la pantalla apagada",
     "drmWarnBody": "SoundCloud protege esta pista con DRM, así que no se puede precargar en segundo plano en teléfonos. Cuando le toque sonar, puede que necesites mantener la pantalla encendida o pulsar reproducir de nuevo.",
-    "drmWarnTip": "Si añades el enlace completo de un álbum o una lista de SoundCloud, las pistas pueden cambiar con la pantalla apagada.",
+    "drmWarnTip": "Un enlace de YouTube de la misma canción suena en el reproductor de la sala y sigue funcionando con la pantalla apagada.",
     "drmWarnCancel": "Cancelar",
     "drmWarnAddAnyway": "Añadir de todos modos",
     "drmSuggestEyebrow": "Coincidencia en YouTube · suena con pantalla apagada",

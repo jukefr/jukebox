@@ -430,7 +430,7 @@
     "playlistVoteExpired": "Playlist vote timed out: {title} was not added.",
     "drmWarnTitle": "May pause when your screen is off",
     "drmWarnBody": "SoundCloud protects this track with DRM, so it cannot be preloaded in the background on phones. When it comes up, you may need to keep your screen awake or press play again.",
-    "drmWarnTip": "Adding a full SoundCloud album or playlist link instead lets tracks switch with the screen off.",
+    "drmWarnTip": "A YouTube link for the same song plays through the room player and stays running with the screen off.",
     "drmWarnCancel": "Cancel",
     "drmWarnAddAnyway": "Add anyway",
     "drmSuggestEyebrow": "YouTube match · plays with screen off",

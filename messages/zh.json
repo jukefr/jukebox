@@ -430,7 +430,7 @@
     "playlistVoteExpired": "投票已超时：未添加 {title}。",
     "drmWarnTitle": "锁屏时可能会暂停",
     "drmWarnBody": "SoundCloud 使用 DRM 保护此曲目，因此在手机后台无法预加载。轮到这首歌播放时，你可能需要保持屏幕常亮，或重新点击播放。",
-    "drmWarnTip": "改为添加完整的 SoundCloud 专辑或歌单链接，即可在息屏时自动切换曲目。",
+    "drmWarnTip": "使用同一首歌的 YouTube 链接可以通过房间播放器播放，息屏后也会继续播放。",
     "drmWarnCancel": "取消",
     "drmWarnAddAnyway": "仍然添加",
     "drmSuggestEyebrow": "YouTube 匹配曲目 · 支持息屏播放",

@@ -430,7 +430,7 @@
     "playlistVoteExpired": "Abstimmung abgelaufen: {title} wurde nicht hinzugefügt.",
     "drmWarnTitle": "Pausiert eventuell bei ausgeschaltetem Bildschirm",
     "drmWarnBody": "SoundCloud schützt diesen Titel mit DRM, sodass er auf Smartphones nicht im Hintergrund vorgeladen werden kann. Wenn er an der Reihe ist, musst du eventuell den Bildschirm eingeschaltet lassen oder erneut auf Wiedergabe tippen.",
-    "drmWarnTip": "Wenn du stattdessen den vollständigen Link zu einem SoundCloud-Album oder einer Playlist hinzufügst, wechseln die Titel auch bei ausgeschaltetem Bildschirm.",
+    "drmWarnTip": "Ein YouTube-Link für denselben Titel läuft über den Raum-Player und spielt auch bei ausgeschaltetem Bildschirm weiter.",
     "drmWarnCancel": "Abbrechen",
     "drmWarnAddAnyway": "Trotzdem hinzufügen",
     "drmSuggestEyebrow": "YouTube-Treffer · läuft mit Bildschirm aus",

@@ -430,7 +430,7 @@
     "playlistVoteExpired": "Tempo esgotado: {title} não foi adicionada.",
     "drmWarnTitle": "Pode pausar com a tela desligada",
     "drmWarnBody": "O SoundCloud protege esta faixa com DRM, então ela não pode ser pré-carregada em segundo plano no celular. Quando chegar a vez dela, talvez você precise manter a tela acesa ou tocar em reproduzir novamente.",
-    "drmWarnTip": "Adicionar o link completo de um álbum ou playlist do SoundCloud permite trocar de faixa com a tela desligada.",
+    "drmWarnTip": "Um link do YouTube para a mesma música toca no player da sala e continua tocando com a tela desligada.",
     "drmWarnCancel": "Cancelar",
     "drmWarnAddAnyway": "Adicionar mesmo assim",
     "drmSuggestEyebrow": "Correspondência no YouTube · toca com a tela desligada",

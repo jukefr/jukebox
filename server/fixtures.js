@@ -206,12 +206,13 @@ function soundCloudFixture(candidate) {
         makeSoundCloudTrack(`https://soundcloud.com/fixture/track-${base + i}`, i),
       );
     }
+    const isDrmPlaylist = /\/sets\/drm-/i.test(pageUrl);
     const playlistApiUrl = `https://api.soundcloud.com/playlists/${playlistId}`;
-    const playlistTracks = tracks.map((track, index) => (
-      track.embedUrl
-        ? { ...track, playlistId: playlistApiUrl, playlistIndex: index }
-        : track
-    ));
+    const playlistTracks = tracks.map((track, index) => ({
+      ...track,
+      ...(isDrmPlaylist ? { drmOnly: true } : {}),
+      ...(track.embedUrl ? { playlistId: playlistApiUrl, playlistIndex: index } : {}),
+    }));
     return {
       ok: true,
       kind: 'playlist',

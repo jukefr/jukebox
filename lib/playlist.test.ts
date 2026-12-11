@@ -622,6 +622,7 @@ describe('SoundCloud playlist resolution and stub hydration', () => {
     expect(result.tracks).toHaveLength(1);
     expect(result.tracks[0].sourceId).toBe('https://api.soundcloud.com/tracks/301');
     expect(result.tracks[0].embedUrl).toContain('https://w.soundcloud.com/player/');
+    expect(result.tracks[0].drmOnly).toBe(true);
   });
 
   test('treats SoundCloud embeddable_by:me as proxy-only and forwards secret_token to stub hydration', async () => {

@@ -5414,6 +5414,20 @@ test.describe('listening room', () => {
       await host.page.click('#drm-cancel');
       await expect(host.page.locator('#drm-modal')).toBeHidden();
 
+      // 8. SoundCloud playlist containing DRM tracks is rejected cleanly (while non-DRM SoundCloud playlists still work).
+      await host.page.fill('#add-input', 'https://soundcloud.com/fixture/sets/drm-album');
+      await host.page.click('#add-btn');
+      await expect(host.page.locator('#drm-modal')).toBeHidden();
+      await expect(host.page.locator('#add-error')).toBeVisible();
+      await expect(host.page.locator('#add-error')).toContainText('DRM');
+      await expect(host.page.locator('#queue-list .queue-item')).toHaveCount(2);
+
+      // Non-DRM SoundCloud playlist still queues normally.
+      await host.page.fill('#add-input', 'https://soundcloud.com/forss/sets/soulhack');
+      await host.page.click('#add-btn');
+      await expect(host.page.locator('#add-error')).toBeHidden();
+      await expect(host.page.locator('#queue-list .queue-item')).toHaveCount(4);
+
       expect(errors).toEqual([]);
     } finally {
       await closeSession(host.context);

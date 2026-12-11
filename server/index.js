@@ -625,24 +625,20 @@ io.on('connection', (socket) => {
       const { room, userId, name } = activeCtx;
 
       if (meta.kind === 'playlist') {
+        if (
+          meta.provider === 'soundcloud'
+          && Array.isArray(meta.tracks)
+          && meta.tracks.some((track) => track.drmOnly)
+        ) {
+          return respond({
+            ok: false,
+            error: 'This SoundCloud playlist contains DRM-protected tracks and cannot be added as a playlist right now. Add individual tracks or a YouTube playlist instead.',
+          });
+        }
+
         const freshTracks = store.filterFreshItems(room, meta.tracks);
         if (freshTracks.length === 0) {
           return respond({ ok: false, error: 'Every track in that playlist is already in the queue.' });
-        }
-
-        const confirmDrm = Boolean(payload?.confirmDrm);
-        if (
-          !confirmDrm
-          && meta.provider === 'soundcloud'
-          && freshTracks.some((track) => track.drmOnly && !track.playlistId)
-        ) {
-          return respond({
-            ok: true,
-            kind: 'confirm-drm',
-            url,
-            title: meta.title,
-            author: meta.author,
-          });
         }
 
         const proposal = playlistVotes.propose(
