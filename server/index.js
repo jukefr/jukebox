@@ -5,7 +5,7 @@ import express from 'express';
 import { Server } from 'socket.io';
 import { RoomStore, normalizeCode } from './rooms.js';
 import { fetchMediaMeta, parseMediaUrl } from './media.js';
-import { mountMediaProxy } from './proxy.js';
+import { backfillSoundCloudPlaylistMeta, mountMediaProxy } from './proxy.js';
 import { DEFAULT_VOTE_TTL_MS, PlaylistVoteManager } from './playlist-votes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -95,6 +95,63 @@ const presence = new Map();
 const hostTimers = new Map();
 /** code -> timeout for freezing playback after a brief host disconnect */
 const hostFreezeTimers = new Map();
+/** room codes currently running SoundCloud playlist metadata backfill */
+const playlistBackfillInFlight = new Set();
+
+function roomNeedsSoundCloudPlaylistBackfill(room) {
+  if (!room) return false;
+  const items = [
+    ...(room.nowPlaying ? [room.nowPlaying] : []),
+    ...(Array.isArray(room.queue) ? room.queue : []),
+  ];
+  let scWithEmbed = 0;
+  let unlinked = 0;
+  for (const item of items) {
+    if (item?.provider !== 'soundcloud' || !item.embedUrl) continue;
+    scWithEmbed += 1;
+    if (!item.playlistId) unlinked += 1;
+  }
+  return scWithEmbed >= 2 && unlinked >= 1;
+}
+
+async function migrateRoomSoundCloudPlaylists(code) {
+  if (process.env.JUKEBOX_MEDIA_FIXTURES === '1' || shuttingDown) return 0;
+  const room = store.get(code);
+  if (!room || !roomNeedsSoundCloudPlaylistBackfill(room)) return 0;
+  if (playlistBackfillInFlight.has(code)) return 0;
+  playlistBackfillInFlight.add(code);
+  try {
+    const items = [
+      ...(room.nowPlaying ? [room.nowPlaying] : []),
+      ...room.queue,
+    ];
+    const updates = await backfillSoundCloudPlaylistMeta(items);
+    if (updates.length === 0 || shuttingDown) return 0;
+    const current = store.get(code);
+    if (!current) return 0;
+    const applied = store.applySoundCloudPlaylistMeta(current, updates);
+    if (applied > 0) {
+      console.log(`[rooms] Backfilled SoundCloud playlist metadata for ${code} (${applied} ${applied === 1 ? 'track' : 'tracks'})`);
+      if (presence.has(code)) {
+        broadcastState(current);
+      }
+    }
+    return applied;
+  } catch (error) {
+    console.warn(`[rooms] SoundCloud playlist backfill failed for ${code}: ${error?.message || error}`);
+    return 0;
+  } finally {
+    playlistBackfillInFlight.delete(code);
+  }
+}
+
+async function migrateLoadedRoomsSoundCloudPlaylists() {
+  if (process.env.JUKEBOX_MEDIA_FIXTURES === '1') return;
+  for (const code of [...store.rooms.keys()]) {
+    if (shuttingDown) break;
+    await migrateRoomSoundCloudPlaylists(code);
+  }
+}
 
 const channel = (code) => `room:${code}`;
 
@@ -221,6 +278,9 @@ function commitApprovedPlaylist(room, vote) {
       position: 0,
       preserveResumeOnHostReconnect: hadResumeIntent,
     });
+  }
+  if (vote.provider === 'soundcloud' && result.added.length > 0 && roomNeedsSoundCloudPlaylistBackfill(room)) {
+    void migrateRoomSoundCloudPlaylists(room.code);
   }
   return {
     addedCount: result.added.length,
@@ -642,6 +702,9 @@ io.on('connection', (socket) => {
       }
 
       broadcastState(room);
+      if (meta.provider === 'soundcloud' && roomNeedsSoundCloudPlaylistBackfill(room)) {
+        void migrateRoomSoundCloudPlaylists(room.code);
+      }
       return respond({ ok: true, kind: 'track', item: result.item });
     } catch (error) {
       console.error('[queue:add]', error);
@@ -860,11 +923,12 @@ const cleanup = setInterval(() => {
 }, 30 * 60_000);
 cleanup.unref?.();
 
+let shuttingDown = false;
 server.listen(PORT, HOST, () => {
   console.log(`Jukebox room service listening on http://${HOST}:${PORT}`);
+  void migrateLoadedRoomsSoundCloudPlaylists();
 });
 
-let shuttingDown = false;
 async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;

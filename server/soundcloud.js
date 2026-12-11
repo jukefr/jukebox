@@ -113,6 +113,7 @@ function extractEmbed(html) {
   url.searchParams.set('show_user', 'true');
   url.searchParams.set('show_reposts', 'false');
   url.searchParams.set('show_teaser', 'false');
+  url.searchParams.set('show_media_metadata', 'false');
   url.searchParams.set('color', '#f5a9b8');
 
   return { embedUrl: url.href, sourceId: apiUrl };

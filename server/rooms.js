@@ -77,15 +77,17 @@ function validSoundCloudPage(value) {
   }
 }
 
-function validSoundCloudEmbed(value) {
-  if (typeof value !== 'string') return false;
+function normalizeSoundCloudEmbed(value) {
+  if (typeof value !== 'string' || !value) return '';
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:' || url.hostname !== 'w.soundcloud.com' || url.pathname !== '/player/') return false;
+    if (url.protocol !== 'https:' || url.hostname !== 'w.soundcloud.com' || url.pathname !== '/player/') return '';
     const apiUrl = url.searchParams.get('url') || '';
-    return SOUNDCLOUD_API_RE.test(apiUrl);
+    if (!SOUNDCLOUD_API_RE.test(apiUrl)) return '';
+    url.searchParams.set('show_media_metadata', 'false');
+    return url.href;
   } catch {
-    return false;
+    return '';
   }
 }
 
@@ -117,7 +119,11 @@ function cleanItem(raw) {
   } else {
     if (!SOUNDCLOUD_API_RE.test(sourceId) || sourceId.includes('/playlists/')) return null;
     if (!validSoundCloudPage(sourceUrl)) return null;
-    if (embedUrl && !validSoundCloudEmbed(embedUrl)) return null;
+    if (embedUrl) {
+      const normalizedEmbed = normalizeSoundCloudEmbed(embedUrl);
+      if (!normalizedEmbed) return null;
+      embedUrl = normalizedEmbed;
+    }
   }
 
   return {
@@ -182,12 +188,29 @@ export class RoomStore {
   }
 
   async load() {
+    let migrated = false;
     try {
       const raw = JSON.parse(await fs.readFile(this.file, 'utf8'));
       if (Array.isArray(raw?.rooms)) {
         for (const entry of raw.rooms) {
           const room = reviveRoom(entry);
-          if (room) this.rooms.set(room.code, room);
+          if (room) {
+            this.rooms.set(room.code, room);
+            const rawItems = [
+              ...(entry?.nowPlaying ? [entry.nowPlaying] : []),
+              ...(Array.isArray(entry?.queue) ? entry.queue : []),
+            ];
+            const revivedItems = [
+              ...(room.nowPlaying ? [room.nowPlaying] : []),
+              ...room.queue,
+            ];
+            if (
+              rawItems.length !== revivedItems.length
+              || rawItems.some((rawItem, idx) => (rawItem?.embedUrl || '') !== (revivedItems[idx]?.embedUrl || ''))
+            ) {
+              migrated = true;
+            }
+          }
         }
       }
     } catch (error) {
@@ -195,7 +218,10 @@ export class RoomStore {
         console.warn(`[rooms] Could not read ${this.file}: ${error.message}`);
       }
     }
-    this.prune();
+    const removed = this.prune();
+    if (migrated && removed === 0) {
+      this.scheduleSave();
+    }
   }
 
   get(code) {
@@ -252,12 +278,15 @@ export class RoomStore {
       return { ok: false, error: "That's already in the queue." };
     }
 
+    const normalizedEmbed = provider === 'soundcloud' && embedUrl
+      ? normalizeSoundCloudEmbed(embedUrl)
+      : (embedUrl || '');
     const item = {
       id: randomUUID(),
       provider,
       sourceId,
       sourceUrl,
-      embedUrl,
+      embedUrl: normalizedEmbed,
       thumbnail: safeThumbnail(thumbnail),
       ...cleanSoundCloudPlaylistMeta({ provider, playlistId, playlistIndex }),
       title,
@@ -333,12 +362,15 @@ export class RoomStore {
       }
       existing.add(key);
 
+      const normalizedEmbed = entry.provider === 'soundcloud' && entry.embedUrl
+        ? normalizeSoundCloudEmbed(entry.embedUrl)
+        : (entry.embedUrl || '');
       const item = {
         id: randomUUID(),
         provider: entry.provider,
         sourceId: entry.sourceId,
         sourceUrl: entry.sourceUrl,
-        embedUrl: entry.embedUrl || '',
+        embedUrl: normalizedEmbed,
         thumbnail: safeThumbnail(entry.thumbnail),
         ...cleanSoundCloudPlaylistMeta(entry),
         title: typeof entry.title === 'string' && entry.title.trim()
@@ -494,6 +526,46 @@ export class RoomStore {
       this.scheduleSave();
     }
     return room.playback;
+  }
+
+  /**
+   * Attach discovered SoundCloud playlist provenance to legacy or individually
+   * queued items in a room without bumping room.updatedAt (preserving TTL).
+   *
+   * @param {object} room
+   * @param {Array<{ itemId: string, playlistId: string, playlistIndex: number }>} updates
+   * @returns {number} count of updated items
+   */
+  applySoundCloudPlaylistMeta(room, updates) {
+    if (!room || !Array.isArray(updates) || updates.length === 0) return 0;
+    const byId = new Map();
+    for (const update of updates) {
+      if (!update || typeof update.itemId !== 'string') continue;
+      const cleaned = cleanSoundCloudPlaylistMeta({
+        provider: 'soundcloud',
+        playlistId: update.playlistId,
+        playlistIndex: update.playlistIndex,
+      });
+      if (!cleaned.playlistId) continue;
+      byId.set(update.itemId, cleaned);
+    }
+    if (byId.size === 0) return 0;
+
+    let applied = 0;
+    const allItems = [
+      ...(room.nowPlaying ? [room.nowPlaying] : []),
+      ...(Array.isArray(room.queue) ? room.queue : []),
+    ];
+    for (const item of allItems) {
+      if (!item || item.provider !== 'soundcloud' || !item.embedUrl || item.playlistId) continue;
+      const meta = byId.get(item.id);
+      if (!meta) continue;
+      item.playlistId = meta.playlistId;
+      item.playlistIndex = meta.playlistIndex;
+      applied += 1;
+    }
+    if (applied > 0) this.scheduleSave();
+    return applied;
   }
 
   prune() {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { spawn } from 'node:child_process';
-import { rm } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -202,6 +202,101 @@ describe('RoomStore queue limits and playback', () => {
     store.advance(room);
     expect(room.shuffleBackup).not.toContain(nextUpId);
     expect(room.shuffleBackup).toHaveLength(1);
+  });
+
+  test('normalizes legacy SoundCloud embedUrls on load and backfills playlistId without bumping updatedAt', async () => {
+    const tmpFile = path.join(os.tmpdir(), `jukebox-rooms-migrate-${process.pid}-${Date.now()}.json`);
+    const oldUpdatedAt = Date.now() - 60_000;
+    const legacyEmbed = (id: string) =>
+      `https://w.soundcloud.com/player/?url=${encodeURIComponent(`https://api.soundcloud.com/tracks/${id}`)}&visual=false&auto_play=false`;
+    try {
+      await writeFile(
+        tmpFile,
+        JSON.stringify({
+          version: 1,
+          rooms: [
+            {
+              code: 'MIGR01',
+              name: 'Legacy Room',
+              hostId: 'host-12345678',
+              hostName: 'Host',
+              createdAt: oldUpdatedAt - 10_000,
+              updatedAt: oldUpdatedAt,
+              nowPlaying: {
+                id: 'sc-item-1',
+                provider: 'soundcloud',
+                sourceId: 'https://api.soundcloud.com/tracks/2277593843',
+                sourceUrl: 'https://soundcloud.com/artist/track-1',
+                embedUrl: legacyEmbed('2277593843'),
+                thumbnail: '',
+                title: 'Track 1',
+                author: 'Artist',
+                addedBy: 'host-12345678',
+                addedByName: 'Host',
+                addedAt: oldUpdatedAt,
+              },
+              playback: { playing: false, position: 5, at: oldUpdatedAt },
+              queue: [
+                {
+                  id: 'sc-item-2',
+                  provider: 'soundcloud',
+                  sourceId: 'https://api.soundcloud.com/tracks/2277593966',
+                  sourceUrl: 'https://soundcloud.com/artist/track-2',
+                  embedUrl: legacyEmbed('2277593966'),
+                  thumbnail: '',
+                  title: 'Track 2',
+                  author: 'Artist',
+                  addedBy: 'host-12345678',
+                  addedByName: 'Host',
+                  addedAt: oldUpdatedAt,
+                },
+              ],
+              shuffle: false,
+              shuffleBackup: [],
+            },
+          ],
+        }),
+      );
+
+      const store = new RoomStore(tmpFile);
+      await store.load();
+      const room = store.get('MIGR01') as unknown as {
+        updatedAt: number;
+        nowPlaying: { id: string; embedUrl: string; playlistId?: string; playlistIndex?: number };
+        queue: Array<{ id: string; embedUrl: string; playlistId?: string; playlistIndex?: number }>;
+      };
+      expect(room).not.toBeNull();
+      expect(room.nowPlaying.embedUrl).toContain('show_media_metadata=false');
+      expect(room.queue[0].embedUrl).toContain('show_media_metadata=false');
+      expect(room.updatedAt).toBe(oldUpdatedAt);
+
+      const applied = store.applySoundCloudPlaylistMeta(room, [
+        { itemId: 'sc-item-1', playlistId: 'https://api.soundcloud.com/playlists/2201396537', playlistIndex: 6 },
+        { itemId: 'sc-item-2', playlistId: 'https://api.soundcloud.com/playlists/2201396537', playlistIndex: 7 },
+        // Invalid playlist URL should be ignored cleanly.
+        { itemId: 'sc-item-3', playlistId: 'https://evil.example/playlists/1', playlistIndex: 0 },
+      ]);
+      expect(applied).toBe(2);
+      expect(room.nowPlaying.playlistId).toBe('https://api.soundcloud.com/playlists/2201396537');
+      expect(room.nowPlaying.playlistIndex).toBe(6);
+      expect(room.queue[0].playlistId).toBe('https://api.soundcloud.com/playlists/2201396537');
+      expect(room.queue[0].playlistIndex).toBe(7);
+      expect(room.updatedAt).toBe(oldUpdatedAt);
+
+      // Re-applying to already-linked items is a no-op.
+      const reapplied = store.applySoundCloudPlaylistMeta(room, [
+        { itemId: 'sc-item-1', playlistId: 'https://api.soundcloud.com/playlists/999999', playlistIndex: 0 },
+      ]);
+      expect(reapplied).toBe(0);
+      expect(room.nowPlaying.playlistId).toBe('https://api.soundcloud.com/playlists/2201396537');
+
+      await store.saveNow();
+      const persisted = JSON.parse(await readFile(tmpFile, 'utf8'));
+      expect(persisted.rooms[0].nowPlaying.playlistId).toBe('https://api.soundcloud.com/playlists/2201396537');
+      expect(persisted.rooms[0].nowPlaying.embedUrl).toContain('show_media_metadata=false');
+    } finally {
+      await rm(tmpFile, { force: true });
+    }
   });
 });
 

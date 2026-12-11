@@ -12,7 +12,11 @@ import {
   normalizeYtDlpPlaylist,
   parsePlaylistUrl,
 } from '../server/youtube.js';
-import { fetchSoundCloudPlaylistApi } from '../server/proxy.js';
+import {
+  backfillSoundCloudPlaylistMeta,
+  fetchSoundCloudPlaylistApi,
+  pickBestSharedSoundCloudPlaylist,
+} from '../server/proxy.js';
 import {
   fetchSoundCloudPlaylist,
   parseSoundCloudCandidate,
@@ -1441,5 +1445,186 @@ describe('Room server playlist vote integration (multi-tab & real TTL expiration
       });
       await rm(roomsFile, { force: true });
     }
+  });
+});
+
+describe('SoundCloud legacy playlist backfill', () => {
+  test('pickBestSharedSoundCloudPlaylist prefers official albums, then more matches, then smaller sets, and skips private/non-embeddable', () => {
+    const allIds = new Set(['101', '102', '103']);
+    const remaining = new Set(['101', '102', '103']);
+    const candidates = [
+      // Private album must be skipped.
+      {
+        kind: 'playlist',
+        id: 1,
+        is_album: true,
+        sharing: 'private',
+        embeddable_by: 'all',
+        tracks: [{ id: 101 }, { id: 102 }, { id: 103 }],
+      },
+      // Non-embeddable playlist must be skipped.
+      {
+        kind: 'playlist',
+        id: 2,
+        is_album: true,
+        sharing: 'public',
+        embeddable_by: 'none',
+        tracks: [{ id: 101 }, { id: 102 }, { id: 103 }],
+      },
+      // Huge compilation playlist (50 tracks) matching all 3 tracks.
+      {
+        kind: 'playlist',
+        id: 3,
+        is_album: false,
+        sharing: 'public',
+        embeddable_by: 'all',
+        tracks: [{ id: 101 }, { id: 102 }, { id: 103 }, ...Array.from({ length: 47 }, (_, i) => ({ id: 9000 + i }))],
+      },
+      // Official 15-track album matching all 3 tracks -> must win over compilation.
+      {
+        kind: 'playlist',
+        id: 4,
+        is_album: true,
+        sharing: 'public',
+        embeddable_by: 'all',
+        tracks: [
+          { id: 8001 },
+          { id: 8002 },
+          { id: 101 },
+          { id: 102 },
+          { id: 8003 },
+          { id: 103 },
+        ],
+      },
+    ];
+
+    const winner = pickBestSharedSoundCloudPlaylist(candidates, allIds, remaining);
+    expect(winner).not.toBeNull();
+    expect(winner?.playlistId).toBe('https://api.soundcloud.com/playlists/4');
+    expect(winner?.unlinkedMatches).toEqual([
+      { trackId: '101', playlistIndex: 2 },
+      { trackId: '102', playlistIndex: 3 },
+      { trackId: '103', playlistIndex: 5 },
+    ]);
+
+    // Single-track hit must never match.
+    const singleHit = pickBestSharedSoundCloudPlaylist(
+      [
+        {
+          kind: 'playlist',
+          id: 9,
+          is_album: false,
+          sharing: 'public',
+          embeddable_by: 'all',
+          tracks: [{ id: 101 }, { id: 9999 }],
+        },
+      ],
+      allIds,
+      remaining,
+    );
+    expect(singleHit).toBeNull();
+  });
+
+  test('backfillSoundCloudPlaylistMeta links legacy album tracks in one album lookup and skips unrelated singles', async () => {
+    const requestedUrls: string[] = [];
+    const fetchImpl: typeof fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('/tracks/2277593843/albums')) {
+        return new Response(
+          JSON.stringify({
+            collection: [
+              {
+                kind: 'playlist',
+                id: 2201396537,
+                is_album: true,
+                sharing: 'public',
+                embeddable_by: 'all',
+                tracks: [
+                  { id: 2277593873 },
+                  { id: 2277593825 },
+                  { id: 2277593843 },
+                  { id: 2277593966 },
+                ],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ collection: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    const embed = (id: string) =>
+      `https://w.soundcloud.com/player/?url=${encodeURIComponent(`https://api.soundcloud.com/tracks/${id}`)}&show_media_metadata=false`;
+
+    const updates = await backfillSoundCloudPlaylistMeta(
+      [
+        { id: 'a', provider: 'soundcloud', sourceId: 'https://api.soundcloud.com/tracks/2277593843', embedUrl: embed('2277593843') },
+        { id: 'b', provider: 'soundcloud', sourceId: 'https://api.soundcloud.com/tracks/2277593966', embedUrl: embed('2277593966') },
+        { id: 'c', provider: 'soundcloud', sourceId: 'https://api.soundcloud.com/tracks/999999999', embedUrl: embed('999999999') },
+      ],
+      { fetchImpl, clientId: 'testclientid1234567890' },
+    );
+
+    expect(updates).toEqual([
+      { itemId: 'a', playlistId: 'https://api.soundcloud.com/playlists/2201396537', playlistIndex: 2 },
+      { itemId: 'b', playlistId: 'https://api.soundcloud.com/playlists/2201396537', playlistIndex: 3 },
+    ]);
+    // Track 'b' was matched by track 'a's album lookup so it must NOT trigger a redundant lookup.
+    expect(requestedUrls.some((u) => u.includes('/tracks/2277593966/'))).toBe(false);
+  });
+
+  test('backfillSoundCloudPlaylistMeta links a newly added single track to an existing room playlist via Phase 1', async () => {
+    const fetchImpl: typeof fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/playlists/777777?')) {
+        return new Response(
+          JSON.stringify({
+            kind: 'playlist',
+            id: 777777,
+            is_album: false,
+            sharing: 'public',
+            embeddable_by: 'all',
+            tracks: [{ id: 1001 }, { id: 1002 }, { id: 1003 }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ collection: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    const embed = (id: string) =>
+      `https://w.soundcloud.com/player/?url=${encodeURIComponent(`https://api.soundcloud.com/tracks/${id}`)}&show_media_metadata=false`;
+
+    const updates = await backfillSoundCloudPlaylistMeta(
+      [
+        {
+          id: 'existing-linked',
+          provider: 'soundcloud',
+          sourceId: 'https://api.soundcloud.com/tracks/1001',
+          embedUrl: embed('1001'),
+          playlistId: 'https://api.soundcloud.com/playlists/777777',
+          playlistIndex: 0,
+        },
+        {
+          id: 'new-single',
+          provider: 'soundcloud',
+          sourceId: 'https://api.soundcloud.com/tracks/1003',
+          embedUrl: embed('1003'),
+        },
+      ],
+      { fetchImpl, clientId: 'testclientid1234567890' },
+    );
+
+    expect(updates).toEqual([
+      { itemId: 'new-single', playlistId: 'https://api.soundcloud.com/playlists/777777', playlistIndex: 2 },
+    ]);
   });
 });

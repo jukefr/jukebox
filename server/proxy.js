@@ -1566,6 +1566,230 @@ export async function fetchSoundCloudPlaylistApi(
   };
 }
 
+const SOUNDCLOUD_TRACK_URL_RE = /^https:\/\/api\.soundcloud\.com\/tracks\/(\d{1,15})$/;
+const SOUNDCLOUD_PLAYLIST_URL_RE = /^https:\/\/api\.soundcloud\.com\/playlists\/(\d{1,15})$/;
+
+/**
+ * Pure selector for picking the best public, embeddable SoundCloud album or
+ * playlist shared by at least two tracks in a room.
+ *
+ * Ranking order:
+ * 1. Official albums (`is_album === true`) beat general playlists.
+ * 2. More newly matched unlinked tracks (`unlinkedMatches.length`).
+ * 3. More total matched room tracks (`totalRoomHits`, must be >= 2).
+ * 4. Smaller playlist size (`tracks.length`), so a 15-track album beats a
+ *    400-track "Likes" compilation.
+ */
+export function pickBestSharedSoundCloudPlaylist(
+  candidates,
+  allTrackIds,
+  remainingTrackIds,
+  { maxIndex = 500 } = {},
+) {
+  if (!Array.isArray(candidates) || candidates.length === 0) return null;
+  const allSet = allTrackIds instanceof Set ? allTrackIds : new Set(allTrackIds || []);
+  const remainingSet = remainingTrackIds instanceof Set ? remainingTrackIds : new Set(remainingTrackIds || []);
+  if (allSet.size < 2 || remainingSet.size === 0) return null;
+
+  let best = null;
+  for (const pl of candidates) {
+    if (!pl || typeof pl !== 'object' || pl.kind !== 'playlist') continue;
+    const id = String(pl.id ?? '');
+    if (!SOUNDCLOUD_ID_RE.test(id)) continue;
+    if (pl.sharing === 'private') continue;
+    if (pl.embeddable_by && pl.embeddable_by !== 'all') continue;
+    if (!Array.isArray(pl.tracks) || pl.tracks.length < 2) continue;
+
+    const limit = Math.min(pl.tracks.length, Math.max(0, Number(maxIndex) || 500));
+    const seenAll = new Set();
+    const unlinkedMatches = [];
+    const seenUnlinked = new Set();
+
+    for (let index = 0; index < limit; index += 1) {
+      const tid = String(pl.tracks[index]?.id ?? '');
+      if (!SOUNDCLOUD_ID_RE.test(tid)) continue;
+      if (allSet.has(tid)) seenAll.add(tid);
+      if (remainingSet.has(tid) && !seenUnlinked.has(tid)) {
+        seenUnlinked.add(tid);
+        unlinkedMatches.push({ trackId: tid, playlistIndex: index });
+      }
+    }
+
+    if (seenAll.size < 2 || unlinkedMatches.length === 0) continue;
+
+    const candidate = {
+      playlistId: `https://api.soundcloud.com/playlists/${id}`,
+      isAlbum: Boolean(pl.is_album),
+      totalHits: seenAll.size,
+      unlinkedMatches,
+      trackCount: pl.tracks.length,
+    };
+
+    if (!best) {
+      best = candidate;
+      continue;
+    }
+
+    const better =
+      (candidate.isAlbum !== best.isAlbum && candidate.isAlbum)
+      || (candidate.isAlbum === best.isAlbum && (
+        candidate.unlinkedMatches.length > best.unlinkedMatches.length
+        || (
+          candidate.unlinkedMatches.length === best.unlinkedMatches.length
+          && (
+            candidate.totalHits > best.totalHits
+            || (candidate.totalHits === best.totalHits && candidate.trackCount < best.trackCount)
+          )
+        )
+      ));
+
+    if (better) best = candidate;
+  }
+
+  return best;
+}
+
+/**
+ * Backfill `playlistId` and `playlistIndex` for legacy or individually queued
+ * SoundCloud items in a room that share a public, embeddable album or playlist.
+ *
+ * Returns `{ itemId, playlistId, playlistIndex }[]` for items that had no
+ * `playlistId` yet. Never throws; returns `[]` on fixture mode or API failure.
+ */
+export async function backfillSoundCloudPlaylistMeta(
+  items,
+  { fetchImpl = fetch, clientId = '', maxSeeds = 8, maxIndex = 500 } = {},
+) {
+  if (!Array.isArray(items) || items.length < 2) return [];
+  if (useFixtures() && fetchImpl === fetch && !clientId) return [];
+
+  const eligible = [];
+  for (const item of items) {
+    if (!item || item.provider !== 'soundcloud' || !item.embedUrl || typeof item.id !== 'string') continue;
+    const match = String(item.sourceId || '').match(SOUNDCLOUD_TRACK_URL_RE);
+    if (!match) continue;
+    eligible.push({ item, trackId: match[1] });
+  }
+  if (eligible.length < 2) return [];
+
+  const unlinkedByTrackId = new Map();
+  const existingPlaylistIds = new Set();
+  const allTrackIds = new Set();
+
+  for (const { item, trackId } of eligible) {
+    allTrackIds.add(trackId);
+    if (item.playlistId) {
+      const plMatch = String(item.playlistId).match(SOUNDCLOUD_PLAYLIST_URL_RE);
+      if (plMatch) existingPlaylistIds.add(plMatch[1]);
+    } else {
+      let list = unlinkedByTrackId.get(trackId);
+      if (!list) {
+        list = [];
+        unlinkedByTrackId.set(trackId, list);
+      }
+      list.push(item);
+    }
+  }
+  if (unlinkedByTrackId.size === 0) return [];
+
+  let activeClientId = clientId || await getSoundCloudClientId();
+  if (!activeClientId) return [];
+
+  const fetchScJson = async (urlBuilder) => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (!activeClientId) return null;
+      try {
+        const resp = await fetchImpl(urlBuilder(activeClientId), {
+          headers: { 'user-agent': BROWSER_UA, accept: 'application/json' },
+          signal: AbortSignal.timeout(8000),
+        });
+        if ((resp.status === 401 || resp.status === 403) && attempt === 0 && !clientId) {
+          resp.body?.cancel?.().catch(() => {});
+          activeClientId = await getSoundCloudClientId(true);
+          continue;
+        }
+        if (!resp.ok) {
+          resp.body?.cancel?.().catch(() => {});
+          return null;
+        }
+        return await resp.json();
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  };
+
+  const remainingTrackIds = new Set(unlinkedByTrackId.keys());
+  const updates = [];
+
+  const applyWinner = (winner) => {
+    if (!winner) return;
+    for (const { trackId, playlistIndex } of winner.unlinkedMatches) {
+      const matchedItems = unlinkedByTrackId.get(trackId) || [];
+      for (const item of matchedItems) {
+        updates.push({
+          itemId: item.id,
+          playlistId: winner.playlistId,
+          playlistIndex,
+        });
+      }
+      remainingTrackIds.delete(trackId);
+    }
+  };
+
+  // Phase 1: Match unlinked tracks against any public embeddable playlist
+  // already referenced by other items in the same room.
+  for (const plId of existingPlaylistIds) {
+    if (remainingTrackIds.size === 0) break;
+    const pl = await fetchScJson(
+      (cid) => `https://api-v2.soundcloud.com/playlists/${plId}?client_id=${encodeURIComponent(cid)}`,
+    );
+    const winner = pickBestSharedSoundCloudPlaylist(
+      pl ? [pl] : [],
+      allTrackIds,
+      remainingTrackIds,
+      { maxIndex },
+    );
+    applyWinner(winner);
+  }
+
+  // Phase 2: Discover shared albums (preferred) or public playlists for
+  // remaining unlinked SoundCloud tracks.
+  let seedsTried = 0;
+  for (const seedTrackId of [...remainingTrackIds]) {
+    if (remainingTrackIds.size === 0 || seedsTried >= maxSeeds) break;
+    if (!remainingTrackIds.has(seedTrackId)) continue;
+    seedsTried += 1;
+
+    const albumsData = await fetchScJson(
+      (cid) => `https://api-v2.soundcloud.com/tracks/${seedTrackId}/albums?client_id=${encodeURIComponent(cid)}&limit=10`,
+    );
+    let winner = pickBestSharedSoundCloudPlaylist(
+      Array.isArray(albumsData?.collection) ? albumsData.collection : [],
+      allTrackIds,
+      remainingTrackIds,
+      { maxIndex },
+    );
+
+    if (!winner) {
+      const playlistsData = await fetchScJson(
+        (cid) => `https://api-v2.soundcloud.com/tracks/${seedTrackId}/playlists_without_albums?client_id=${encodeURIComponent(cid)}&limit=10`,
+      );
+      winner = pickBestSharedSoundCloudPlaylist(
+        Array.isArray(playlistsData?.collection) ? playlistsData.collection : [],
+        allTrackIds,
+        remainingTrackIds,
+        { maxIndex },
+      );
+    }
+
+    applyWinner(winner);
+  }
+
+  return updates;
+}
+
 /**
  * Refresh signed SoundCloud HLS segment URLs in-place so multi-hour tracks
  * continue streaming seamlessly even after upstream CDN signatures expire.
