@@ -456,4 +456,86 @@ test.describe('accessibility', () => {
       await mobileCtx.close();
     }
   });
+
+  test('no axe violations with YouTube search results open in light, dark, mobile 320px, and Arabic RTL', async ({
+    page,
+  }) => {
+    const code = await startRoom(page, 'Search Axe Host');
+
+    const runAxeOn = async (target: Page) => {
+      await target.addScriptTag({
+        path: path.join(process.cwd(), 'node_modules/axe-core/axe.min.js'),
+      });
+      return target.evaluate(async () => {
+        const axe = (window as unknown as { axe: { run: (doc: Document) => Promise<unknown> } }).axe;
+        const result = (await axe.run(document)) as {
+          violations: Array<{ id: string; impact?: string; nodes: Array<{ target: string[] }> }>;
+        };
+        return result.violations.map(
+          (v) => `${v.id} (${v.impact}) on ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+        );
+      });
+    };
+
+    // Queue one Jukebox FM track so both queued and addable states appear together in search results.
+    await page.locator('#add-input').fill('https://www.youtube.com/watch?v=ytpl0000001');
+    await page.locator('#add-btn').click();
+    await expect(page.locator('#now-title')).toHaveText('Midnight Cruiser');
+
+    const mobileCtx = await page.context().browser()!.newContext({ viewport: { width: 320, height: 640 } });
+    const mobilePage = await mobileCtx.newPage();
+    const arCtx = await page.context().browser()!.newContext({ viewport: { width: 390, height: 844 } });
+    const arPage = await arCtx.newPage();
+
+    try {
+      // Desktop light + dark with results open.
+      await page.locator('#add-input').fill('jukebox');
+      await page.locator('#add-btn').click();
+      await expect(page.locator('#search-results-list .sr-item')).toHaveCount(5);
+      await expect(page.locator('#search-results-list .sr-item.is-queued')).toHaveCount(1);
+      expect(await runAxeOn(page)).toEqual([]);
+
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      expect(await runAxeOn(page)).toEqual([]);
+
+      // Mobile 320px dark with results open and zero horizontal overflow.
+      await mobilePage.goto(`/r/${code}`);
+      await mobilePage.locator('#name-input').fill('Mobile Search');
+      await mobilePage.locator('#modal-submit').click();
+      await expect(mobilePage.locator('#conn')).toContainText('Live');
+      await mobilePage.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      await mobilePage.locator('#add-input').fill('jukebox');
+      await mobilePage.locator('#add-btn').click();
+      await expect(mobilePage.locator('#search-results-list .sr-item')).toHaveCount(5);
+
+      const overflow320 = await mobilePage.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow320).toBeLessThanOrEqual(0);
+      expect(await runAxeOn(mobilePage)).toEqual([]);
+
+      // Arabic RTL mobile 390px with search results + empty state and zero horizontal overflow.
+      await arPage.goto(`/ar/r/${code}`);
+      await arPage.locator('#name-input').fill('نور');
+      await arPage.locator('#modal-submit').click();
+      await expect(arPage.locator('#name-modal')).toBeHidden();
+      await arPage.locator('#add-input').fill('jukebox');
+      await arPage.locator('#add-btn').click();
+      await expect(arPage.locator('#search-results-list .sr-item')).toHaveCount(5);
+
+      const arOverflow = await arPage.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(arOverflow).toBeLessThanOrEqual(0);
+      expect(await runAxeOn(arPage)).toEqual([]);
+
+      await arPage.locator('#add-input').fill('zzznomatch');
+      await arPage.locator('#add-btn').click();
+      await expect(arPage.locator('#search-status')).toBeVisible();
+      expect(await runAxeOn(arPage)).toEqual([]);
+    } finally {
+      await arCtx.close();
+      await mobileCtx.close();
+    }
+  });
 });

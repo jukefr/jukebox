@@ -149,6 +149,7 @@ export function icon(name, size = 20) {
     cloud: '<path d="M17.5 18.5H7a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5a4.5 4.5 0 0 1-.5 9Z"/>',
     grip: '<circle cx="8" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="16" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="8" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="8" cy="19" r="1.4" fill="currentColor" stroke="none"/><circle cx="16" cy="19" r="1.4" fill="currentColor" stroke="none"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
     skip: '<path d="M5 5l10 7-10 7V5Z"/><path d="M19 5v14"/>',
     volume: '<path d="M11 5 6.5 9H3v6h3.5L11 19V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18 6a8.5 8.5 0 0 1 0 12"/>',

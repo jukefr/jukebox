@@ -247,6 +247,13 @@ async function roomContract() {
   assert('presence lists both people', guestJoin.state.participants.length === 2, JSON.stringify(guestJoin.state.participants));
   guest.latestState = guestJoin.state;
 
+  const searched = await emitAck(guest, 'search:youtube', { query: 'rick astley' });
+  assert(
+    'YouTube search returns matching tracks',
+    searched.ok === true && searched.results?.[0]?.sourceId === 'dQw4w9WgXcQ',
+    JSON.stringify(searched),
+  );
+
   const started = waitForState(host, (state) => state.nowPlaying?.title === VIDEO_A_TITLE);
   const added = await emitAck(guest, 'queue:add', { url: VIDEO_A });
   assert('guest can add a YouTube link', added.ok === true, added.error);

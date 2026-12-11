@@ -521,6 +521,66 @@ export function extractMediaUrl(input) {
   return result ? result.matchedUrl : null;
 }
 
+const PLAIN_ELEVEN_WORD_RE = /^(?:[a-z]+(?:-[a-z]+)*|[A-Z]+(?:-[A-Z]+)*|[A-Z][a-z]+(?:-[A-Z]?[a-z]+)*|\d{11})$/;
+
+function looksLikeUnsupportedUrl(value) {
+  if (!value) return false;
+  if (!/\s/.test(value)) {
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return true;
+    if (/^www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+/i.test(value)) return true;
+    if (
+      /^(?:(?:m\.|music\.)?youtube\.com|youtube-nocookie\.com|youtu\.be|(?:m\.|on\.)?soundcloud\.com|snd\.sc)(?:\/|$)/i.test(
+        value,
+      )
+    ) {
+      return true;
+    }
+    const slashIndex = value.indexOf('/');
+    if (slashIndex > 0) {
+      const host = value.slice(0, slashIndex);
+      if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(host) && /\.[a-z]{2,24}$/i.test(host)) {
+        return true;
+      }
+    }
+  }
+  return extractCandidateUrls(value).length > 0;
+}
+
+/**
+ * Classify user input from the room's add/search box into:
+ * - { kind: 'empty' }
+ * - { kind: 'url', url, candidate }
+ * - { kind: 'unsupported-url', raw }
+ * - { kind: 'search', query }
+ */
+export function classifyAddInput(input) {
+  if (typeof input !== 'string') return { kind: 'empty' };
+  const cleaned = cleanPastedText(input).replace(/\s+/g, ' ').trim();
+  if (!cleaned) return { kind: 'empty' };
+
+  const media = parseMediaFromText(input);
+  if (media) {
+    const isBareElevenWord =
+      media.candidate?.provider === 'youtube'
+      && !media.candidate.playlist
+      && media.matchedUrl === cleaned
+      && PLAIN_ELEVEN_WORD_RE.test(cleaned);
+    if (!isBareElevenWord) {
+      return {
+        kind: 'url',
+        url: media.matchedUrl,
+        candidate: media.candidate,
+      };
+    }
+  }
+
+  if (looksLikeUnsupportedUrl(cleaned)) {
+    return { kind: 'unsupported-url', raw: cleaned };
+  }
+
+  return { kind: 'search', query: cleaned.slice(0, 120) };
+}
+
 /**
  * Extract a media URL from a browser ClipboardData object, falling back to
  * `text/uri-list` and `text/html` links when `text/plain` has no valid URL.

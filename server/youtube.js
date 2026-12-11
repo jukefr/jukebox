@@ -573,14 +573,25 @@ function tokenizeMatchText(value, { stripNoise = false } = {}) {
 
 function parseDurationTextSeconds(value) {
   const raw = String(value || '').trim();
-  if (!/^\d{1,2}(?::\d{2}){1,2}$/.test(raw)) return 0;
+  if (!/^\d{1,4}(?::\d{2}){1,2}$/.test(raw)) return 0;
   const parts = raw.split(':').map(Number);
   if (parts.some((n) => !Number.isFinite(n))) return 0;
   if (parts.length === 2) return parts[0] * 60 + parts[1];
   return parts[0] * 3600 + parts[1] * 60 + parts[2];
 }
 
-function extractSearchVideoCandidates(data, limit = 8) {
+function formatDurationSeconds(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value <= 0) return '';
+  const total = Math.floor(value);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  return `${minutes}:${String(secs).padStart(2, '0')}`;
+}
+
+export function extractSearchVideoCandidates(data, limit = 8) {
   const results = [];
   const seen = new Set();
   const sections =
@@ -591,19 +602,38 @@ function extractSearchVideoCandidates(data, limit = 8) {
       const video = item?.videoRenderer;
       const videoId = typeof video?.videoId === 'string' ? video.videoId : '';
       if (!VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
-      seen.add(videoId);
+
+      const overlays = Array.isArray(video.thumbnailOverlays) ? video.thumbnailOverlays : [];
+      const timeOverlay = overlays.find((overlay) => overlay?.thumbnailOverlayTimeStatusRenderer)
+        ?.thumbnailOverlayTimeStatusRenderer;
+      if (video?.upcomingEventData || timeOverlay?.style === 'UPCOMING') continue;
+
+      const badges = Array.isArray(video.badges) ? video.badges : [];
+      const membersOnly = badges.some(
+        (badge) =>
+          badge?.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_MEMBERS_ONLY'
+          || /\bmembers\s+only\b/i.test(badge?.metadataBadgeRenderer?.label || ''),
+      );
+      if (membersOnly) continue;
 
       const title = cleanText(ytText(video.title), 200);
       const author = cleanText(ytText(video.ownerText) || ytText(video.shortBylineText), 120);
-      const durationText = cleanText(ytText(video.lengthText), 24);
-      const durationSec = parseDurationTextSeconds(durationText);
-      const badges = Array.isArray(video.badges) ? video.badges : [];
-      const live =
-        !durationText
-        || durationSec <= 0
-        || badges.some((badge) => /\blive\b/i.test(badge?.metadataBadgeRenderer?.label || ''));
       if (!title || isUnavailablePlaceholder(title, author)) continue;
 
+      const isLiveOverlay = timeOverlay?.style === 'LIVE';
+      const durationText = cleanText(
+        ytText(video.lengthText) || (isLiveOverlay ? '' : ytText(timeOverlay?.text)),
+        24,
+      );
+      const durationSec = parseDurationTextSeconds(durationText);
+      const isLiveBadge = isLiveOverlay || badges.some(
+        (badge) =>
+          badge?.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_LIVE_NOW'
+          || /\blive\b/i.test(badge?.metadataBadgeRenderer?.label || ''),
+      );
+      const live = !durationText || durationSec <= 0 || isLiveBadge;
+
+      seen.add(videoId);
       results.push({
         videoId,
         title,
@@ -789,4 +819,230 @@ export async function searchYouTubeMatch({
   } catch {
     return null;
   }
+}
+
+const SEARCH_CACHE_TTL_MS = 60_000;
+const SEARCH_CACHE_MAX = 120;
+const searchCache = new Map();
+const searchInFlight = new Map();
+
+export function clearSearchCache() {
+  searchCache.clear();
+  searchInFlight.clear();
+}
+
+function isValidSearchResponse(data) {
+  if (!data || typeof data !== 'object') return false;
+  if (data.error) return false;
+  if (Array.isArray(data.alerts) && data.alerts.some((entry) => entry?.alertRenderer?.type === 'ERROR')) {
+    return false;
+  }
+  return Boolean(
+    data.contents
+    && typeof data.contents === 'object'
+    && data.contents.twoColumnSearchResultsRenderer,
+  );
+}
+
+/**
+ * Normalize raw `yt-dlp --flat-playlist --dump-single-json ytsearchN:<query>`
+ * output into our standard search results list.
+ */
+export function normalizeYtDlpSearch(info, limit = 6) {
+  if (!info || typeof info !== 'object' || !Array.isArray(info.entries)) return null;
+  const maxResults = Math.max(1, Math.min(12, Math.floor(Number(limit) || 6)));
+  const seen = new Set();
+  const results = [];
+
+  for (const entry of info.entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const videoId = typeof entry.id === 'string' ? entry.id : '';
+    if (!VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
+
+    if (typeof entry.availability === 'string' && UNAVAILABLE_AVAILABILITY.has(entry.availability.toLowerCase())) {
+      continue;
+    }
+    const liveStatus = typeof entry.live_status === 'string' ? entry.live_status.toLowerCase() : '';
+    if (liveStatus === 'is_upcoming') continue;
+
+    const title = cleanText(entry.title, 200);
+    const author = cleanText(entry.channel || entry.uploader, 120);
+    if (!title || isUnavailablePlaceholder(title, author)) continue;
+
+    const live = entry.is_live === true || liveStatus === 'is_live';
+    const rawDuration = cleanText(entry.duration_string, 24) || formatDurationSeconds(entry.duration);
+    const durationText = live ? '' : rawDuration;
+
+    seen.add(videoId);
+    results.push({
+      provider: 'youtube',
+      sourceId: videoId,
+      sourceUrl: `https://www.youtube.com/watch?v=${videoId}`,
+      title,
+      author,
+      durationText,
+      live,
+      thumbnail: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+    });
+    if (results.length >= maxResults) break;
+  }
+
+  return results;
+}
+
+async function searchYouTubeViaYtDlp(query, limit = 6) {
+  const fetchCount = Math.min(15, Math.max(limit + 4, 8));
+  try {
+    const { stdout } = await execFileAsync(
+      'yt-dlp',
+      [
+        '--flat-playlist',
+        '--no-warnings',
+        '--skip-download',
+        '--dump-single-json',
+        '--',
+        `ytsearch${fetchCount}:${query}`,
+      ],
+      { timeout: 8000, maxBuffer: 8 * 1024 * 1024 },
+    );
+    const info = JSON.parse(stdout);
+    const results = normalizeYtDlpSearch(info, limit);
+    return results ? { ok: true, results } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Search YouTube's public InnerTube endpoint for playable videos matching a
+ * user query, falling back to `yt-dlp --flat-playlist ytsearchN:` when
+ * InnerTube fails or returns an unrecognized/error payload (e.g. datacenter IP
+ * rate limits or consent walls).
+ * Returns `{ ok: true, query, results }` or `{ ok: false, error }`.
+ *
+ * @param {string} rawQuery
+ * @param {{ limit?: number, fetchImpl?: typeof fetch, timeoutMs?: number, ytDlpFallback?: ((q: string, limit: number) => Promise<any>) | null, useCache?: boolean }} [options]
+ */
+export async function searchYouTubeVideos(
+  rawQuery,
+  {
+    limit = 6,
+    fetchImpl = fetch,
+    timeoutMs = 5000,
+    ytDlpFallback = fetchImpl === fetch ? searchYouTubeViaYtDlp : null,
+    useCache = fetchImpl === fetch,
+  } = {},
+) {
+  const query = cleanText(rawQuery, 120);
+  if (!query) {
+    return { ok: false, error: 'Type something to search YouTube.' };
+  }
+
+  const maxResults = Math.max(1, Math.min(12, Math.floor(Number(limit) || 6)));
+  const cacheKey = `${query.toLowerCase()}::${maxResults}`;
+
+  const cacheResults = (results) => {
+    if (!useCache) return;
+    if (searchCache.size >= SEARCH_CACHE_MAX) {
+      const oldest = searchCache.keys().next().value;
+      if (oldest !== undefined) searchCache.delete(oldest);
+    }
+    searchCache.set(cacheKey, {
+      results,
+      expiresAt: Date.now() + SEARCH_CACHE_TTL_MS,
+    });
+  };
+
+  if (useCache) {
+    const cached = searchCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      searchCache.delete(cacheKey);
+      searchCache.set(cacheKey, cached);
+      return { ok: true, query, results: cached.results.slice() };
+    }
+    if (cached) searchCache.delete(cacheKey);
+
+    const pending = searchInFlight.get(cacheKey);
+    if (pending) {
+      const outcome = await pending;
+      return outcome.ok ? { ok: true, query, results: outcome.results.slice() } : outcome;
+    }
+  }
+
+  const tryYtDlp = async () => {
+    if (typeof ytDlpFallback !== 'function') return null;
+    try {
+      const res = await ytDlpFallback(query, maxResults);
+      if (res?.ok && Array.isArray(res.results)) {
+        cacheResults(res.results);
+        return { ok: true, results: res.results };
+      }
+    } catch {
+      // Ignore fallback failures and surface primary error.
+    }
+    return null;
+  };
+
+  const task = (async () => {
+    try {
+      const response = await fetchImpl('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'user-agent': INNERTUBE_WEB_UA,
+          origin: 'https://www.youtube.com',
+        },
+        body: JSON.stringify({
+          context: { client: INNERTUBE_WEB_CLIENT },
+          query,
+          params: 'EgIQAQ%3D%3D',
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) {
+        response.body?.cancel?.().catch(() => {});
+        const fallback = await tryYtDlp();
+        if (fallback) return fallback;
+        return { ok: false, error: "Couldn't search YouTube right now. Try again in a moment." };
+      }
+
+      const data = await response.json();
+      if (!isValidSearchResponse(data)) {
+        const fallback = await tryYtDlp();
+        if (fallback) return fallback;
+        return { ok: false, error: "Couldn't search YouTube right now. Try again in a moment." };
+      }
+
+      const candidates = extractSearchVideoCandidates(data, maxResults);
+      const results = candidates.map((cand) => ({
+        provider: 'youtube',
+        sourceId: cand.videoId,
+        sourceUrl: `https://www.youtube.com/watch?v=${cand.videoId}`,
+        title: cand.title,
+        author: cand.author,
+        durationText: cand.live ? '' : (cand.durationText || ''),
+        live: Boolean(cand.live),
+        thumbnail: `https://i.ytimg.com/vi/${cand.videoId}/mqdefault.jpg`,
+      }));
+
+      cacheResults(results);
+      return { ok: true, results };
+    } catch {
+      const fallback = await tryYtDlp();
+      if (fallback) return fallback;
+      return { ok: false, error: "Couldn't reach YouTube to search. Try again in a moment." };
+    }
+  })();
+
+  if (useCache) {
+    searchInFlight.set(cacheKey, task);
+    try {
+      const outcome = await task;
+      return outcome.ok ? { ok: true, query, results: outcome.results.slice() } : outcome;
+    } finally {
+      searchInFlight.delete(cacheKey);
+    }
+  }
+  const outcome = await task;
+  return outcome.ok ? { ok: true, query, results: outcome.results.slice() } : outcome;
 }

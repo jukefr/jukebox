@@ -45,6 +45,12 @@ const icons: Record<string, ReactNode> = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </>
+  ),
   shuffle: (
     <>
       <path d="M3 7h3.5c1.2 0 2.3.6 3 1.6l5 7c.7 1 1.8 1.6 3 1.6H21" />
@@ -389,7 +395,7 @@ export function JukeboxRoom({
               placeholder={t.linkPlaceholder}
               autoComplete="off"
               spellCheck={false}
-              inputMode="url"
+              inputMode="search"
               aria-label={t.linkLabel}
             />
             <button
@@ -403,6 +409,31 @@ export function JukeboxRoom({
             </button>
           </form>
           <p className="form-error add-error" id="add-error" role="alert" hidden />
+
+          <div
+            className="search-results"
+            id="search-results"
+            role="region"
+            aria-label={t.searchResultsRegion}
+            hidden
+          >
+            <div className="sr-head">
+              <span className="sr-heading" id="search-results-heading">
+                {t.searchResultsRegion}
+              </span>
+              <button
+                className="sr-close"
+                id="search-close"
+                type="button"
+                title={t.closeSearch}
+                aria-label={t.closeSearch}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+            <p className="sr-status" id="search-status" role="status" aria-live="polite" hidden />
+            <ul className="sr-list" id="search-results-list" hidden />
+          </div>
 
           <div className="queue-body">
             <ol className="queue-list" id="queue-list" />

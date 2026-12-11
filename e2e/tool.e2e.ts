@@ -5433,4 +5433,152 @@ test.describe('listening room', () => {
       await closeSession(host.context);
     }
   });
+
+  test('searches YouTube from the room input, queues results across clients, updates queued badges live, and handles keyboard and errors', async ({
+    browser,
+  }) => {
+    const host = await newSession(browser);
+    const guest = await newSession(browser);
+    const errors: string[] = [];
+    host.page.on('pageerror', (e) => errors.push(e.message));
+    guest.page.on('pageerror', (e) => errors.push(e.message));
+
+    try {
+      const code = await startRoom(host.page, 'SearchHost');
+      await joinRoom(guest.page, code, 'SearchGuest');
+
+      // 1. Typing a search query switches #add-btn to Search YouTube; pressing Enter lists matches.
+      await expect(host.page.locator('#add-btn')).toHaveAttribute('aria-label', en.room.addToQueue);
+      await host.page.locator('#add-input').fill('rick astley');
+      await expect(host.page.locator('#add-btn')).toHaveAttribute('aria-label', en.room.searchYoutube);
+      await host.page.locator('#add-input').press('Enter');
+
+      await expect(host.page.locator('#search-results')).toBeVisible();
+      await expect(host.page.locator('#search-results-heading')).toContainText('rick astley');
+      const rickResult = host.page.locator('#search-results-list .sr-item').first();
+      await expect(rickResult).toContainText('Never Gonna Give You Up');
+      await expect(rickResult).toContainText('Rick Astley · 3:33');
+
+      // 2. Clicking a search result queues it on both clients, closes results, and resets input + button.
+      await rickResult.click();
+      await expect(host.page.locator('#search-results')).toBeHidden();
+      await expect(host.page.locator('#add-input')).toHaveValue('');
+      await expect(host.page.locator('#add-btn')).toHaveAttribute('aria-label', en.room.addToQueue);
+      await expect(host.page.locator('#now-title')).toHaveText(VIDEO_B_TITLE);
+      await expect(guest.page.locator('#now-title')).toHaveText(VIDEO_B_TITLE);
+
+      // 3. Guest searches multiple results and navigates with ArrowDown, ArrowUp, and Escape.
+      await guest.page.locator('#add-input').fill('jukebox');
+      await guest.page.locator('#add-btn').click();
+      await expect(guest.page.locator('#search-results-list .sr-item')).toHaveCount(5);
+
+      await guest.page.locator('#add-input').focus();
+      await guest.page.keyboard.press('ArrowDown');
+      await expect(guest.page.locator('#search-results-list .sr-item').nth(0)).toBeFocused();
+      await guest.page.keyboard.press('ArrowDown');
+      await expect(guest.page.locator('#search-results-list .sr-item').nth(1)).toBeFocused();
+      await guest.page.keyboard.press('ArrowUp');
+      await expect(guest.page.locator('#search-results-list .sr-item').nth(0)).toBeFocused();
+      await guest.page.keyboard.press('ArrowUp');
+      await expect(guest.page.locator('#add-input')).toBeFocused();
+      await guest.page.keyboard.press('Escape');
+      await expect(guest.page.locator('#search-results')).toBeHidden();
+
+      // 4. Live queued-state update: while guest views search results, host queues one of the videos.
+      await guest.page.locator('#add-btn').click();
+      const firstJukebox = guest.page.locator('#search-results-list .sr-item').nth(0);
+      const secondJukebox = guest.page.locator('#search-results-list .sr-item').nth(1);
+      await expect(firstJukebox).toBeEnabled();
+
+      await addLink(host.page, 'https://www.youtube.com/watch?v=ytpl0000001');
+      await expect(firstJukebox).toBeDisabled();
+      await expect(firstJukebox).toHaveClass(/is-queued/);
+      await expect(firstJukebox).toContainText(en.room.searchInQueue);
+      await expect(secondJukebox).toBeEnabled();
+
+      // Guest queues the second track from the still-open results.
+      await secondJukebox.click();
+      await expect(guest.page.locator('#search-results')).toBeHidden();
+      await expect(host.page.locator('#queue-list .queue-item .q-title')).toHaveText([
+        'Midnight Cruiser',
+        'Neon Horizon',
+      ]);
+
+      // 5. Live stream results show the Live label; close button hides results and restores focus.
+      await host.page.locator('#add-input').fill('developers live');
+      await host.page.locator('#add-btn').click();
+      await expect(host.page.locator('#search-results-list .sr-item').first()).toContainText('Google Developers · Live');
+      await host.page.locator('#search-close').click();
+      await expect(host.page.locator('#search-results')).toBeHidden();
+      await expect(host.page.locator('#add-input')).toBeFocused();
+
+      // 6. Plain 11-letter word ("soundgarden") searches YouTube instead of failing as a bare video ID.
+      await host.page.locator('#add-input').fill('soundgarden');
+      await host.page.locator('#add-btn').click();
+      await expect(host.page.locator('#search-results')).toBeVisible();
+      await expect(host.page.locator('#search-status')).toContainText('No YouTube results for "soundgarden".');
+      await expect(host.page.locator('#add-error')).toBeHidden();
+
+      // 7. Unsupported URL shows an error instead of searching YouTube.
+      await host.page.locator('#add-input').fill('https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT');
+      await host.page.locator('#add-btn').click();
+      await expect(host.page.locator('#search-results')).toBeHidden();
+      await expect(host.page.locator('#add-error')).toContainText('YouTube or SoundCloud');
+
+      // 8. Search error closes results and reports the error cleanly.
+      await host.page.locator('#add-input').fill('__search_error__');
+      await host.page.locator('#add-btn').click();
+      await expect(host.page.locator('#search-results')).toBeHidden();
+      await expect(host.page.locator('#add-error')).toBeVisible();
+
+      // 9. When adding a picked result fails via keyboard, results stay open and focus recovers cleanly.
+      await host.page.locator('#add-input').fill('__search_add_fail__');
+      await host.page.locator('#add-btn').click();
+      await expect(host.page.locator('#search-results-list .sr-item')).toHaveCount(2);
+      await host.page.locator('#add-input').focus();
+      await host.page.keyboard.press('ArrowDown');
+      await expect(host.page.locator('#search-results-list .sr-item').nth(0)).toBeFocused();
+      await host.page.keyboard.press('Enter');
+      await expect(host.page.locator('#add-error')).toContainText(/unavailable|private/i);
+      await expect(host.page.locator('#search-results')).toBeVisible();
+      await expect(host.page.locator('#search-results-list .sr-item').nth(0)).toBeFocused();
+      await host.page.locator('#search-results-list .sr-item').nth(1).click();
+      await expect(host.page.locator('#search-results')).toBeHidden();
+      await expect(host.page.locator('#queue-list .queue-item .q-title').last()).toHaveText(VIDEO_A_TITLE);
+
+      // 10. Escape closes higher-priority overlays (presence popover / rename modal) without closing open search results.
+      await host.page.locator('#add-input').fill('jukebox');
+      await host.page.locator('#add-btn').click();
+      await expect(host.page.locator('#search-results')).toBeVisible();
+      await host.page.locator('#presence button').first().click();
+      await expect(host.page.locator('#presence-popover')).toBeVisible();
+      await host.page.keyboard.press('Escape');
+      await expect(host.page.locator('#presence-popover')).toBeHidden();
+      await expect(host.page.locator('#search-results')).toBeVisible();
+
+      await host.page.locator('#presence button').first().click();
+      await host.page.locator('#presence-popover button').first().click();
+      await expect(host.page.locator('#name-modal')).toBeVisible();
+      await host.page.keyboard.press('Escape');
+      await expect(host.page.locator('#name-modal')).toBeHidden();
+      await expect(host.page.locator('#search-results')).toBeVisible();
+
+      // 11. Typing a valid or unsupported link while search results are open closes the stale results immediately.
+      await host.page.locator('#add-input').fill('https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT');
+      await expect(host.page.locator('#search-results')).toBeHidden();
+      await expect(host.page.locator('#add-btn')).toHaveAttribute('aria-label', en.room.addToQueue);
+
+      await host.page.locator('#add-input').fill('jukebox');
+      await host.page.locator('#add-btn').click();
+      await expect(host.page.locator('#search-results')).toBeVisible();
+      await host.page.locator('#add-input').fill('https://www.youtube.com/watch?v=ytpl0000003');
+      await expect(host.page.locator('#search-results')).toBeHidden();
+      await expect(host.page.locator('#add-btn')).toHaveAttribute('aria-label', en.room.addToQueue);
+
+      expect(errors).toEqual([]);
+    } finally {
+      await closeSession(host.context);
+      await closeSession(guest.context);
+    }
+  });
 });

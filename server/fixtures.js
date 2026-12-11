@@ -167,6 +167,10 @@ function youtubeFixture(candidate) {
     };
   }
 
+  if (candidate.sourceId === 'unavail0001') {
+    return { ok: false, error: 'That video is private, removed, or unavailable.' };
+  }
+
   return {
     ok: true,
     ...makeYouTubeTrack(candidate.sourceId),
@@ -229,6 +233,75 @@ function soundCloudFixture(candidate) {
   return {
     ok: true,
     ...makeSoundCloudTrack(pageUrl),
+  };
+}
+
+const YOUTUBE_SEARCH_FIXTURES = [
+  { id: 'aqz-KE-bpKQ', title: 'Big Buck Bunny', author: 'Blender Foundation', durationText: '9:56', live: false },
+  { id: 'dQw4w9WgXcQ', title: 'Never Gonna Give You Up', author: 'Rick Astley', durationText: '3:33', live: false },
+  { id: 'M7lc1UVf-VE', title: 'YouTube Developers Live', author: 'Google Developers', durationText: '', live: true },
+  { id: 'ytpl0000001', title: 'Midnight Cruiser', author: 'Jukebox FM', durationText: '3:45', live: false },
+  { id: 'ytpl0000002', title: 'Neon Horizon', author: 'Jukebox FM', durationText: '4:12', live: false },
+  { id: 'ytpl0000003', title: 'Starlight Exit', author: 'Jukebox FM', durationText: '3:28', live: false },
+  { id: 'ytpl0000004', title: 'Fresh Track One', author: 'Jukebox FM', durationText: '2:55', live: false },
+  { id: 'ytpl0000005', title: 'Fresh Track Two', author: 'Jukebox FM', durationText: '3:18', live: false },
+];
+
+function formatSearchFixture(entry) {
+  return {
+    provider: 'youtube',
+    sourceId: entry.id,
+    sourceUrl: `https://www.youtube.com/watch?v=${entry.id}`,
+    title: entry.title,
+    author: entry.author,
+    durationText: entry.live ? '' : entry.durationText,
+    live: Boolean(entry.live),
+    thumbnail: `https://i.ytimg.com/vi/${entry.id}/mqdefault.jpg`,
+  };
+}
+
+export function fixtureYouTubeSearch(rawQuery, limit = 6) {
+  const query = typeof rawQuery === 'string'
+    ? rawQuery.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+    : '';
+  if (!query) {
+    return { ok: false, error: 'Type something to search YouTube.' };
+  }
+  const maxResults = Math.max(1, Math.min(12, Math.floor(Number(limit) || 6)));
+
+  if (/^__search_error__$/i.test(query)) {
+    return { ok: false, error: "Couldn't search YouTube right now. Try again in a moment." };
+  }
+  if (/^__search_add_fail__$/i.test(query)) {
+    return {
+      ok: true,
+      query,
+      results: [
+        formatSearchFixture({
+          id: 'unavail0001',
+          title: 'Private Fixture Video',
+          author: 'Jukebox Tests',
+          durationText: '2:10',
+          live: false,
+        }),
+        formatSearchFixture(YOUTUBE_SEARCH_FIXTURES[0]),
+      ].slice(0, maxResults),
+    };
+  }
+  if (/no[-_ ]?results|zzznomatch/i.test(query)) {
+    return { ok: true, query, results: [] };
+  }
+
+  const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = YOUTUBE_SEARCH_FIXTURES.filter((entry) => {
+    const haystack = `${entry.title} ${entry.author}`.toLowerCase();
+    return tokens.every((token) => haystack.includes(token));
+  });
+
+  return {
+    ok: true,
+    query,
+    results: matches.slice(0, maxResults).map(formatSearchFixture),
   };
 }
 

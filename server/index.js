@@ -10,8 +10,8 @@ import {
   inspectSoundCloudTrackDrm,
   mountMediaProxy,
 } from './proxy.js';
-import { fixtureYouTubeSuggestion } from './fixtures.js';
-import { searchYouTubeMatch } from './youtube.js';
+import { fixtureYouTubeSearch, fixtureYouTubeSuggestion } from './fixtures.js';
+import { searchYouTubeMatch, searchYouTubeVideos } from './youtube.js';
 import { DEFAULT_VOTE_TTL_MS, PlaylistVoteManager } from './playlist-votes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -557,6 +557,10 @@ function detachSocket(socket) {
 }
 
 io.on('connection', (socket) => {
+  const recentSearches = [];
+  const SEARCH_WINDOW_MS = 10_000;
+  const SEARCH_MAX_PER_WINDOW = 20;
+
   socket.on('join', (payload, ack) => {
     const respond = typeof ack === 'function' ? ack : () => {};
     const code = normalizeCode(payload?.code);
@@ -599,6 +603,44 @@ io.on('connection', (socket) => {
     playlistVotes.renameUser(ctx.room.code, ctx.userId, name);
     broadcastState(ctx.room);
     return respond({ ok: true });
+  });
+
+  socket.on('search:youtube', async (payload, ack) => {
+    const respond = typeof ack === 'function' ? ack : () => {};
+    const ctx = socketContext(socket);
+    if (!ctx) return respond({ ok: false, error: 'Reconnect and try again.' });
+
+    const { room: initialRoom } = ctx;
+    const query = typeof payload?.query === 'string'
+      ? payload.query.slice(0, 1024).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+      : '';
+    if (!query) {
+      return respond({ ok: false, error: 'Type something to search YouTube.' });
+    }
+
+    const now = Date.now();
+    while (recentSearches.length > 0 && now - recentSearches[0] >= SEARCH_WINDOW_MS) {
+      recentSearches.shift();
+    }
+    if (recentSearches.length >= SEARCH_MAX_PER_WINDOW) {
+      return respond({ ok: false, error: 'Too many searches at once. Wait a second and try again.' });
+    }
+    recentSearches.push(now);
+
+    try {
+      const result = process.env.JUKEBOX_MEDIA_FIXTURES === '1'
+        ? fixtureYouTubeSearch(query, 6)
+        : await searchYouTubeVideos(query, { limit: 6 });
+
+      const activeCtx = socketContext(socket);
+      if (!activeCtx || activeCtx.room.code !== initialRoom.code) {
+        return respond({ ok: false, error: 'You left the room.' });
+      }
+      return respond(result);
+    } catch (error) {
+      console.error('[search:youtube]', error);
+      return respond({ ok: false, error: "Couldn't search YouTube right now. Try again in a moment." });
+    }
   });
 
   socket.on('queue:add', async (payload, ack) => {

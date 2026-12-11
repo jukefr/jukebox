@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  classifyAddInput,
   cleanPastedText,
   extractCandidateUrls,
   extractMediaUrl,
@@ -473,5 +474,91 @@ describe('smart room code extraction for landing page invites', () => {
     // Word boundary prevents false matches on substrings like "bedroom:" or "barcode:".
     expect(extractRoomCode('Meet me in the bedroom: HKMNPR')).toBe('');
     expect(extractRoomCode('Scan barcode: 123456')).toBe('');
+  });
+});
+
+describe('room add/search input classification', () => {
+  test('classifies empty input, supported media links, bare IDs, unsupported URLs, and search queries', () => {
+    expect(classifyAddInput('')).toEqual({ kind: 'empty' });
+    expect(classifyAddInput('   \u200b  ')).toEqual({ kind: 'empty' });
+    expect(classifyAddInput(null as unknown as string)).toEqual({ kind: 'empty' });
+
+    // Supported YouTube/SoundCloud URLs and playlists.
+    expect(classifyAddInput('https://www.youtube.com/watch?v=aqz-KE-bpKQ')).toMatchObject({
+      kind: 'url',
+      url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+      candidate: { provider: 'youtube', sourceId: 'aqz-KE-bpKQ', playlist: false },
+    });
+    expect(classifyAddInput('https://www.youtube.com/playlist?list=PLjukeboxtest01')).toMatchObject({
+      kind: 'url',
+      candidate: { provider: 'youtube', playlistId: 'PLjukeboxtest01', playlist: true },
+    });
+    expect(classifyAddInput('https://soundcloud.com/forss/flickermood')).toMatchObject({
+      kind: 'url',
+      candidate: { provider: 'soundcloud', playlist: false },
+    });
+    expect(
+      classifyAddInput('Alice invited you to listen https://youtu.be/dQw4w9WgXcQ?si=abc'),
+    ).toMatchObject({
+      kind: 'url',
+      url: 'https://youtu.be/dQw4w9WgXcQ?si=abc',
+      candidate: { provider: 'youtube', sourceId: 'dQw4w9WgXcQ' },
+    });
+
+    // Real bare 11-char YouTube IDs stay URLs, while plain 11-letter words become search queries.
+    expect(classifyAddInput('aqz-KE-bpKQ')).toMatchObject({
+      kind: 'url',
+      url: 'aqz-KE-bpKQ',
+      candidate: { provider: 'youtube', sourceId: 'aqz-KE-bpKQ' },
+    });
+    expect(classifyAddInput('dQw4w9WgXcQ')).toMatchObject({
+      kind: 'url',
+      url: 'dQw4w9WgXcQ',
+      candidate: { provider: 'youtube', sourceId: 'dQw4w9WgXcQ' },
+    });
+    expect(classifyAddInput('soundgarden')).toEqual({ kind: 'search', query: 'soundgarden' });
+    expect(classifyAddInput('Soundgarden')).toEqual({ kind: 'search', query: 'Soundgarden' });
+    expect(classifyAddInput('INTERSTELLA')).toEqual({ kind: 'search', query: 'INTERSTELLA' });
+    expect(classifyAddInput('tame-impala')).toEqual({ kind: 'search', query: 'tame-impala' });
+    expect(classifyAddInput('Linkin-Park')).toEqual({ kind: 'search', query: 'Linkin-Park' });
+    expect(classifyAddInput('lo-fi-beats')).toEqual({ kind: 'search', query: 'lo-fi-beats' });
+    expect(classifyAddInput('12345678901')).toEqual({ kind: 'search', query: '12345678901' });
+
+    // Unsupported URLs (direct or embedded in share text) are rejected rather than searched literally.
+    expect(classifyAddInput('https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT')).toMatchObject({
+      kind: 'unsupported-url',
+    });
+    expect(classifyAddInput('Listen on Spotify https://open.spotify.com/track/12345')).toMatchObject({
+      kind: 'unsupported-url',
+    });
+    expect(classifyAddInput('https://soundcloud.com/forss/likes')).toMatchObject({
+      kind: 'unsupported-url',
+    });
+    expect(classifyAddInput('youtube.com/@daftpunk')).toMatchObject({
+      kind: 'unsupported-url',
+    });
+    expect(classifyAddInput('www.vimeo.com/123456')).toMatchObject({
+      kind: 'unsupported-url',
+    });
+    expect(classifyAddInput('spotify.com/track/abc')).toMatchObject({
+      kind: 'unsupported-url',
+    });
+    expect(classifyAddInput('ftp://youtube.com/watch?v=dQw4w9WgXcQ')).toMatchObject({
+      kind: 'unsupported-url',
+    });
+
+    // Normal, punctuation-bearing, and multilingual song/artist queries classify as YouTube searches.
+    expect(classifyAddInput('  daft punk   around the world ')).toEqual({
+      kind: 'search',
+      query: 'daft punk around the world',
+    });
+    expect(classifyAddInput('Mr. Brightside')).toEqual({ kind: 'search', query: 'Mr. Brightside' });
+    expect(classifyAddInput('AC/DC')).toEqual({ kind: 'search', query: 'AC/DC' });
+    expect(classifyAddInput('lofi 24/7')).toEqual({ kind: 'search', query: 'lofi 24/7' });
+    expect(classifyAddInput('周杰伦 晴天')).toEqual({ kind: 'search', query: '周杰伦 晴天' });
+    expect(classifyAddInput('a'.repeat(200))).toEqual({
+      kind: 'search',
+      query: 'a'.repeat(120),
+    });
   });
 });
