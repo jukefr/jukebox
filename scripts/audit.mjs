@@ -249,7 +249,7 @@ function lighthouse(url, viewport) {
     '--output=json',
     `--output-path=${out}`,
     '--quiet',
-    '--chrome-flags=--headless=new --no-sandbox',
+    '--chrome-flags=--headless=new --no-sandbox --mute-audio',
     ...(viewport.mobile ? ['--form-factor=mobile'] : ['--preset=desktop']),
   ];
   // `bunx` fetches lighthouse on demand, so the gate does not drag a 40MB dependency into every
@@ -264,7 +264,7 @@ const { chromium } = await loadPlaywright();
 const axeSourceText = await axeSource();
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || undefined,
-  args: ['--no-sandbox'],
+  args: ['--no-sandbox', '--mute-audio'],
 });
 
 const report = { origin, generatedAt: new Date().toISOString(), pages: [], scores: {}, headers: {}, problems, notes };

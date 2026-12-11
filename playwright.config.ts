@@ -21,6 +21,9 @@ export default defineConfig({
     baseURL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
+    launchOptions: {
+      args: ['--mute-audio'],
+    },
   },
 
   projects: [

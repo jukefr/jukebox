@@ -521,7 +521,14 @@ describe('SoundCloud playlist resolution and stub hydration', () => {
       'https://api.soundcloud.com/tracks/104',
     ]);
     expect(result.tracks[0].embedUrl).toContain('https://w.soundcloud.com/player/');
+    expect(result.tracks[0].playlistId).toBe('https://api.soundcloud.com/playlists/555000');
+    expect(result.tracks[0].playlistIndex).toBe(0);
+    expect(result.tracks[1].playlistId).toBe('https://api.soundcloud.com/playlists/555000');
+    expect(result.tracks[1].playlistIndex).toBe(1);
     expect(result.tracks[2].embedUrl).toBe('');
+    // Non-embeddable track does not advertise widget playlist provenance.
+    expect(result.tracks[2].playlistId).toBeUndefined();
+    expect(result.tracks[2].playlistIndex).toBeUndefined();
   });
 
   test('keeps embeddable DRM-only SoundCloud tracks for iframe fallback while dropping non-embeddable DRM tracks', async () => {
@@ -664,9 +671,50 @@ describe('SoundCloud playlist resolution and stub hydration', () => {
     if (!result.ok || !result.tracks) throw new Error('expected ok');
     expect(result.tracks).toHaveLength(1);
     expect(result.tracks[0].embedUrl).toBe('');
+    // Private secret_token playlists must not store playlistId provenance on tracks.
+    expect(result.tracks[0].playlistId).toBeUndefined();
     const batchCall = requestedUrls.find((u) => u.includes('/tracks?ids='));
     expect(batchCall).toContain('playlistId=777001');
     expect(batchCall).toContain('playlistSecretToken=s-SecretTok99');
+
+    // A playlist marked sharing: 'private' without secret_token also omits playlistId provenance.
+    const privateFetch: typeof fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          kind: 'playlist',
+          id: 777002,
+          title: 'Private Without Token',
+          sharing: 'private',
+          embeddable_by: 'all',
+          tracks: [
+            {
+              id: 880001,
+              title: 'Hidden Song',
+              permalink_url: 'https://soundcloud.com/dj/hidden-song',
+              embeddable_by: 'all',
+              streamable: true,
+              user: { username: 'DJ' },
+              media: {
+                transcodings: [
+                  {
+                    url: 'https://api-v2.soundcloud.com/media/soundcloud:tracks:880001/stream/hls',
+                    format: { protocol: 'hls', mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )) as unknown as typeof fetch;
+    const privRes = await fetchSoundCloudPlaylistApi('https://soundcloud.com/dj/sets/private-no-token', {
+      fetchImpl: privateFetch,
+      clientId: 'testclientid1234567890',
+    });
+    expect(privRes.ok).toBe(true);
+    if (!privRes.ok || !privRes.tracks) throw new Error('expected ok');
+    expect(privRes.tracks[0].embedUrl).toContain('show_media_metadata=false');
+    expect(privRes.tracks[0].playlistId).toBeUndefined();
   });
 
   test('resolves SoundCloud short links redirecting to a set into a playlist', async () => {
@@ -717,9 +765,85 @@ describe('SoundCloud playlist resolution and stub hydration', () => {
     const sc = fixtureMedia(parseMediaUrl('https://soundcloud.com/forss/sets/soulhack'));
     expect(sc.ok).toBe(true);
     expect('kind' in sc && sc.kind).toBe('playlist');
+    if (sc.ok && 'tracks' in sc && Array.isArray(sc.tracks)) {
+      const scTracks = sc.tracks as Array<{ playlistId?: string; playlistIndex?: number }>;
+      expect(scTracks[0].playlistId).toBe('https://api.soundcloud.com/playlists/200001');
+      expect(scTracks[0].playlistIndex).toBe(0);
+      expect(scTracks[2].playlistIndex).toBe(2);
+    }
 
     const empty = fixtureMedia(parseMediaUrl('https://www.youtube.com/playlist?list=PLjukeboxempty'));
     expect(empty.ok).toBe(false);
+  });
+
+  test('RoomStore persists valid SoundCloud playlist provenance and drops invalid values on reload', async () => {
+    const file = path.join(os.tmpdir(), `jukebox-sc-pl-meta-${process.pid}-${Date.now()}.json`);
+    try {
+      const store = new RoomStore(file);
+      const room = store.create({ hostId: 'host-12345678', hostName: 'Host' }) as unknown as {
+        code: string;
+        nowPlaying: { sourceId: string; playlistId?: string; playlistIndex?: number } | null;
+        queue: Array<{ sourceId: string; playlistId?: string; playlistIndex?: number }>;
+      };
+
+      store.addItems(room, [
+        {
+          provider: 'soundcloud',
+          sourceId: 'https://api.soundcloud.com/tracks/100001',
+          sourceUrl: 'https://soundcloud.com/forss/flickermood',
+          embedUrl: 'https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F100001',
+          playlistId: 'https://api.soundcloud.com/playlists/200001',
+          playlistIndex: 0,
+          thumbnail: '',
+          title: 'Flickermood',
+          author: 'Forss',
+          addedBy: 'host-12345678',
+          addedByName: 'Host',
+        },
+        {
+          provider: 'soundcloud',
+          sourceId: 'https://api.soundcloud.com/tracks/100002',
+          sourceUrl: 'https://soundcloud.com/forss/soulhack',
+          embedUrl: 'https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F100002',
+          playlistId: 'https://evil.example/playlists/1',
+          playlistIndex: 1,
+          thumbnail: '',
+          title: 'Soulhack',
+          author: 'Forss',
+          addedBy: 'host-12345678',
+          addedByName: 'Host',
+        },
+        {
+          provider: 'soundcloud',
+          sourceId: 'https://api.soundcloud.com/tracks/100003',
+          sourceUrl: 'https://soundcloud.com/tycho/awake',
+          embedUrl: 'https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F100003',
+          playlistId: 'https://api.soundcloud.com/playlists/200001',
+          playlistIndex: -1,
+          thumbnail: '',
+          title: 'Awake',
+          author: 'Tycho',
+          addedBy: 'host-12345678',
+          addedByName: 'Host',
+        },
+      ]);
+
+      expect(room.nowPlaying?.playlistId).toBe('https://api.soundcloud.com/playlists/200001');
+      expect(room.nowPlaying?.playlistIndex).toBe(0);
+      expect(room.queue[0].playlistId).toBeUndefined();
+      expect(room.queue[1].playlistId).toBeUndefined();
+
+      await store.saveNow();
+      const reloaded = new RoomStore(file);
+      await reloaded.load();
+      const loadedRoom = reloaded.get(room.code) as unknown as typeof room;
+      expect(loadedRoom.nowPlaying?.playlistId).toBe('https://api.soundcloud.com/playlists/200001');
+      expect(loadedRoom.nowPlaying?.playlistIndex).toBe(0);
+      expect(loadedRoom.queue[0].playlistId).toBeUndefined();
+      expect(loadedRoom.queue[1].playlistId).toBeUndefined();
+    } finally {
+      await rm(file, { force: true });
+    }
   });
 });
 

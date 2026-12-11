@@ -3749,4 +3749,1593 @@ test.describe('listening room', () => {
       await closeSession(guest.context);
     }
   });
+
+  test('prefers HLS MSE with init+seg0 prefetch over Chromium native HLS and holds #keepalive-audio across locked transitions', async ({
+    browser,
+  }) => {
+    const host = await newSession(browser);
+    const errors: string[] = [];
+    host.page.on('pageerror', (e) => errors.push(e.message));
+
+    try {
+      await host.page.route('**/r/*', async (route) => {
+        const response = await route.fetch();
+        const ct = response.headers()['content-type'] || '';
+        if (!ct.includes('text/html')) {
+          await route.fulfill({ response });
+          return;
+        }
+        const body = (await response.text()).replace(/window\.__JUKEBOX_TEST__=true;/g, '');
+        await route.fulfill({ response, body });
+      });
+
+      const requestedUrls: string[] = [];
+      const hlsTokens = new Map<string, string>([
+        ['100001', 'aaaaaaaaaaaaaaaaaaaaaaaa'],
+        ['100002', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+      ]);
+
+      await host.page.route('**/api/media/resolve*', async (route) => {
+        const url = new URL(route.request().url());
+        const provider = url.searchParams.get('provider') || '';
+        const id = url.searchParams.get('id') || '';
+        const tok = provider === 'soundcloud' ? hlsTokens.get(id) : undefined;
+        if (tok) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              ok: true,
+              provider: 'soundcloud',
+              kind: 'hls',
+              hlsUrl: `/api/media/hls/${tok}.m3u8`,
+              manifestUrl: `/api/media/hls/${tok}.json`,
+              audioUrl: null,
+              mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+              duration: 20,
+            }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+
+      await host.page.route('**/api/media/hls/*', async (route) => {
+        const pathname = new URL(route.request().url()).pathname;
+        requestedUrls.push(pathname);
+        const match = pathname.match(/^\/api\/media\/hls\/([a-f0-9]{24})\.json$/);
+        if (match) {
+          const tok = match[1];
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+              duration: 20,
+              initUrl: `/api/media/segment/${tok}/init`,
+              segments: [
+                { url: `/api/media/segment/${tok}/0`, start: 0, duration: 10 },
+                { url: `/api/media/segment/${tok}/1`, start: 10, duration: 10 },
+              ],
+            }),
+          });
+          return;
+        }
+        await route.fulfill({ status: 418, body: 'unexpected m3u8 fetch' });
+      });
+
+      await host.page.route('**/api/media/segment/*/*', async (route) => {
+        const pathname = new URL(route.request().url()).pathname;
+        requestedUrls.push(pathname);
+        const buf = Buffer.alloc(16);
+        if (pathname.endsWith('/0')) {
+          buf.writeDoubleLE(0, 0);
+          buf.writeDoubleLE(10, 8);
+        } else if (pathname.endsWith('/1')) {
+          buf.writeDoubleLE(10, 0);
+          buf.writeDoubleLE(20, 8);
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'audio/mp4',
+          body: buf,
+        });
+      });
+
+      await host.page.addInitScript(() => {
+        let forcedHidden = false;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => forcedHidden });
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden = (v: boolean) => {
+          forcedHidden = v;
+          document.dispatchEvent(new Event('visibilitychange'));
+        };
+
+        const mediaSessionHandlers = new Map<string, () => void>();
+        if ('mediaSession' in navigator) {
+          const origSet = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+          navigator.mediaSession.setActionHandler = ((action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+            if (handler) mediaSessionHandlers.set(action, handler as () => void);
+            else mediaSessionHandlers.delete(action);
+            try {
+              origSet(action, handler);
+            } catch {
+              // Ignore unsupported actions.
+            }
+          }) as typeof navigator.mediaSession.setActionHandler;
+        }
+        (window as typeof window & { __msHandlers?: Map<string, () => void> }).__msHandlers = mediaSessionHandlers;
+
+        // Simulate Chromium Android ENABLE_HLS_DEMUXER where canPlayType reports native HLS support.
+        const origCanPlayType = HTMLMediaElement.prototype.canPlayType;
+        HTMLMediaElement.prototype.canPlayType = function patchedCanPlayType(this: HTMLMediaElement, type: string) {
+          if (type.includes('mpegurl')) return 'maybe';
+          return origCanPlayType.call(this, type);
+        };
+
+        // Minimal MSE mock for #native-audio only (leaves #keepalive-audio running on real Chromium WAV decoding!).
+        type Range = [number, number];
+        class FakeMediaSource {
+          readyState = 'open';
+          duration = 0;
+          private listeners = new Map<string, Set<() => void>>();
+
+          static isTypeSupported(mime: string) {
+            return mime.includes('audio/mp4') || mime.includes('audio/mpeg');
+          }
+
+          addEventListener(event: string, fn: () => void) {
+            let set = this.listeners.get(event);
+            if (!set) {
+              set = new Set();
+              this.listeners.set(event, set);
+            }
+            set.add(fn);
+            if (event === 'sourceopen') {
+              setTimeout(() => {
+                for (const cb of [...(this.listeners.get('sourceopen') || [])]) cb();
+              }, 5);
+            }
+          }
+
+          addSourceBuffer() {
+            const ranges: Range[] = [];
+            return {
+              mode: 'segments',
+              timestampOffset: 0,
+              updating: false,
+              get buffered() {
+                return {
+                  get length() {
+                    return ranges.length;
+                  },
+                  start(i: number) {
+                    return ranges[i][0];
+                  },
+                  end(i: number) {
+                    return ranges[i][1];
+                  },
+                };
+              },
+              addEventListener() {},
+              appendBuffer(buf: ArrayBuffer) {
+                if (buf.byteLength >= 16) {
+                  const view = new Float64Array(buf);
+                  const next: Range = [view[0], view[1]];
+                  const last = ranges[ranges.length - 1];
+                  if (last && next[0] <= last[1] + 0.1) last[1] = Math.max(last[1], next[1]);
+                  else ranges.push(next);
+                }
+              },
+              remove() {},
+            };
+          }
+
+          endOfStream() {
+            this.readyState = 'ended';
+          }
+        }
+        (window as unknown as { MediaSource: typeof FakeMediaSource }).MediaSource = FakeMediaSource;
+
+        const origCreateObjectURL = URL.createObjectURL.bind(URL);
+        const mseBlobUrls = new Set<string>();
+        URL.createObjectURL = (obj: Blob | MediaSource) => {
+          if (obj instanceof FakeMediaSource) {
+            const url = `blob:fake-mse-${mseBlobUrls.size + 1}`;
+            mseBlobUrls.add(url);
+            return url;
+          }
+          return origCreateObjectURL(obj as Blob);
+        };
+
+        // Drive #native-audio playback state for fake-mse blob URLs while keeping #keepalive-audio 100% real.
+        let fakeNativePlaying = false;
+        let fakeNativeEnded = false;
+        let fakeNativeTime = 0;
+        const origPlay = HTMLMediaElement.prototype.play;
+        const origPause = HTMLMediaElement.prototype.pause;
+        const srcDesc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+
+        const isFakeNative = (el: HTMLMediaElement) => el.id === 'native-audio' && mseBlobUrls.has(el.getAttribute('src') || '');
+
+        Object.defineProperty(HTMLAudioElement.prototype, 'paused', {
+          configurable: true,
+          get() {
+            if (isFakeNative(this)) return !fakeNativePlaying;
+            return Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'paused')!.get!.call(this);
+          },
+        });
+        Object.defineProperty(HTMLAudioElement.prototype, 'ended', {
+          configurable: true,
+          get() {
+            if (isFakeNative(this)) return fakeNativeEnded;
+            return Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'ended')!.get!.call(this);
+          },
+        });
+        Object.defineProperty(HTMLAudioElement.prototype, 'duration', {
+          configurable: true,
+          get() {
+            if (isFakeNative(this)) return 20;
+            return Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'duration')!.get!.call(this);
+          },
+        });
+        Object.defineProperty(HTMLAudioElement.prototype, 'currentTime', {
+          configurable: true,
+          get() {
+            if (isFakeNative(this)) return fakeNativeTime;
+            return Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!.get!.call(this);
+          },
+          set(v: number) {
+            if (isFakeNative(this)) {
+              fakeNativeTime = v;
+              return;
+            }
+            Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!.set!.call(this, v);
+          },
+        });
+        Object.defineProperty(HTMLAudioElement.prototype, 'readyState', {
+          configurable: true,
+          get() {
+            if (isFakeNative(this)) return 4;
+            return Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'readyState')!.get!.call(this);
+          },
+        });
+        if (srcDesc?.set) {
+          Object.defineProperty(HTMLAudioElement.prototype, 'src', {
+            configurable: true,
+            get() {
+              return srcDesc.get!.call(this);
+            },
+            set(v: string) {
+              if (this.id === 'native-audio' && mseBlobUrls.has(v)) {
+                this.setAttribute('src', v);
+                fakeNativeEnded = false;
+                fakeNativeTime = 0;
+                return;
+              }
+              srcDesc.set!.call(this, v);
+            },
+          });
+        }
+
+        HTMLMediaElement.prototype.play = function patchedPlay(this: HTMLMediaElement) {
+          if (isFakeNative(this)) {
+            fakeNativePlaying = true;
+            fakeNativeEnded = false;
+            setTimeout(() => {
+              if (!fakeNativePlaying) return;
+              this.dispatchEvent(new Event('play'));
+              this.dispatchEvent(new Event('playing'));
+              fakeNativeTime = Math.max(fakeNativeTime, 2);
+              this.dispatchEvent(new Event('timeupdate'));
+            }, 5);
+            return Promise.resolve();
+          }
+          return origPlay.call(this);
+        };
+        HTMLMediaElement.prototype.pause = function patchedPause(this: HTMLMediaElement) {
+          if (isFakeNative(this)) {
+            const wasPlaying = fakeNativePlaying;
+            fakeNativePlaying = false;
+            if (wasPlaying) {
+              setTimeout(() => this.dispatchEvent(new Event('pause')), 0);
+            }
+            return;
+          }
+          return origPause.call(this);
+        };
+
+        (window as typeof window & { __finishFakeNative?: () => void }).__finishFakeNative = () => {
+          const audio = document.getElementById('native-audio') as HTMLAudioElement;
+          fakeNativeTime = 20;
+          fakeNativePlaying = false;
+          fakeNativeEnded = true;
+          audio.dispatchEvent(new Event('ended'));
+        };
+
+        // Observe whether #keepalive-audio EVER pauses unexpectedly during the Track 1 -> Track 2 transition.
+        (window as typeof window & { __keepalivePauseEvents?: number }).__keepalivePauseEvents = 0;
+        document.addEventListener('DOMContentLoaded', () => {
+          const ka = document.getElementById('keepalive-audio');
+          ka?.addEventListener('pause', () => {
+            const w = window as typeof window & { __keepalivePauseEvents?: number };
+            w.__keepalivePauseEvents = (w.__keepalivePauseEvents || 0) + 1;
+          });
+        });
+      });
+
+      await startRoom(host.page, 'HlsHost');
+      await addLink(host.page, 'https://soundcloud.com/forss/flickermood');
+      await addLink(host.page, 'https://soundcloud.com/forss/soulhack');
+
+      await expect(host.page.locator('#now-title')).toHaveText('Flickermood', { timeout: 10_000 });
+
+      // Wait for Track 1 MSE playback, real #keepalive-audio (>5s WAV, unmuted, volume > 0),
+      // AND Track 2's manifest + init + segment/0 prefetch to finish!
+      await host.page.waitForFunction(() => {
+        const nativeEl = document.getElementById('native-audio') as HTMLAudioElement | null;
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        const state = (window as unknown as { JukeboxMedia?: { getState: () => { keepaliveActive?: boolean } } }).JukeboxMedia?.getState();
+        return Boolean(
+          nativeEl
+          && (nativeEl.getAttribute('src') || '').startsWith('blob:fake-mse-')
+          && !nativeEl.paused
+          && ka
+          && !ka.paused
+          && !ka.muted
+          && ka.volume > 0
+          && ka.duration > 5
+          && state?.keepaliveActive === true,
+        );
+      }, { timeout: 10_000 });
+
+      // Wait until Track 2's manifest + init + seg0 are prefetched while Track 1 is playing.
+      await expect.poll(
+        () =>
+          requestedUrls.includes('/api/media/hls/bbbbbbbbbbbbbbbbbbbbbbbb.json')
+          && requestedUrls.includes('/api/media/segment/bbbbbbbbbbbbbbbbbbbbbbbb/init')
+          && requestedUrls.includes('/api/media/segment/bbbbbbbbbbbbbbbbbbbbbbbb/0'),
+        { timeout: 10_000 },
+      ).toBe(true);
+
+      // Verify .m3u8 was NEVER used even though canPlayType('application/vnd.apple.mpegurl') === 'maybe'!
+      expect(requestedUrls.filter((u) => u.endsWith('.m3u8'))).toEqual([]);
+
+      // Reset pause counter, lock screen, and finish Track 1 -> Track 2 MUST start from prefetched
+      // init+seg0 with ZERO refetch and ZERO pause interruption on #keepalive-audio!
+      await host.page.evaluate(() => {
+        const w = window as typeof window & {
+          __keepalivePauseEvents?: number;
+          __setHidden?: (v: boolean) => void;
+          __finishFakeNative?: () => void;
+        };
+        w.__keepalivePauseEvents = 0;
+        w.__setHidden?.(true);
+        w.__finishFakeNative?.();
+      });
+
+      await expect(host.page.locator('#now-title')).toHaveText('Soulhack', { timeout: 10_000 });
+      await expect.poll(
+        () => requestedUrls.includes('/api/media/segment/bbbbbbbbbbbbbbbbbbbbbbbb/1'),
+        { timeout: 10_000 },
+      ).toBe(true);
+
+      const transitionSnapshot = await host.page.evaluate(() => {
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        const w = window as typeof window & { __keepalivePauseEvents?: number };
+        const state = (window as unknown as { JukeboxMedia: { getState: () => { keepaliveActive: boolean } } }).JukeboxMedia.getState();
+        return {
+          hidden: document.hidden,
+          keepalivePaused: Boolean(ka?.paused),
+          keepaliveMuted: Boolean(ka?.muted),
+          keepaliveVolume: ka?.volume ?? 0,
+          keepaliveDuration: ka?.duration ?? 0,
+          keepalivePauseEvents: w.__keepalivePauseEvents || 0,
+          keepaliveActive: state.keepaliveActive,
+        };
+      });
+      expect(transitionSnapshot.hidden).toBe(true);
+      expect(transitionSnapshot.keepalivePaused).toBe(false);
+      expect(transitionSnapshot.keepaliveMuted).toBe(false);
+      expect(transitionSnapshot.keepaliveVolume).toBeGreaterThan(0);
+      expect(transitionSnapshot.keepaliveDuration).toBeGreaterThan(5);
+      expect(transitionSnapshot.keepalivePauseEvents).toBe(0);
+      expect(transitionSnapshot.keepaliveActive).toBe(true);
+      // Track 2's manifest, init, and seg0 were fetched exactly once (consumed from prefetch cache).
+      expect(requestedUrls.filter((u) => u === '/api/media/hls/bbbbbbbbbbbbbbbbbbbbbbbb.json')).toHaveLength(1);
+      expect(requestedUrls.filter((u) => u === '/api/media/segment/bbbbbbbbbbbbbbbbbbbbbbbb/init')).toHaveLength(1);
+      expect(requestedUrls.filter((u) => u === '/api/media/segment/bbbbbbbbbbbbbbbbbbbbbbbb/0')).toHaveLength(1);
+      expect(requestedUrls.filter((u) => u.endsWith('.m3u8'))).toEqual([]);
+
+      // Explicit MediaSession pause while hidden pauses #keepalive-audio immediately; play resumes it.
+      await host.page.evaluate(() => {
+        const handlers = (window as typeof window & { __msHandlers?: Map<string, () => void> }).__msHandlers;
+        handlers?.get('pause')?.();
+      });
+      await host.page.waitForFunction(() => {
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        return Boolean(ka && ka.paused);
+      }, { timeout: 5000 });
+
+      await host.page.evaluate(() => {
+        const handlers = (window as typeof window & { __msHandlers?: Map<string, () => void> }).__msHandlers;
+        handlers?.get('play')?.();
+      });
+      await host.page.waitForFunction(() => {
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        return Boolean(ka && !ka.paused);
+      }, { timeout: 5000 });
+
+      // Final track in queue ends -> #keepalive-audio stops immediately (never leaks after last song).
+      await host.page.evaluate(() => {
+        (window as typeof window & { __finishFakeNative?: () => void }).__finishFakeNative?.();
+      });
+      await host.page.waitForFunction(() => {
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        return Boolean(ka && ka.paused);
+      }, { timeout: 5000 });
+
+      expect(errors).toEqual([]);
+    } finally {
+      await closeSession(host.context);
+    }
+  });
+
+  test('uses SoundCloud playlist widget.skip() across reordered hidden transitions, closes early hidden pause dead zone, and catches synthetic PLAY freezes', async ({
+    browser,
+  }) => {
+    const host = await newSession(browser);
+    const errors: string[] = [];
+    host.page.on('pageerror', (e) => errors.push(e.message));
+
+    try {
+      await host.page.route('**/r/*', async (route) => {
+        const response = await route.fetch();
+        const ct = response.headers()['content-type'] || '';
+        if (!ct.includes('text/html')) {
+          await route.fulfill({ response });
+          return;
+        }
+        const body = (await response.text()).replace(/window\.__JUKEBOX_TEST__=true;/g, '');
+        await route.fulfill({ response, body });
+      });
+
+      await host.page.route('**/api/media/resolve*', async (route) => {
+        const url = new URL(route.request().url());
+        if (url.searchParams.get('provider') === 'soundcloud') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ ok: false, fallback: 'iframe', reason: 'no-transcoding' }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+
+      await host.page.route('https://w.soundcloud.com/player/**', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: '<!doctype html><html><body></body></html>',
+        });
+      });
+
+      await host.page.addInitScript(() => {
+        let forcedHidden = false;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => forcedHidden });
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden = (v: boolean) => {
+          forcedHidden = v;
+          document.dispatchEvent(new Event('visibilitychange'));
+        };
+
+        const mediaSessionHandlers = new Map<string, () => void>();
+        if ('mediaSession' in navigator) {
+          const origSet = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+          navigator.mediaSession.setActionHandler = ((action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+            if (handler) mediaSessionHandlers.set(action, handler as () => void);
+            else mediaSessionHandlers.delete(action);
+            try {
+              origSet(action, handler);
+            } catch {
+              // Ignore unsupported actions.
+            }
+          }) as typeof navigator.mediaSession.setActionHandler;
+        }
+        (window as typeof window & { __msHandlers?: Map<string, () => void> }).__msHandlers = mediaSessionHandlers;
+
+        type ScFn = (payload?: unknown) => void;
+        const playlistSoundsFull = [
+          { id: 100001, title: 'Flickermood', duration: 180_000, full_duration: 180_000, policy: 'ALLOW', streamable: true, playable: true },
+          { id: 100002, title: 'Soulhack', duration: 180_000, full_duration: 180_000, policy: 'ALLOW', streamable: true, playable: true },
+          { id: 100003, title: 'Awake', duration: 180_000, full_duration: 180_000, policy: 'ALLOW', streamable: true, playable: true },
+        ];
+        const scWidgets: Array<Record<string, unknown>> = [];
+        let freezeNextSingleLoad = false;
+        (window as typeof window & { __freezeNextSingleLoad?: (v: boolean) => void }).__freezeNextSingleLoad = (v: boolean) => {
+          freezeNextSingleLoad = v;
+        };
+
+        const Events = {
+          READY: 'ready',
+          PLAY: 'play',
+          PAUSE: 'pause',
+          PLAY_PROGRESS: 'playProgress',
+          SEEK: 'seek',
+          FINISH: 'finish',
+          ERROR: 'error',
+        };
+
+        const Widget = (iframe: HTMLIFrameElement) => {
+          const handlers = new Map<string, ScFn[]>();
+          const emit = (ev: string, payload?: unknown) => {
+            for (const fn of handlers.get(ev) || []) fn(payload);
+          };
+          const initialUrl = new URL(iframe.src).searchParams.get('url') || '';
+          const isPlaylistInit = initialUrl.includes('/playlists/');
+          const trackIdFromUrl = (u: string) => {
+            const m = u.match(/\/tracks\/(\d+)/);
+            return m ? Number(m[1]) : 100001;
+          };
+
+          const inst = {
+            iframe,
+            initialSrc: iframe.src,
+            initialUrl,
+            isPlaylist: isPlaylistInit,
+            getSoundsCalls: 0,
+            currentIndex: 0,
+            currentSoundId: isPlaylistInit ? playlistSoundsFull[0].id : trackIdFromUrl(initialUrl),
+            audioCreated: true,
+            loadCalls: [] as string[],
+            skipCalls: [] as number[],
+            seekCalls: [] as number[],
+            playCalls: 0,
+            pauseCalls: 0,
+            spuriousInterruptPauses: 0,
+            spuriousTargetPauses: 0,
+            paused: true,
+            position: 0,
+            duration: 180_000,
+            frozenOopif: false,
+            suppressNextProgress: false,
+            emitStaleAutoAdvancePlayAfterNextSkip: false,
+            bind(ev: string, fn: ScFn) {
+              const list = handlers.get(ev) || [];
+              list.push(fn);
+              handlers.set(ev, list);
+            },
+            getSounds(cb: (s: Array<Record<string, unknown>>) => void) {
+              this.getSoundsCalls += 1;
+              // Mirror real SoundCloud lazy playlist hydration: on the very first
+              // getSounds() at READY, index 2 (Awake) is an unhydrated stub; later
+              // getSounds() calls return the hydrated track!
+              const list = !this.isPlaylist
+                ? []
+                : this.getSoundsCalls === 1
+                  ? [
+                      playlistSoundsFull[0],
+                      playlistSoundsFull[1],
+                      { id: playlistSoundsFull[2].id, playable: true },
+                    ]
+                  : playlistSoundsFull;
+              setTimeout(() => cb(list), 5);
+            },
+            _startActiveSound() {
+              this.paused = false;
+              const sid = this.currentSoundId;
+              // Emit synthetic PLAY (loadedProgress: 0, currentPosition: 0) just like real SoundCloud widget!
+              emit(Events.PLAY, {
+                soundId: sid,
+                loadedProgress: 0,
+                currentPosition: this.position,
+                relativePosition: this.position / this.duration,
+              });
+              if (this.frozenOopif) {
+                // OOPIF MediaLoadDeferrer freeze: repeated 0-progress ticks, zero loaded bytes!
+                setTimeout(() => {
+                  if (!this.frozenOopif || this.paused) return;
+                  emit(Events.PLAY_PROGRESS, {
+                    soundId: sid,
+                    loadedProgress: 0,
+                    currentPosition: 0,
+                    relativePosition: 0,
+                  });
+                }, 30);
+                return;
+              }
+              if (this.suppressNextProgress) {
+                this.suppressNextProgress = false;
+                return;
+              }
+              setTimeout(() => {
+                if (this.paused || this.currentSoundId !== sid) return;
+                this.position = Math.max(this.position + 300, 2500);
+                emit(Events.PLAY_PROGRESS, {
+                  soundId: sid,
+                  loadedProgress: 0.25,
+                  currentPosition: this.position,
+                  relativePosition: this.position / this.duration,
+                });
+              }, 15);
+            },
+            skip(index: number) {
+              // Mirror real widget-9.js (case c.SKIP: l.play(l.get(t))):
+              // skip() pauses any previous active sound, moves cursor, AND starts playing immediately!
+              this.skipCalls.push(index);
+              if (this.audioCreated && !this.paused) {
+                const prevId = this.currentSoundId;
+                this.paused = true;
+                emit(Events.PAUSE, {
+                  soundId: prevId,
+                  currentPosition: this.position,
+                  relativePosition: this.position / this.duration,
+                });
+              }
+              this.currentIndex = index;
+              this.currentSoundId = playlistSoundsFull[index]?.id || 100001;
+              this.audioCreated = true;
+              this.position = 0;
+              this._startActiveSound();
+              if (this.emitStaleAutoAdvancePlayAfterNextSkip) {
+                this.emitStaleAutoAdvancePlayAfterNextSkip = false;
+                // Mirror live widget-9.js race proven in Chromium: an in-flight
+                // postMessage(PLAY, { soundId: 100002 }) from playNext() arrives
+                // right AFTER widget.skip(2) already moved l.getCurrentSound() to 100003!
+                // If onSoundCloudPlay called widget.pause() on wrongSound, it would
+                // pause Track 2 (100003) dead at pos 0!
+                setTimeout(() => {
+                  emit(Events.PLAY, {
+                    soundId: 100002,
+                    loadedProgress: 0,
+                    currentPosition: 0,
+                    relativePosition: 0,
+                  });
+                }, 2);
+              }
+            },
+            load(url: string, opts?: { callback?: () => void }) {
+              this.loadCalls.push(url);
+              this.isPlaylist = url.includes('/playlists/');
+              this.getSoundsCalls = 0;
+              this.currentIndex = 0;
+              this.currentSoundId = this.isPlaylist ? playlistSoundsFull[0].id : trackIdFromUrl(url);
+              this.audioCreated = true;
+              this.position = 0;
+              this.paused = true;
+              this.frozenOopif = !this.isPlaylist && freezeNextSingleLoad;
+              if (this.frozenOopif) freezeNextSingleLoad = false;
+              setTimeout(() => opts?.callback?.(), 10);
+            },
+            play() {
+              this.playCalls += 1;
+              // Mirror live widget-9.js A(e): calling play() while already playing
+              // calls this.pause(null, { interrupted: true }) on the active sound first!
+              if (this.audioCreated && !this.paused) {
+                this.spuriousInterruptPauses += 1;
+                emit(Events.PAUSE, {
+                  soundId: this.currentSoundId,
+                  currentPosition: this.position,
+                  relativePosition: this.position / this.duration,
+                });
+              }
+              this.audioCreated = true;
+              this._startActiveSound();
+            },
+            pause() {
+              this.pauseCalls += 1;
+              // Mirror live widget-9.js l.pause(l.getCurrentSound()):
+              // no-op if async createAudio() hasn't attached this.audio yet;
+              // otherwise pauses the CURRENT sound (even if a stale PLAY triggered it!).
+              if (!this.audioCreated || this.paused) return;
+              if (this.currentSoundId === 100003 && this.position === 0) {
+                this.spuriousTargetPauses += 1;
+              }
+              this.paused = true;
+              emit(Events.PAUSE, {
+                soundId: this.currentSoundId,
+                currentPosition: this.position,
+                relativePosition: this.position / this.duration,
+              });
+            },
+            seekTo(ms: number) {
+              this.seekCalls.push(ms);
+              this.position = ms;
+              emit(Events.SEEK, { soundId: this.currentSoundId, currentPosition: ms, relativePosition: ms / this.duration });
+            },
+            setVolume() {},
+            getDuration(cb: (ms: number) => void) {
+              setTimeout(() => cb(this.duration), 5);
+            },
+            getCurrentSound(cb: (s: { id: number; duration: number; full_duration: number; policy: string }) => void) {
+              setTimeout(() => cb({
+                id: this.currentSoundId,
+                duration: this.duration,
+                full_duration: this.duration,
+                policy: 'ALLOW',
+              }), 5);
+            },
+            getPosition(cb: (ms: number) => void) {
+              const p = this.position;
+              setTimeout(() => cb(p), 5);
+            },
+            __finishAndAutoAdvanceWrongTrack() {
+              const finishedId = this.currentSoundId;
+              const nextIdx = this.currentIndex + 1;
+              const nextSound = playlistSoundsFull[nextIdx];
+              this.position = this.duration;
+              this.paused = true;
+              emit(Events.PAUSE, { soundId: finishedId, currentPosition: this.duration, relativePosition: 1 });
+              emit(Events.FINISH, { soundId: finishedId, currentPosition: this.duration, relativePosition: 1 });
+              // Mirror live widget-9.js d(e) -> playNext(): cursor advances to index+1
+              // immediately, while createAudio().then(() => audio.play()) resolves async
+              // (so synchronous scWidget.pause() on FINISH can miss audioCreated === false!).
+              if (nextSound) {
+                this.currentIndex = nextIdx;
+                this.currentSoundId = nextSound.id;
+                this.position = 0;
+                this.audioCreated = false;
+                this.emitStaleAutoAdvancePlayAfterNextSkip = true;
+                setTimeout(() => {
+                  if (this.currentSoundId !== nextSound.id) return;
+                  this.audioCreated = true;
+                  this.paused = false;
+                  emit(Events.PLAY, {
+                    soundId: nextSound.id,
+                    loadedProgress: 0,
+                    currentPosition: 0,
+                    relativePosition: 0,
+                  });
+                }, 3);
+              }
+            },
+            __emitEarlyHiddenPauseBeforeConfirmation() {
+              // Emit OS pause at 0.4s (< 1.5s scPlaybackConfirmed threshold!).
+              this.position = 400;
+              this.paused = true;
+              emit(Events.PAUSE, { soundId: this.currentSoundId, currentPosition: 400, relativePosition: 400 / this.duration });
+            },
+          };
+
+          scWidgets.push(inst);
+          // Delay initial playlist widget READY by 1.6s to verify onSoundCloudReady does NOT issue a spurious seekTo()!
+          const readyDelay = scWidgets.length === 1 ? 1600 : 10;
+          setTimeout(() => emit(Events.READY), readyDelay);
+          return inst;
+        };
+        (Widget as unknown as { Events: typeof Events }).Events = Events;
+        (window as unknown as { SC: { Widget: typeof Widget }; __scWidgets: unknown[] }).SC = { Widget };
+        (window as unknown as { __scWidgets: unknown[] }).__scWidgets = scWidgets;
+      });
+
+      await startRoom(host.page, 'ScPlHost');
+      // 1. Add SoundCloud playlist (3 tracks: Flickermood [0], Soulhack [1], Awake [2]).
+      await addLink(host.page, 'https://soundcloud.com/forss/sets/soulhack');
+      await expect(host.page.locator('#now-title')).toHaveText('Flickermood', { timeout: 10_000 });
+
+      // Wait for delayed READY (1.6s) + real PLAY_PROGRESS + real #keepalive-audio!
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __scWidgets?: Array<{ position: number; isPlaylist: boolean }> }).__scWidgets;
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        return Boolean(
+          list
+          && list.length === 1
+          && list[0].isPlaylist
+          && list[0].position >= 2000
+          && ka
+          && !ka.paused
+          && !ka.muted
+          && ka.volume > 0
+          && ka.duration > 5,
+        );
+      }, { timeout: 10_000 });
+
+      const initSnap = await host.page.evaluate(() => {
+        const w = (window as unknown as {
+          __scWidgets: Array<{ initialSrc: string; initialUrl: string; seekCalls: number[]; loadCalls: string[] }>;
+        }).__scWidgets[0];
+        return { initialSrc: w.initialSrc, initialUrl: w.initialUrl, seekCalls: w.seekCalls, loadCalls: w.loadCalls };
+      });
+      expect(initSnap.initialUrl).toBe('https://api.soundcloud.com/playlists/200001');
+      expect(initSnap.initialSrc).toContain('show_media_metadata=false');
+      // No spurious seekTo() despite 1.6s delayed READY!
+      expect(initSnap.seekCalls).toEqual([]);
+      expect(initSnap.loadCalls).toEqual([]);
+
+      // 1b. Host pause -> resume on an active SoundCloud playlist track MUST work
+      //     (even when widget PLAY fires synchronously before Socket.IO playback round-trip returns!).
+      await host.page.locator('#play-btn').click();
+      await host.page.waitForFunction(() => {
+        const w = (window as unknown as { __scWidgets?: Array<{ paused: boolean }> }).__scWidgets?.[0];
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        const btn = document.getElementById('play-btn');
+        return Boolean(w?.paused && ka?.paused && btn && !btn.classList.contains('is-active'));
+      }, { timeout: 5000 });
+      await host.page.waitForTimeout(120);
+      await host.page.locator('#play-btn').click();
+      await host.page.waitForFunction(() => {
+        const w = (window as unknown as { __scWidgets?: Array<{ paused: boolean }> }).__scWidgets?.[0];
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        const btn = document.getElementById('play-btn');
+        return Boolean(w && !w.paused && ka && !ka.paused && btn?.classList.contains('is-active'));
+      }, { timeout: 5000 });
+
+      // 2. Reorder queue so Awake (playlistIndex 2, initially an unhydrated stub at READY!) plays BEFORE Soulhack.
+      await host.page.evaluate(async () => {
+        const sock = (window as unknown as { __jukeboxSocket: { emit: (e: string, p: unknown, cb: (r: unknown) => void) => void } }).__jukeboxSocket;
+        const ids = [...document.querySelectorAll('#queue-list .queue-item')].map((el) => (el as HTMLElement).dataset.id);
+        await new Promise((resolve) => sock.emit('queue:reorder', { order: ids.reverse() }, resolve));
+      });
+      await expect(host.page.locator('#queue-list .queue-item .q-title').first()).toHaveText('Awake', { timeout: 5000 });
+
+      // 3. Lock screen and finish Track 1 (with unwanted playlist auto-advance to index 1):
+      //    Awake (index 2, stub at READY) MUST refresh getSounds(), start via in-document
+      //    widget.skip(2) with ZERO widget.load() calls and ZERO spurious skip+play interrupt pauses,
+      //    and #keepalive-audio stays active continuously!
+      await host.page.evaluate(() => {
+        const win = window as typeof window & {
+          __setHidden?: (v: boolean) => void;
+          __scWidgets: Array<{ __finishAndAutoAdvanceWrongTrack: () => void; suppressNextProgress: boolean }>;
+        };
+        win.__setHidden?.(true);
+        // Suppress immediate 2.5s progress on Awake so step 4 can test early <1.5s hidden pause!
+        win.__scWidgets[0].suppressNextProgress = true;
+        win.__scWidgets[0].__finishAndAutoAdvanceWrongTrack();
+      });
+
+      await expect(host.page.locator('#now-title')).toHaveText('Awake', { timeout: 10_000 });
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __scWidgets?: Array<{ skipCalls: number[]; paused: boolean; currentSoundId: number }> }).__scWidgets;
+        return Boolean(list && list.length === 1 && list[0].skipCalls.includes(2) && list[0].currentSoundId === 100003 && !list[0].paused);
+      }, { timeout: 10_000 });
+      // Wait briefly past the stale in-flight PLAY(100002) timer to confirm Track 2 (100003) was NEVER paused!
+      await host.page.waitForTimeout(80);
+
+      const skipSnap = await host.page.evaluate(() => {
+        const list = (window as unknown as {
+          __scWidgets: Array<{
+            skipCalls: number[];
+            loadCalls: string[];
+            playCalls: number;
+            spuriousInterruptPauses: number;
+            spuriousTargetPauses: number;
+            getSoundsCalls: number;
+            paused: boolean;
+            currentSoundId: number;
+          }>;
+        }).__scWidgets;
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        return {
+          widgetCount: list.length,
+          skipCalls: list[0].skipCalls,
+          loadCalls: list[0].loadCalls,
+          playCallsBeforeEarlyPause: list[0].playCalls,
+          spuriousInterruptPauses: list[0].spuriousInterruptPauses,
+          spuriousTargetPauses: list[0].spuriousTargetPauses,
+          getSoundsCalls: list[0].getSoundsCalls,
+          paused: list[0].paused,
+          currentSoundId: list[0].currentSoundId,
+          keepalivePaused: Boolean(ka?.paused),
+        };
+      });
+      expect(skipSnap.widgetCount).toBe(1);
+      expect(skipSnap.skipCalls).toEqual([2]);
+      expect(skipSnap.loadCalls).toEqual([]);
+      expect(skipSnap.spuriousInterruptPauses).toBe(0);
+      expect(skipSnap.spuriousTargetPauses).toBe(0);
+      expect(skipSnap.paused).toBe(false);
+      expect(skipSnap.currentSoundId).toBe(100003);
+      expect(skipSnap.getSoundsCalls).toBeGreaterThanOrEqual(2);
+      expect(skipSnap.keepalivePaused).toBe(false);
+
+      // 4. Early hidden pause at 0.4s (BEFORE 1.5s scPlaybackConfirmed!) MUST NOT fall into a dead zone:
+      //    scheduleScInterruptRecovery(true) retries widget.play() after 150ms!
+      await host.page.evaluate(() => {
+        const w = (window as unknown as { __scWidgets: Array<{ __emitEarlyHiddenPauseBeforeConfirmation: () => void }> }).__scWidgets[0];
+        w.__emitEarlyHiddenPauseBeforeConfirmation();
+      });
+      await host.page.waitForFunction((prevPlays: number) => {
+        const list = (window as unknown as { __scWidgets?: Array<{ playCalls: number; position: number }> }).__scWidgets;
+        return Boolean(list && list[0].playCalls > prevPlays && list[0].position >= 2000);
+      }, skipSnap.playCallsBeforeEarlyPause, { timeout: 5000 });
+
+      // 5. Synthetic PLAY (loadedProgress: 0, currentPosition: 0) OOPIF freeze on a non-playlist track:
+      //    must NOT fake-extrapolate progress while hidden, and MUST rebuild immediately on unlock!
+      await addLink(host.page, 'https://soundcloud.com/forss/custom-frozen');
+      await host.page.evaluate(async () => {
+        const w = window as typeof window & {
+          __freezeNextSingleLoad?: (v: boolean) => void;
+          __jukeboxSocket: { emit: (e: string, p: unknown, cb: (r: unknown) => void) => void };
+        };
+        w.__freezeNextSingleLoad?.(true);
+        const items = [...document.querySelectorAll('#queue-list .queue-item')];
+        const frozenId = (items[items.length - 1] as HTMLElement)?.dataset.id;
+        await new Promise((resolve) => w.__jukeboxSocket.emit('queue:play', { itemId: frozenId }, resolve));
+      });
+      await expect(host.page.locator('#now-title')).toHaveText('SoundCloud track', { timeout: 10_000 });
+      await host.page.waitForTimeout(2200);
+
+      // While frozen at synthetic PLAY (loadedProgress: 0), progress MUST NOT fake-advance past 0:00.
+      const frozenSnap = await host.page.evaluate(() => {
+        const list = (window as unknown as { __scWidgets: Array<{ frozenOopif: boolean; loadCalls: string[] }> }).__scWidgets;
+        return {
+          widgetCount: list.length,
+          frozenOopif: list[0].frozenOopif,
+          timeCurrent: document.getElementById('time-current')?.textContent || '',
+        };
+      });
+      expect(frozenSnap.widgetCount).toBe(1);
+      expect(frozenSnap.frozenOopif).toBe(true);
+      expect(frozenSnap.timeCurrent).toBe('0:00');
+
+      // Unlock screen -> onPageVisible detects stalled scAwaitingRealProgress (>= 2s) and rebuilds iframe!
+      await host.page.evaluate(() => {
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden?.(false);
+      });
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __scWidgets?: Array<{ position: number; paused: boolean }> }).__scWidgets;
+        return Boolean(list && list.length === 2 && !list[1].paused && list[1].position >= 2000);
+      }, { timeout: 10_000 });
+
+      // 6. MediaSession pause pauses BOTH SoundCloud widget AND #keepalive-audio immediately!
+      await host.page.evaluate(() => {
+        const handlers = (window as typeof window & { __msHandlers?: Map<string, () => void> }).__msHandlers;
+        handlers?.get('pause')?.();
+      });
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __scWidgets?: Array<{ paused: boolean }> }).__scWidgets;
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        return Boolean(list && list[1]?.paused && ka && ka.paused);
+      }, { timeout: 5000 });
+
+      expect(errors).toEqual([]);
+    } finally {
+      await closeSession(host.context);
+    }
+  });
+
+  test('preserves audio keepalive across synthetic PLAY on auto-joined rooms, sequential SoundCloud FINISH->skip(1) races, and hidden transient proxy retries', async ({
+    browser,
+  }) => {
+    const host = await newSession(browser);
+    const guest = await newSession(browser);
+    const errors: string[] = [];
+    host.page.on('pageerror', (e) => errors.push(`host: ${e.message}`));
+    guest.page.on('pageerror', (e) => errors.push(`guest: ${e.message}`));
+
+    try {
+      const stripTestMode = async (page: Page) => {
+        await page.route('**/r/*', async (route) => {
+          const response = await route.fetch();
+          const ct = response.headers()['content-type'] || '';
+          if (!ct.includes('text/html')) {
+            await route.fulfill({ response });
+            return;
+          }
+          const body = (await response.text()).replace(/window\.__JUKEBOX_TEST__=true;/g, '');
+          await route.fulfill({ response, body });
+        });
+      };
+
+      const installSoundCloudWidgetStub = async (page: Page, { autoJoinName = '', delayKeepalivePlayMs = 0 } = {}) => {
+        await page.route('https://w.soundcloud.com/player/**', async (route) => {
+          await route.fulfill({
+            status: 200,
+            contentType: 'text/html',
+            body: '<!doctype html><html><body></body></html>',
+          });
+        });
+
+        await page.addInitScript(({ autoJoinName: joinName, delayKeepalivePlayMs: kaDelay }) => {
+          if (joinName) {
+            try {
+              localStorage.setItem('jukebox:name', joinName);
+            } catch {
+              // Ignore storage errors.
+            }
+          }
+          let forcedHidden = false;
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => forcedHidden });
+          (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden = (v: boolean) => {
+            forcedHidden = v;
+            document.dispatchEvent(new Event('visibilitychange'));
+          };
+
+          const kaStats = { playCalls: 0, pauseCalls: 0, pauseEvents: 0 };
+          (window as typeof window & { __kaStats?: typeof kaStats }).__kaStats = kaStats;
+          document.addEventListener('DOMContentLoaded', () => {
+            const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+            if (!ka) return;
+            ka.addEventListener('pause', () => {
+              kaStats.pauseEvents += 1;
+            });
+            const origPlay = ka.play.bind(ka);
+            const origPause = ka.pause.bind(ka);
+            if (kaDelay > 0) {
+              // Simulate a slow async HTMLAudioElement.play() Promise on a zero-gesture
+              // auto-joined room so syncWakeLock() runs while keepalive is still in-flight!
+              let fakeKaPaused = true;
+              Object.defineProperty(ka, 'paused', { configurable: true, get: () => fakeKaPaused });
+              ka.play = () => {
+                kaStats.playCalls += 1;
+                return new Promise<void>((resolve) => {
+                  setTimeout(() => {
+                    fakeKaPaused = false;
+                    ka.dispatchEvent(new Event('playing'));
+                    resolve();
+                  }, kaDelay);
+                });
+              };
+              ka.pause = () => {
+                kaStats.pauseCalls += 1;
+                if (!fakeKaPaused) {
+                  fakeKaPaused = true;
+                  queueMicrotask(() => ka.dispatchEvent(new Event('pause')));
+                }
+              };
+            } else {
+              ka.play = () => {
+                kaStats.playCalls += 1;
+                return origPlay();
+              };
+              ka.pause = () => {
+                kaStats.pauseCalls += 1;
+                return origPause();
+              };
+            }
+          });
+
+          type ScFn = (payload?: unknown) => void;
+          const fillerTracks = Array.from({ length: 53 }, (_, i) => ({
+            id: 900000 + i,
+            playable: true,
+          }));
+          const awakeFull = { id: 100003, title: 'Awake', duration: 180_000, full_duration: 180_000, policy: 'ALLOW', streamable: true, playable: true };
+          const playlistSoundsFull = [
+            { id: 100001, title: 'Flickermood', duration: 180_000, full_duration: 180_000, policy: 'ALLOW', streamable: true, playable: true },
+            { id: 100002, title: 'Soulhack', duration: 180_000, full_duration: 180_000, policy: 'ALLOW', streamable: true, playable: true },
+            ...fillerTracks,
+            awakeFull, // index 55: mirrors large (>50-track) playlist stub that only hydrates on skip(55) poke!
+          ];
+          const scWidgets: Array<Record<string, unknown>> = [];
+          const Events = {
+            READY: 'ready',
+            PLAY: 'play',
+            PAUSE: 'pause',
+            PLAY_PROGRESS: 'playProgress',
+            SEEK: 'seek',
+            FINISH: 'finish',
+            ERROR: 'error',
+          };
+
+          const Widget = (iframe: HTMLIFrameElement) => {
+            const handlers = new Map<string, ScFn[]>();
+            const emit = (ev: string, payload?: unknown) => {
+              for (const fn of handlers.get(ev) || []) fn(payload);
+            };
+            const initialUrl = new URL(iframe.src).searchParams.get('url') || '';
+            const isPlaylistInit = initialUrl.includes('/playlists/');
+            const inst = {
+              isPlaylist: isPlaylistInit,
+              currentIndex: 0,
+              currentSoundId: playlistSoundsFull[0].id,
+              audioCreated: true,
+              awakeHydrated: false,
+              loadCalls: [] as string[],
+              skipCalls: [] as number[],
+              paused: true,
+              position: 0,
+              duration: 180_000,
+              holdSyntheticPlayOnly: Boolean(kaDelay > 0),
+              bind(ev: string, fn: ScFn) {
+                const list = handlers.get(ev) || [];
+                list.push(fn);
+                handlers.set(ev, list);
+              },
+              getSounds(cb: (s: Array<Record<string, unknown>>) => void) {
+                const list = !this.isPlaylist
+                  ? []
+                  : playlistSoundsFull.map((entry, idx) => (
+                      idx === 55 && !this.awakeHydrated
+                        ? { id: entry.id, playable: true }
+                        : entry
+                    ));
+                setTimeout(() => cb(list), 5);
+              },
+              _startActiveSound() {
+                this.paused = false;
+                this.audioCreated = true;
+                const sid = this.currentSoundId;
+                emit(Events.PLAY, {
+                  soundId: sid,
+                  loadedProgress: 0,
+                  currentPosition: this.position,
+                  relativePosition: this.position / this.duration,
+                });
+                if (this.holdSyntheticPlayOnly) return;
+                setTimeout(() => {
+                  if (this.paused || this.currentSoundId !== sid) return;
+                  this.position = Math.max(this.position + 300, 2500);
+                  emit(Events.PLAY_PROGRESS, {
+                    soundId: sid,
+                    loadedProgress: 0.25,
+                    currentPosition: this.position,
+                    relativePosition: this.position / this.duration,
+                  });
+                }, 15);
+              },
+              skip(index: number) {
+                this.skipCalls.push(index);
+                // Mirror live widget-9.js A(e): if the target sound is ALREADY playing
+                // (e.g. sequential auto-advance before skip(1)), skip(1) emits interrupted
+                // PAUSE(soundId) immediately followed by PLAY(soundId)!
+                if (this.audioCreated && !this.paused) {
+                  const prevId = this.currentSoundId;
+                  this.paused = true;
+                  emit(Events.PAUSE, {
+                    soundId: prevId,
+                    currentPosition: this.position,
+                    relativePosition: this.position / this.duration,
+                  });
+                }
+                this.currentIndex = index;
+                this.currentSoundId = playlistSoundsFull[index]?.id || 100001;
+                this.position = 0;
+                // Mirror live widget-9.js on an unhydrated stub (index 55):
+                // skip(55) hydrates the track in ~30ms without starting audio playback!
+                if (index === 55 && !this.awakeHydrated) {
+                  this.paused = true;
+                  setTimeout(() => {
+                    this.awakeHydrated = true;
+                  }, 30);
+                  return;
+                }
+                this._startActiveSound();
+              },
+              load(url: string, opts?: { callback?: () => void }) {
+                this.loadCalls.push(url);
+                setTimeout(() => opts?.callback?.(), 10);
+              },
+              play() {
+                this._startActiveSound();
+              },
+              pause() {
+                if (!this.audioCreated || this.paused) return;
+                this.paused = true;
+                emit(Events.PAUSE, {
+                  soundId: this.currentSoundId,
+                  currentPosition: this.position,
+                  relativePosition: this.position / this.duration,
+                });
+              },
+              seekTo(ms: number) {
+                this.position = ms;
+              },
+              setVolume() {},
+              getDuration(cb: (ms: number) => void) {
+                setTimeout(() => cb(this.duration), 5);
+              },
+              getCurrentSound(cb: (s: { id: number; duration: number; full_duration: number; policy: string }) => void) {
+                setTimeout(() => cb({
+                  id: this.currentSoundId,
+                  duration: this.duration,
+                  full_duration: this.duration,
+                  policy: 'ALLOW',
+                }), 5);
+              },
+              getPosition(cb: (ms: number) => void) {
+                setTimeout(() => cb(this.position), 5);
+              },
+              __finishSequentialWithMissedPause() {
+                const finishedId = this.currentSoundId;
+                const nextSound = playlistSoundsFull[this.currentIndex + 1];
+                this.position = this.duration;
+                this.paused = true;
+                emit(Events.PAUSE, { soundId: finishedId, currentPosition: this.duration, relativePosition: 1 });
+                emit(Events.FINISH, { soundId: finishedId, currentPosition: this.duration, relativePosition: 1 });
+                // Simulate scWidget.pause() missing async createAudio(): audioCreated becomes true
+                // and index 1 starts playing BEFORE skip(1) arrives so skip(1) emits PAUSE(100002)->PLAY(100002)!
+                if (nextSound) {
+                  this.currentIndex += 1;
+                  this.currentSoundId = nextSound.id;
+                  this.position = 0;
+                  this.audioCreated = false;
+                  setTimeout(() => {
+                    if (this.currentSoundId !== nextSound.id) return;
+                    this.audioCreated = true;
+                    this.paused = false;
+                    emit(Events.PLAY, {
+                      soundId: nextSound.id,
+                      loadedProgress: 0,
+                      currentPosition: 0,
+                      relativePosition: 0,
+                    });
+                  }, 1);
+                }
+              },
+              __simulateInternalDriftToWrongTrack(targetIdx: number) {
+                // Mirror live widget-9.js O() -> playNext() on a geo-blocked/no-stream track:
+                // BOTH l.getCurrentSound() AND PLAY event move to the unintended track!
+                const next = playlistSoundsFull[targetIdx];
+                if (!next) return;
+                this.currentIndex = targetIdx;
+                this.currentSoundId = next.id;
+                this.audioCreated = true;
+                this.paused = false;
+                this.position = 0;
+                emit(Events.PLAY, {
+                  soundId: next.id,
+                  loadedProgress: 0.1,
+                  currentPosition: 0,
+                  relativePosition: 0,
+                });
+              },
+            };
+            scWidgets.push(inst);
+            setTimeout(() => emit(Events.READY), 10);
+            return inst;
+          };
+          (Widget as unknown as { Events: typeof Events }).Events = Events;
+          (window as unknown as { SC: { Widget: typeof Widget }; __scWidgets: unknown[] }).SC = { Widget };
+          (window as unknown as { __scWidgets: unknown[] }).__scWidgets = scWidgets;
+        }, { autoJoinName, delayKeepalivePlayMs });
+      };
+
+      await stripTestMode(host.page);
+      await stripTestMode(guest.page);
+
+      let resolveMode: 'sc-iframe' | 'native-transient-fail' = 'sc-iframe';
+      let failTrack2 = true;
+      let track2HiddenResolveAttempts = 0;
+
+      const makeSilentWav = (seconds = 15, sampleRate = 8000) => {
+        const numSamples = seconds * sampleRate;
+        const dataSize = numSamples * 2;
+        const buf = Buffer.alloc(44 + dataSize);
+        buf.write('RIFF', 0, 'ascii');
+        buf.writeUInt32LE(36 + dataSize, 4);
+        buf.write('WAVE', 8, 'ascii');
+        buf.write('fmt ', 12, 'ascii');
+        buf.writeUInt32LE(16, 16);
+        buf.writeUInt16LE(1, 20);
+        buf.writeUInt16LE(1, 22);
+        buf.writeUInt32LE(sampleRate, 24);
+        buf.writeUInt32LE(sampleRate * 2, 28);
+        buf.writeUInt16LE(2, 32);
+        buf.writeUInt16LE(16, 34);
+        buf.write('data', 36, 'ascii');
+        buf.writeUInt32LE(dataSize, 40);
+        return buf;
+      };
+      const wavBody = makeSilentWav(15, 8000);
+
+      await host.page.route('**/api/media/stream-test/*.wav', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'audio/wav',
+          body: wavBody,
+        });
+      });
+
+      const handleResolve = async (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
+        const url = new URL(route.request().url());
+        const provider = url.searchParams.get('provider');
+        const id = url.searchParams.get('id');
+        if (resolveMode === 'sc-iframe' && provider === 'soundcloud') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ ok: false, fallback: 'iframe', reason: 'no-transcoding' }),
+          });
+          return;
+        }
+        if (resolveMode === 'native-transient-fail' && provider === 'youtube') {
+          if (id === 'aqz-KE-bpKQ') {
+            await route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({
+                ok: true,
+                kind: 'progressive',
+                audioUrl: '/api/media/stream-test/t1.wav',
+                mimeType: 'audio/wav',
+                duration: 15,
+              }),
+            });
+            return;
+          }
+          if (id === 'dQw4w9WgXcQ') {
+            if (url.searchParams.get('audioOnly') === '1') {
+              track2HiddenResolveAttempts += 1;
+            }
+            if (failTrack2) {
+              // Add a real async delay so mid-await socket/render updates run while
+              // loadNativeTrack is awaiting resolveTrackMedia()!
+              await new Promise((resolve) => setTimeout(resolve, 150));
+              await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({ ok: false, fallback: 'iframe', reason: 'track-500' }),
+              });
+              return;
+            }
+            await route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({
+                ok: true,
+                kind: 'progressive',
+                audioUrl: '/api/media/stream-test/t2.wav',
+                mimeType: 'audio/wav',
+                duration: 15,
+              }),
+            });
+            return;
+          }
+        }
+        await route.continue();
+      };
+
+      await host.page.route('**/api/media/resolve*', handleResolve);
+      await guest.page.route('**/api/media/resolve*', handleResolve);
+
+      await installSoundCloudWidgetStub(host.page);
+      await installSoundCloudWidgetStub(guest.page, { autoJoinName: 'AutoGuest', delayKeepalivePlayMs: 120 });
+
+      const roomCode = await startRoom(host.page, 'SeqHost');
+      await addLink(host.page, 'https://soundcloud.com/forss/sets/soulhack');
+      await expect(host.page.locator('#now-title')).toHaveText('Flickermood', { timeout: 10_000 });
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __scWidgets?: Array<{ position: number }> }).__scWidgets;
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        return Boolean(list?.[0] && list[0].position >= 2000 && ka && !ka.paused);
+      }, { timeout: 10_000 });
+
+      // Part A: Auto-joined zero-gesture guest receives synthetic PLAY (loadedProgress: 0)
+      // while #keepalive-audio.play() Promise is still in-flight (120ms delay).
+      // syncWakeLock({ transitioning: true }) MUST NOT cancel/abort keepalive startup!
+      await guest.page.goto(`/r/${roomCode}`);
+      await expect(guest.page.locator('#conn')).toContainText('Live', { timeout: 10_000 });
+      await expect(guest.page.locator('#now-title')).toHaveText('Flickermood', { timeout: 10_000 });
+      await guest.page.waitForFunction(() => {
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        const state = (window as unknown as { JukeboxMedia?: { getState: () => { keepaliveActive?: boolean } } }).JukeboxMedia?.getState();
+        return Boolean(ka && !ka.paused && state?.keepaliveActive === true);
+      }, { timeout: 5000 });
+      const guestSnap = await guest.page.evaluate(() => {
+        const stats = (window as unknown as { __kaStats: { playCalls: number; pauseCalls: number; pauseEvents: number } }).__kaStats;
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        return {
+          playCalls: stats.playCalls,
+          pauseCalls: stats.pauseCalls,
+          pauseEvents: stats.pauseEvents,
+          keepalivePaused: Boolean(ka?.paused),
+        };
+      });
+      expect(guestSnap.playCalls).toBeGreaterThanOrEqual(1);
+      expect(guestSnap.pauseCalls).toBe(0);
+      expect(guestSnap.pauseEvents).toBe(0);
+      expect(guestSnap.keepalivePaused).toBe(false);
+
+      // Part B: Sequential natural FINISH on index 0 while hidden where scWidget.pause()
+      // misses async createAudio() -> skip(1) triggers interrupted PAUSE(100002)->PLAY(100002).
+      // Soulhack MUST play cleanly, keepalive AND MediaSession.playbackState MUST NOT drop
+      // (even across SoundCloud's pre-FINISH PAUSE(rel=1) event!), and unlock MUST NOT rebuild iframe!
+      await host.page.evaluate(() => {
+        const w = window as typeof window & {
+          __setHidden?: (v: boolean) => void;
+          __kaStats: { pauseEvents: number; pauseCalls: number };
+          __msPausedDrops?: number;
+          __scWidgets: Array<{ __finishSequentialWithMissedPause: () => void }>;
+        };
+        w.__kaStats.pauseEvents = 0;
+        w.__kaStats.pauseCalls = 0;
+        w.__msPausedDrops = 0;
+        if ('mediaSession' in navigator) {
+          const proto = Object.getPrototypeOf(navigator.mediaSession);
+          const desc = Object.getOwnPropertyDescriptor(proto, 'playbackState');
+          if (desc?.set && desc?.get) {
+            Object.defineProperty(navigator.mediaSession, 'playbackState', {
+              configurable: true,
+              get() {
+                return desc.get!.call(this);
+              },
+              set(val: MediaSessionPlaybackState) {
+                if (val === 'paused') {
+                  w.__msPausedDrops = (w.__msPausedDrops || 0) + 1;
+                }
+                desc.set!.call(this, val);
+              },
+            });
+          }
+        }
+        w.__setHidden?.(true);
+        w.__scWidgets[0].__finishSequentialWithMissedPause();
+      });
+
+      await expect(host.page.locator('#now-title')).toHaveText('Soulhack', { timeout: 10_000 });
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __scWidgets?: Array<{ skipCalls: number[]; paused: boolean; position: number; currentSoundId: number }> }).__scWidgets;
+        return Boolean(
+          list
+          && list.length === 1
+          && list[0].skipCalls.includes(1)
+          && list[0].currentSoundId === 100002
+          && !list[0].paused
+          && list[0].position >= 2000,
+        );
+      }, { timeout: 10_000 });
+
+      // Unlock screen -> must NOT spuriously rebuild the warm playlist iframe!
+      await host.page.evaluate(() => {
+        (window as typeof window & { __setHidden?: (v: boolean) => void }).__setHidden?.(false);
+      });
+      await host.page.waitForTimeout(200);
+      const seqSnap = await host.page.evaluate(() => {
+        const list = (window as unknown as { __scWidgets: Array<{ skipCalls: number[]; paused: boolean }> }).__scWidgets;
+        const stats = (window as unknown as { __kaStats: { pauseEvents: number } }).__kaStats;
+        const w = window as typeof window & { __msPausedDrops?: number };
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        return {
+          widgetCount: list.length,
+          skipCalls: list[0].skipCalls,
+          paused: list[0].paused,
+          keepalivePaused: Boolean(ka?.paused),
+          keepalivePauseEvents: stats.pauseEvents,
+          msPausedDrops: w.__msPausedDrops || 0,
+        };
+      });
+      expect(seqSnap.widgetCount).toBe(1);
+      expect(seqSnap.skipCalls).toEqual([1]);
+      expect(seqSnap.paused).toBe(false);
+      expect(seqSnap.keepalivePaused).toBe(false);
+      expect(seqSnap.keepalivePauseEvents).toBe(0);
+      expect(seqSnap.msPausedDrops).toBe(0);
+
+      // Part B2: Genuine widget-9.js drift (O() -> playNext() moving BOTH getCurrentSound() and PLAY
+      // onto an unintended track while room still expects 100002) MUST be paused immediately!
+      await host.page.evaluate(() => {
+        const list = (window as unknown as {
+          __scWidgets: Array<{ __simulateInternalDriftToWrongTrack: (idx: number) => void }>;
+        }).__scWidgets;
+        list[0].__simulateInternalDriftToWrongTrack(55);
+      });
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as { __scWidgets?: Array<{ paused: boolean; currentSoundId: number }> }).__scWidgets;
+        return Boolean(list?.[0] && list[0].currentSoundId === 100003 && list[0].paused);
+      }, { timeout: 5000 });
+
+      // Part B3: Large-playlist (>50-track) on-demand stub hydration: Awake sits at stub index 55
+      // and ONLY hydrates after widget.skip(55) poke! Playing Awake MUST poke skip(55), hydrate it,
+      // and play it in the SAME playlist widget with ZERO widget.load() fallback!
+      await host.page.evaluate(async () => {
+        const sock = (window as unknown as { __jukeboxSocket: { emit: (e: string, p: unknown, cb: (r: unknown) => void) => void } }).__jukeboxSocket;
+        const items = [...document.querySelectorAll('#queue-list .queue-item')];
+        const awake = items.find((el) => el.querySelector('.q-title')?.textContent?.includes('Awake')) as HTMLElement | undefined;
+        await new Promise((resolve) => sock.emit('queue:play', { itemId: awake?.dataset.id }, resolve));
+      });
+      await expect(host.page.locator('#now-title')).toHaveText('Awake', { timeout: 10_000 });
+      await host.page.waitForFunction(() => {
+        const list = (window as unknown as {
+          __scWidgets?: Array<{ awakeHydrated: boolean; currentSoundId: number; paused: boolean; position: number }>;
+        }).__scWidgets;
+        return Boolean(list?.[0] && list[0].awakeHydrated && list[0].currentSoundId === 100003 && !list[0].paused && list[0].position >= 2000);
+      }, { timeout: 10_000 });
+      const stubHydrateSnap = await host.page.evaluate(() => {
+        const list = (window as unknown as {
+          __scWidgets: Array<{ loadCalls: string[]; skipCalls: number[]; awakeHydrated: boolean }>;
+        }).__scWidgets;
+        return {
+          widgetCount: list.length,
+          loadCalls: list[0].loadCalls,
+          skipCalls: list[0].skipCalls,
+          awakeHydrated: list[0].awakeHydrated,
+        };
+      });
+      expect(stubHydrateSnap.widgetCount).toBe(1);
+      expect(stubHydrateSnap.loadCalls).toEqual([]);
+      expect(stubHydrateSnap.awakeHydrated).toBe(true);
+      expect(stubHydrateSnap.skipCalls.filter((idx) => idx === 55)).toHaveLength(2);
+
+      // Part C: Hidden transient proxy resolve-error -> scheduleNativeRecovery -> scheduleNativeBackgroundRetry:
+      // #keepalive-audio AND navigator.mediaSession.playbackState MUST stay 'playing' across retries,
+      // INCLUDING when a concurrent room:state render/syncWakeLock runs MID-AWAIT during resolveTrackMedia!
+      resolveMode = 'native-transient-fail';
+      await addLink(host.page, 'https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+      await addLink(host.page, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+      // Play Big Buck Bunny (native WAV) right away.
+      await host.page.evaluate(async () => {
+        const sock = (window as unknown as { __jukeboxSocket: { emit: (e: string, p: unknown, cb: (r: unknown) => void) => void } }).__jukeboxSocket;
+        const items = [...document.querySelectorAll('#queue-list .queue-item')];
+        const bbb = items.find((el) => el.querySelector('.q-title')?.textContent?.includes('Big Buck Bunny')) as HTMLElement | undefined;
+        await new Promise((resolve) => sock.emit('queue:play', { itemId: bbb?.dataset.id }, resolve));
+      });
+      await expect(host.page.locator('#now-title')).toHaveText('Big Buck Bunny', { timeout: 10_000 });
+      await host.page.waitForFunction(() => {
+        const nativeEl = document.getElementById('native-audio') as HTMLAudioElement | null;
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        return Boolean(nativeEl && !nativeEl.paused && ka && !ka.paused);
+      }, { timeout: 10_000 });
+
+      // Lock screen, reset counters, and skip to Track 2!
+      await host.page.evaluate(async () => {
+        const w = window as typeof window & {
+          __setHidden?: (v: boolean) => void;
+          __kaStats: { pauseEvents: number };
+          __msPausedDrops?: number;
+          __jukeboxSocket: { emit: (e: string, p: unknown, cb: (r: unknown) => void) => void };
+        };
+        w.__kaStats.pauseEvents = 0;
+        w.__msPausedDrops = 0;
+        w.__setHidden?.(true);
+        const items = [...document.querySelectorAll('#queue-list .queue-item')];
+        const rick = items.find((el) => el.querySelector('.q-title')?.textContent?.includes('Never Gonna Give You Up')) as HTMLElement | undefined;
+        await new Promise((resolve) => w.__jukeboxSocket.emit('queue:play', { itemId: rick?.dataset.id }, resolve));
+      });
+
+      await expect(host.page.locator('#now-title')).toHaveText('Never Gonna Give You Up', { timeout: 10_000 });
+      // Trigger a room state update from guest MID-AWAIT during hidden resolve retries so
+      // host render() -> syncWakeLock() runs while loadNativeTrack awaits resolveTrackMedia()!
+      await guest.page.evaluate(async () => {
+        const sock = (window as unknown as { __jukeboxSocket: { emit: (e: string, p: unknown, cb: (r: unknown) => void) => void } }).__jukeboxSocket;
+        await new Promise((resolve) => sock.emit('queue:shuffle', { enabled: true }, resolve));
+      });
+      // Wait through attempts 1 (immediate), 2 (+700ms), and 3 (+1800ms -> enters scheduleNativeBackgroundRetry)!
+      await expect.poll(() => track2HiddenResolveAttempts, { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
+      await host.page.waitForTimeout(200);
+
+      const duringRetrySnap = await host.page.evaluate(() => {
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        const w = window as typeof window & {
+          __kaStats: { pauseEvents: number };
+          __msPausedDrops?: number;
+        };
+        return {
+          hidden: document.hidden,
+          keepalivePaused: Boolean(ka?.paused),
+          keepalivePauseEvents: w.__kaStats.pauseEvents,
+          msPlaybackState: 'mediaSession' in navigator ? navigator.mediaSession.playbackState : 'playing',
+          msPausedDuringRetry: w.__msPausedDrops || 0,
+        };
+      });
+      expect(duringRetrySnap.hidden).toBe(true);
+      expect(duringRetrySnap.keepalivePaused).toBe(false);
+      expect(duringRetrySnap.keepalivePauseEvents).toBe(0);
+      expect(duringRetrySnap.msPlaybackState).toBe('playing');
+      expect(duringRetrySnap.msPausedDuringRetry).toBe(0);
+
+      // Network recovers while STILL hidden -> next attempt succeeds and plays Track 2 with zero keepalive drops!
+      failTrack2 = false;
+      await host.page.evaluate(() => {
+        window.dispatchEvent(new Event('online'));
+      });
+      await host.page.waitForFunction(() => {
+        const nativeEl = document.getElementById('native-audio') as HTMLAudioElement | null;
+        const ka = document.getElementById('keepalive-audio') as HTMLAudioElement | null;
+        return Boolean(
+          nativeEl
+          && (nativeEl.getAttribute('src') || '').includes('/api/media/stream-test/t2.wav')
+          && !nativeEl.paused
+          && ka
+          && !ka.paused,
+        );
+      }, { timeout: 10_000 });
+
+      const afterRecoverySnap = await host.page.evaluate(() => {
+        const w = window as typeof window & {
+          __kaStats: { pauseEvents: number };
+          __msPausedDrops?: number;
+        };
+        return {
+          keepalivePauseEvents: w.__kaStats.pauseEvents,
+          msPausedDuringRetry: w.__msPausedDrops || 0,
+        };
+      });
+      expect(afterRecoverySnap.keepalivePauseEvents).toBe(0);
+      expect(afterRecoverySnap.msPausedDuringRetry).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await closeSession(guest.context);
+      await closeSession(host.context);
+    }
+  });
 });

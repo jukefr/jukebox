@@ -211,6 +211,7 @@ export function JukeboxRoom({
             <div className="player-frame" id="player-frame">
               <div className="youtube-player" id="youtube-player" />
               <audio className="native-audio" id="native-audio" preload="auto" />
+              <audio className="keepalive-audio" id="keepalive-audio" loop preload="auto" aria-hidden="true" />
               <video className="native-video" id="native-video" playsInline muted preload="auto" hidden />
               <video className="pip-video" id="pip-video" playsInline muted aria-hidden="true" />
 

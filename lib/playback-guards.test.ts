@@ -2,13 +2,20 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   canPlayProgressiveMime,
+  classifySoundCloudPause,
+  computeTrackStartPosition,
+  findSoundCloudPlaylistSkipIndex,
+  findSoundCloudPlaylistStubIndex,
+  hasSoundCloudPlaylistTrackStub,
   isPrematureTrackEnd,
+  isSoundCloudSyntheticPlay,
   reconcileSoundCloudPosition,
   shouldFallbackToIframeWhileHidden,
   shouldIgnoreIframeEnd,
   shouldMuteOnPlayBlocked,
   shouldRecoverNativeEnd,
   shouldSkipOnIframeError,
+  shouldUseSoundCloudPlaylistWidget,
   updateClockOffset,
 } from '../public/js/playback-guards.js';
 
@@ -241,6 +248,213 @@ describe('playback guards (lock-screen anti-skip)', () => {
       });
       expect(o2.accepted).toBe(true);
       expect(o2.position).toBe(50.3);
+    });
+  });
+
+  describe('computeTrackStartPosition', () => {
+    test('keeps fresh host tracks at 0 after throttled loads while preserving mid-track resumes and guest sync', () => {
+      // Fresh host track: initialTarget was 0.08s before throttled 2.8s iframe load -> MUST return 0!
+      expect(computeTrackStartPosition({
+        hasExplicitResume: false,
+        isHost: true,
+        initialTarget: 0.08,
+        currentTarget: 2.9,
+      })).toBe(0);
+
+      // Host resuming a mid-track room anchor (e.g. reload at 45s) keeps initialTarget.
+      expect(computeTrackStartPosition({
+        hasExplicitResume: false,
+        isHost: true,
+        initialTarget: 45,
+        currentTarget: 47,
+      })).toBe(45);
+
+      // Explicit resumeAt always wins for recovery.
+      expect(computeTrackStartPosition({
+        hasExplicitResume: true,
+        resumeAt: 82.5,
+        isHost: true,
+        initialTarget: 0.1,
+        currentTarget: 90,
+      })).toBe(82.5);
+
+      // Guests always join at the live currentTarget.
+      expect(computeTrackStartPosition({
+        hasExplicitResume: false,
+        isHost: false,
+        initialTarget: 0.1,
+        currentTarget: 3.4,
+      })).toBe(3.4);
+    });
+  });
+
+  describe('isSoundCloudSyntheticPlay', () => {
+    test('flags synthetic loadedProgress=0 / zero-position PLAY before real progress and accepts real resumes', () => {
+      expect(isSoundCloudSyntheticPlay({ loadedProgress: 0, currentPosition: 0 }, { hasRealProgress: false })).toBe(true);
+      expect(isSoundCloudSyntheticPlay({ loadedProgress: 0, currentPosition: 500 }, { hasRealProgress: false })).toBe(true);
+      expect(isSoundCloudSyntheticPlay({ currentPosition: 0, relativePosition: 0 }, { hasRealProgress: false })).toBe(true);
+      expect(isSoundCloudSyntheticPlay(undefined, { hasRealProgress: false })).toBe(true);
+
+      // Real mid-track play with loaded bytes or prior real progress is not synthetic.
+      expect(isSoundCloudSyntheticPlay({ loadedProgress: 0.3, currentPosition: 12000 }, { hasRealProgress: false })).toBe(false);
+      expect(isSoundCloudSyntheticPlay({ loadedProgress: 0, currentPosition: 0 }, { hasRealProgress: true })).toBe(false);
+    });
+  });
+
+  describe('classifySoundCloudPause', () => {
+    test('recovers hidden and recently-hidden pauses even before 1.5s confirmation on both host and guest', () => {
+      // Previously fell into the host dead zone (< 1.5s, playbackConfirmed === false)!
+      expect(classifySoundCloudPause({
+        isHost: true,
+        userRequested: false,
+        hasStarted: false,
+        playbackConfirmed: false,
+        endingNow: false,
+        nearEnd: false,
+        hidden: true,
+        recentlyHidden: false,
+        roomPlaying: true,
+      })).toBe('recover-interrupt');
+
+      expect(classifySoundCloudPause({
+        isHost: true,
+        userRequested: false,
+        hasStarted: true,
+        playbackConfirmed: false,
+        endingNow: false,
+        nearEnd: false,
+        hidden: false,
+        recentlyHidden: true,
+        roomPlaying: true,
+      })).toBe('recover-interrupt');
+
+      // Early guest hidden pause also recovers cleanly.
+      expect(classifySoundCloudPause({
+        isHost: false,
+        hasStarted: false,
+        hidden: true,
+        roomPlaying: true,
+        guestLocalPause: false,
+        nearEnd: false,
+      })).toBe('recover-interrupt');
+
+      // Explicit pause on host reports immediately; visible confirmed OS pause defers.
+      expect(classifySoundCloudPause({
+        isHost: true,
+        userRequested: true,
+        hasStarted: true,
+        hidden: true,
+        roomPlaying: true,
+      })).toBe('report-explicit');
+
+      expect(classifySoundCloudPause({
+        isHost: true,
+        userRequested: false,
+        hasStarted: true,
+        playbackConfirmed: true,
+        hidden: false,
+        recentlyHidden: false,
+        roomPlaying: true,
+      })).toBe('report-deferred');
+
+      // Pre-FINISH nearEnd pauses and visible pre-confirmation autoplay refusals are ignored.
+      expect(classifySoundCloudPause({
+        isHost: true,
+        hidden: true,
+        nearEnd: true,
+        roomPlaying: true,
+      })).toBe('ignore');
+      expect(classifySoundCloudPause({
+        isHost: true,
+        hasStarted: false,
+        playbackConfirmed: false,
+        hidden: false,
+        recentlyHidden: false,
+        roomPlaying: true,
+      })).toBe('ignore');
+    });
+  });
+
+  describe('SoundCloud playlist widget skip helpers', () => {
+    const playlistId = 'https://api.soundcloud.com/playlists/200001';
+    const makeItem = (id: number, playlistIndex: number, overrides: Record<string, unknown> = {}) => ({
+      provider: 'soundcloud',
+      sourceId: `https://api.soundcloud.com/tracks/${id}`,
+      embedUrl: `https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F${id}`,
+      playlistId,
+      playlistIndex,
+      ...overrides,
+    });
+
+    test('shouldUseSoundCloudPlaylistWidget enables playlist mode across the default <500 window and honors explicit maxIndex overrides', () => {
+      const t0 = makeItem(100001, 0);
+      const t1 = makeItem(100002, 1);
+      const t55 = makeItem(100055, 55);
+      const t499 = makeItem(100499, 499);
+      const t500 = makeItem(100500, 500);
+      const single = makeItem(100099, 0, { playlistId: '' });
+
+      expect(shouldUseSoundCloudPlaylistWidget(t0, [t1])).toBe(true);
+      expect(shouldUseSoundCloudPlaylistWidget(t0, [t55])).toBe(true);
+      expect(shouldUseSoundCloudPlaylistWidget(t55, [t0])).toBe(true);
+      expect(shouldUseSoundCloudPlaylistWidget(t55, [t499])).toBe(true);
+      expect(shouldUseSoundCloudPlaylistWidget(t0, [])).toBe(false);
+      expect(shouldUseSoundCloudPlaylistWidget(t0, [t500])).toBe(false);
+      expect(shouldUseSoundCloudPlaylistWidget(t500, [t0])).toBe(false);
+      expect(shouldUseSoundCloudPlaylistWidget(single, [t1])).toBe(false);
+      expect(shouldUseSoundCloudPlaylistWidget(makeItem(100001, 0, { embedUrl: '' }), [t1])).toBe(false);
+      // Explicit maxIndex override (including 0) is still honored.
+      expect(shouldUseSoundCloudPlaylistWidget(t0, [t55], { maxIndex: 50 })).toBe(false);
+      expect(shouldUseSoundCloudPlaylistWidget(t55, [t0], { maxIndex: 50 })).toBe(false);
+      expect(shouldUseSoundCloudPlaylistWidget(t0, [t1], { maxIndex: 50 })).toBe(true);
+      expect(shouldUseSoundCloudPlaylistWidget(t0, [t1], { maxIndex: 0 })).toBe(false);
+    });
+
+    test('findSoundCloudPlaylistSkipIndex locates hydrated playable tracks and rejects stubs, playable:false, and blocked tracks', () => {
+      const sounds = Array.from({ length: 65 }, (_, idx) => (
+        idx < 50
+          ? { id: 100000 + idx, title: `Track ${idx}`, duration: 180_000, policy: 'ALLOW', streamable: true, playable: true }
+          : { id: 100000 + idx, playable: true } // lazy-paginated unhydrated stub
+      ));
+      sounds[5] = { id: 100005, title: 'Blocked Track', duration: 180_000, policy: 'BLOCK', streamable: true, playable: false };
+      sounds[6] = { id: 100006, title: 'Unstreamable', duration: 180_000, policy: 'ALLOW', streamable: false, playable: true };
+      sounds[7] = { id: 100007, playable: true }; // unhydrated stub inside window
+      sounds[8] = { id: 100008, title: 'Not Playable', duration: 180_000, policy: 'ALLOW', streamable: true, playable: false };
+      // Hydrated track past index 50 (e.g. after SoundCloud batch hydration completes in compact widget).
+      sounds[60] = { id: 100060, title: 'Track 60', duration: 180_000, policy: 'ALLOW', streamable: true, playable: true };
+
+      expect(findSoundCloudPlaylistSkipIndex(sounds, 100000)).toBe(0);
+      expect(findSoundCloudPlaylistSkipIndex(sounds, 100029)).toBe(29);
+      expect(findSoundCloudPlaylistSkipIndex(sounds, 100049)).toBe(49);
+      expect(findSoundCloudPlaylistSkipIndex(sounds, 100060)).toBe(60);
+      // Explicit maxIndex option (including 0) is still honored.
+      expect(findSoundCloudPlaylistSkipIndex(sounds, 100060, { maxIndex: 50 })).toBe(-1);
+      expect(findSoundCloudPlaylistSkipIndex(sounds, 100000, { maxIndex: 0 })).toBe(-1);
+      // Unhydrated stubs (whether at index 7 or >= 50) return -1 (triggering refresh/fallback).
+      expect(findSoundCloudPlaylistSkipIndex(sounds, 100050)).toBe(-1);
+      expect(findSoundCloudPlaylistSkipIndex(sounds, 100055)).toBe(-1);
+      expect(findSoundCloudPlaylistSkipIndex(sounds, 100007)).toBe(-1);
+      // Blocked, unstreamable, or playable === false -> -1.
+      expect(findSoundCloudPlaylistSkipIndex(sounds, 100005)).toBe(-1);
+      expect(findSoundCloudPlaylistSkipIndex(sounds, 100006)).toBe(-1);
+      expect(findSoundCloudPlaylistSkipIndex(sounds, 100008)).toBe(-1);
+      expect(findSoundCloudPlaylistSkipIndex([], 100000)).toBe(-1);
+
+      // findSoundCloudPlaylistStubIndex & hasSoundCloudPlaylistTrackStub distinguish stubs from hydrated or blocked entries.
+      expect(findSoundCloudPlaylistStubIndex(sounds, 100007)).toBe(7);
+      expect(findSoundCloudPlaylistStubIndex(sounds, 100055)).toBe(55);
+      expect(findSoundCloudPlaylistStubIndex(sounds, 100055, { maxIndex: 50 })).toBe(-1);
+      expect(findSoundCloudPlaylistStubIndex(sounds, 100007, { maxIndex: 0 })).toBe(-1);
+      expect(findSoundCloudPlaylistStubIndex(sounds, 100000)).toBe(-1);
+      expect(findSoundCloudPlaylistStubIndex(sounds, 100005)).toBe(-1);
+      expect(findSoundCloudPlaylistStubIndex(sounds, 100008)).toBe(-1);
+      expect(findSoundCloudPlaylistStubIndex(sounds, 999999)).toBe(-1);
+      expect(hasSoundCloudPlaylistTrackStub(sounds, 100007)).toBe(true);
+      expect(hasSoundCloudPlaylistTrackStub(sounds, 100055)).toBe(true);
+      expect(hasSoundCloudPlaylistTrackStub(sounds, 100000)).toBe(false);
+      expect(hasSoundCloudPlaylistTrackStub(sounds, 100005)).toBe(false);
+      expect(hasSoundCloudPlaylistTrackStub(sounds, 100008)).toBe(false);
+      expect(hasSoundCloudPlaylistTrackStub(sounds, 999999)).toBe(false);
     });
   });
 });

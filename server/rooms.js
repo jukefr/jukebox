@@ -8,6 +8,7 @@ export const ROOM_TTL_MS = 48 * 60 * 60 * 1000;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const SOUNDCLOUD_API_RE = /^https:\/\/api\.soundcloud\.com\/(?:tracks|playlists)\/\d+$/;
+const SOUNDCLOUD_PLAYLIST_API_RE = /^https:\/\/api\.soundcloud\.com\/playlists\/\d{1,15}$/;
 
 export function normalizeCode(value) {
   return typeof value === 'string'
@@ -88,6 +89,16 @@ function validSoundCloudEmbed(value) {
   }
 }
 
+function cleanSoundCloudPlaylistMeta(raw) {
+  if (!raw || raw.provider !== 'soundcloud') return {};
+  if (typeof raw.playlistId !== 'string' || !SOUNDCLOUD_PLAYLIST_API_RE.test(raw.playlistId)) {
+    return {};
+  }
+  const idx = Number(raw.playlistIndex);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= 10_000) return {};
+  return { playlistId: raw.playlistId, playlistIndex: idx };
+}
+
 function cleanItem(raw) {
   if (!raw || typeof raw !== 'object') return null;
 
@@ -116,6 +127,7 @@ function cleanItem(raw) {
     sourceUrl,
     embedUrl,
     thumbnail,
+    ...cleanSoundCloudPlaylistMeta({ ...raw, provider }),
     title: typeof raw.title === 'string' && raw.title.trim()
       ? raw.title.slice(0, 200)
       : provider === 'soundcloud' ? 'SoundCloud track' : 'YouTube video',
@@ -229,6 +241,8 @@ export class RoomStore {
     sourceUrl,
     embedUrl,
     thumbnail,
+    playlistId = '',
+    playlistIndex = null,
     title,
     author,
     addedBy,
@@ -245,6 +259,7 @@ export class RoomStore {
       sourceUrl,
       embedUrl,
       thumbnail: safeThumbnail(thumbnail),
+      ...cleanSoundCloudPlaylistMeta({ provider, playlistId, playlistIndex }),
       title,
       author,
       addedBy,
@@ -325,6 +340,7 @@ export class RoomStore {
         sourceUrl: entry.sourceUrl,
         embedUrl: entry.embedUrl || '',
         thumbnail: safeThumbnail(entry.thumbnail),
+        ...cleanSoundCloudPlaylistMeta(entry),
         title: typeof entry.title === 'string' && entry.title.trim()
           ? entry.title.trim().slice(0, 200)
           : entry.provider === 'soundcloud' ? 'SoundCloud track' : 'YouTube video',

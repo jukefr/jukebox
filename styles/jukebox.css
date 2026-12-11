@@ -1016,7 +1016,8 @@ body:has(.jb-room) .site-foot {
   overflow: hidden;
 }
 
-.native-audio {
+.native-audio,
+.keepalive-audio {
   position: absolute;
   width: 0;
   height: 0;

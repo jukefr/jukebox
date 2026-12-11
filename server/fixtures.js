@@ -91,6 +91,7 @@ function soundCloudEmbed(apiUrl) {
   url.searchParams.set('show_user', 'true');
   url.searchParams.set('show_reposts', 'false');
   url.searchParams.set('show_teaser', 'false');
+  url.searchParams.set('show_media_metadata', 'false');
   url.searchParams.set('color', '#f5a9b8');
   return url.href;
 }
@@ -203,16 +204,22 @@ function soundCloudFixture(candidate) {
         makeSoundCloudTrack(`https://soundcloud.com/fixture/track-${base + i}`, i),
       );
     }
+    const playlistApiUrl = `https://api.soundcloud.com/playlists/${playlistId}`;
+    const playlistTracks = tracks.map((track, index) => (
+      track.embedUrl
+        ? { ...track, playlistId: playlistApiUrl, playlistIndex: index }
+        : track
+    ));
     return {
       ok: true,
       kind: 'playlist',
       provider: 'soundcloud',
-      playlistId: `https://api.soundcloud.com/playlists/${playlistId}`,
+      playlistId: playlistApiUrl,
       sourceUrl: pageUrl,
       title,
       author,
-      thumbnail: tracks[0].thumbnail,
-      tracks,
+      thumbnail: playlistTracks[0].thumbnail,
+      tracks: playlistTracks,
     };
   }
 

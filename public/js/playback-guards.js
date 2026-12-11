@@ -342,3 +342,186 @@ export function reconcileSoundCloudPosition({
     lastOutlier: cleanNext,
   };
 }
+
+/**
+ * Compute the initial start/seek position for a track after an async resolve
+ * or iframe load completes.
+ *
+ * For the host, fresh tracks whose initial target captured BEFORE async loading
+ * was < 1.5s always start at 0 so throttled background loads never issue a
+ * spurious seekTo() that skips the intro. Guests always join at currentTarget.
+ */
+export function computeTrackStartPosition({
+  hasExplicitResume = false,
+  resumeAt = 0,
+  isHost = false,
+  initialTarget = 0,
+  currentTarget = 0,
+} = {}) {
+  if (hasExplicitResume) {
+    return Math.max(0, Number(resumeAt) || 0);
+  }
+  const initial = Math.max(0, Number(initialTarget) || 0);
+  if (isHost) {
+    return initial < 1.5 ? 0 : initial;
+  }
+  return Math.max(0, Number(currentTarget) || 0);
+}
+
+/**
+ * Return true when a SoundCloud widget PLAY event looks like the synthetic
+ * pre-buffer event emitted immediately on widget.play() before any audio has
+ * loaded or advanced (e.g. when Chromium's OOPIF MediaLoadDeferrer freezes a
+ * hidden iframe track at loadedProgress === 0, currentPosition === 0).
+ */
+export function isSoundCloudSyntheticPlay(event, { hasRealProgress = false } = {}) {
+  if (hasRealProgress) return false;
+  if (!event || typeof event !== 'object') return true;
+  const hasLoadedField = event.loadedProgress !== undefined && event.loadedProgress !== null;
+  const loaded = Number(event.loadedProgress);
+  const pos = Number(event.currentPosition);
+  if (hasLoadedField && Number.isFinite(loaded) && loaded <= 0) return true;
+  const hasPos = Number.isFinite(pos) && pos > 0;
+  const hasLoaded = hasLoadedField && Number.isFinite(loaded) && loaded > 0;
+  return !hasLoaded && !hasPos;
+}
+
+/**
+ * Classify a SoundCloud widget PAUSE event so hidden/recently-hidden OS pauses
+ * are recovered even BEFORE 1.5s of playback confirmation (closing the host
+ * and guest early-pause dead zone), while visible pre-confirmation autoplay
+ * refusals and pre-FINISH pauses do not pause the room.
+ *
+ * Returns one of:
+ * - 'ignore'
+ * - 'report-explicit'
+ * - 'report-deferred'
+ * - 'recover-interrupt'
+ */
+export function classifySoundCloudPause({
+  isHost = false,
+  userRequested = false,
+  hasStarted = false,
+  playbackConfirmed = false,
+  endingNow = false,
+  nearEnd = false,
+  hidden = false,
+  recentlyHidden = false,
+  roomPlaying = false,
+  guestLocalPause = false,
+} = {}) {
+  if (endingNow) return 'ignore';
+  if (isHost) {
+    if (userRequested) return hasStarted ? 'report-explicit' : 'ignore';
+    if (hidden || recentlyHidden) {
+      return !nearEnd && roomPlaying ? 'recover-interrupt' : 'ignore';
+    }
+    if (hasStarted && playbackConfirmed) return 'report-deferred';
+    return 'ignore';
+  }
+  if (!guestLocalPause && !nearEnd && roomPlaying && (hidden || recentlyHidden)) {
+    return 'recover-interrupt';
+  }
+  return 'ignore';
+}
+
+const SOUNDCLOUD_PLAYLIST_API_RE = /^https:\/\/api\.soundcloud\.com\/playlists\/\d{1,15}$/;
+
+function normalizeSoundCloudMaxIndex(maxIndex) {
+  const numeric = Number(maxIndex);
+  return Number.isFinite(numeric) ? Math.max(0, numeric) : 500;
+}
+
+/**
+ * Decide whether a SoundCloud iframe mount should load the track's parent
+ * playlist URL so subsequent transitions stay in the same Document via
+ * widget.skip(index), bypassing OOPIF MediaLoadDeferrer and iframe reload.
+ *
+ * Enabled for SoundCloud playlist tracks within the supported widget window
+ * (< maxIndex, default 500) when at least one upcoming queued track shares the
+ * same playlist within that window.
+ */
+export function shouldUseSoundCloudPlaylistWidget(item, queue = [], { maxIndex = 500 } = {}) {
+  const safeMax = normalizeSoundCloudMaxIndex(maxIndex);
+  if (!item || item.provider !== 'soundcloud' || !item.embedUrl) return false;
+  if (typeof item.playlistId !== 'string' || !SOUNDCLOUD_PLAYLIST_API_RE.test(item.playlistId)) {
+    return false;
+  }
+  if (!Number.isInteger(item.playlistIndex) || item.playlistIndex < 0 || item.playlistIndex >= safeMax) {
+    return false;
+  }
+  if (!Array.isArray(queue) || queue.length === 0) return false;
+  return queue.some(
+    (entry) =>
+      entry
+      && entry.provider === 'soundcloud'
+      && Boolean(entry.embedUrl)
+      && entry.playlistId === item.playlistId
+      && Number.isInteger(entry.playlistIndex)
+      && entry.playlistIndex >= 0
+      && entry.playlistIndex < safeMax,
+  );
+}
+
+function isHydratedSoundCloudWidgetTrack(sound) {
+  if (!sound || typeof sound !== 'object') return false;
+  return Boolean(
+    (typeof sound.title === 'string' && sound.title.trim())
+    || (Number.isFinite(Number(sound.duration)) && Number(sound.duration) > 0)
+    || (typeof sound.permalink_url === 'string' && sound.permalink_url),
+  );
+}
+
+/**
+ * Find the safe widget.skip(index) target for a SoundCloud track inside the
+ * sounds array returned by widget.getSounds().
+ *
+ * Guards against SoundCloud's lazy playlist pagination by rejecting unhydrated
+ * stub entries (tracks beyond the initial 5 hydrated at READY until batch
+ * hydration completes), blocked/unstreamable tracks, and playable === false
+ * entries (which widget-9.js silently skips to the next playable track).
+ */
+export function findSoundCloudPlaylistSkipIndex(sounds, targetTrackId, { maxIndex = 500 } = {}) {
+  if (!Array.isArray(sounds) || sounds.length === 0) return -1;
+  const numericId = Number(targetTrackId);
+  if (!Number.isFinite(numericId) || numericId <= 0) return -1;
+  const limit = Math.min(sounds.length, normalizeSoundCloudMaxIndex(maxIndex));
+  for (let index = 0; index < limit; index += 1) {
+    const sound = sounds[index];
+    if (!sound || typeof sound !== 'object') continue;
+    if (Number(sound.id) !== numericId) continue;
+    if (!isHydratedSoundCloudWidgetTrack(sound)) return -1;
+    if (sound.policy === 'BLOCK' || sound.streamable === false || sound.playable === false) return -1;
+    return index;
+  }
+  return -1;
+}
+
+/**
+ * Find the index of targetTrackId in widget.getSounds() when it is present as a
+ * not-yet-hydrated stub (SoundCloud initially returns full metadata for only
+ * the first 5 playlist entries at READY and lazily hydrates tracks beyond that).
+ */
+export function findSoundCloudPlaylistStubIndex(sounds, targetTrackId, { maxIndex = 500 } = {}) {
+  if (!Array.isArray(sounds) || sounds.length === 0) return -1;
+  const numericId = Number(targetTrackId);
+  if (!Number.isFinite(numericId) || numericId <= 0) return -1;
+  const limit = Math.min(sounds.length, normalizeSoundCloudMaxIndex(maxIndex));
+  for (let index = 0; index < limit; index += 1) {
+    const sound = sounds[index];
+    if (!sound || typeof sound !== 'object') continue;
+    if (Number(sound.id) !== numericId) continue;
+    if (sound.policy === 'BLOCK' || sound.streamable === false || sound.playable === false) return -1;
+    return isHydratedSoundCloudWidgetTrack(sound) ? -1 : index;
+  }
+  return -1;
+}
+
+/**
+ * Return true when targetTrackId exists in widget.getSounds() as a not-yet-
+ * hydrated stub (SoundCloud initially returns full metadata for only the first
+ * 5 playlist entries at READY and batch-hydrates the rest asynchronously).
+ */
+export function hasSoundCloudPlaylistTrackStub(sounds, targetTrackId, { maxIndex = 500 } = {}) {
+  return findSoundCloudPlaylistStubIndex(sounds, targetTrackId, { maxIndex }) >= 0;
+}

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createHlsAudioLoader } from '../public/js/hls-audio.js';
+import { chooseHlsPlaybackStrategy, createHlsAudioLoader, resolveMseMime } from '../public/js/hls-audio.js';
 
 type Range = [number, number];
 
@@ -537,6 +537,180 @@ describe('HLS MSE audio loader hardening (P8 + P9)', () => {
           // Short 0.3s tail segment (seg 2) MUST actually be fetched and appended before endOfStream!
           expect(fetched).toContain('/seg/1');
           expect(fetched).toContain('/seg/2');
+          expect(env.getEndOfStreamCalls()).toBe(1);
+        } finally {
+          loader.destroy();
+        }
+      },
+    );
+  });
+
+  test('chooseHlsPlaybackStrategy prefers MSE over Chromium native HLS and preserves iOS Safari / Firefox fallbacks', async () => {
+    const resolvedMp4 = {
+      hlsUrl: '/api/media/hls/abc.m3u8',
+      manifestUrl: '/api/media/hls/abc.json',
+      audioUrl: null,
+      mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+    };
+    const resolvedMp3 = {
+      hlsUrl: '/api/media/hls/mp3.m3u8',
+      manifestUrl: '/api/media/hls/mp3.json',
+      audioUrl: '/api/media/hls/mp3.mp3',
+      mimeType: 'audio/mpeg',
+    };
+    const resolvedWav = {
+      hlsUrl: '/api/media/hls/wav.m3u8',
+      manifestUrl: '/api/media/hls/wav.json',
+      audioUrl: null,
+      mimeType: 'audio/wav',
+    };
+
+    const chromiumAudio = {
+      canPlayType(mime: string) {
+        return mime.includes('mpegurl') ? 'maybe' : '';
+      },
+    };
+    const firefoxAudio = {
+      canPlayType() {
+        return '';
+      },
+    };
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    try {
+      // Chromium Android: canPlayNativeHls === true AND MSE supports mp4 & mpeg -> MUST choose MSE!
+      g.window = {
+        MediaSource: {
+          isTypeSupported: (mime: string) => mime.includes('audio/mp4') || mime.includes('audio/mpeg'),
+        },
+      };
+      expect(chooseHlsPlaybackStrategy(chromiumAudio, resolvedMp4)).toBe('mse');
+      expect(chooseHlsPlaybackStrategy(chromiumAudio, resolvedMp3)).toBe('mse');
+      // Explicit non-MP4/MPEG MIME (e.g. fixture audio/wav) must NOT falsely match audio/mp4 MSE.
+      expect(resolveMseMime('audio/wav')).toBe('');
+      expect(chooseHlsPlaybackStrategy(chromiumAudio, resolvedWav)).toBe('native');
+
+      // iOS Safari: no window.MediaSource, native .m3u8 supported -> falls back to native.
+      g.window = {};
+      expect(chooseHlsPlaybackStrategy(chromiumAudio, resolvedMp4)).toBe('native');
+      expect(chooseHlsPlaybackStrategy(chromiumAudio, resolvedMp3)).toBe('native');
+
+      // Firefox: MSE supports audio/mp4 but NOT audio/mpeg, no native HLS -> mp4 uses MSE, mp3 uses progressive concat.
+      g.window = {
+        MediaSource: {
+          isTypeSupported: (mime: string) => mime.includes('audio/mp4'),
+        },
+      };
+      expect(chooseHlsPlaybackStrategy(firefoxAudio, resolvedMp4)).toBe('mse');
+      expect(chooseHlsPlaybackStrategy(firefoxAudio, resolvedMp3)).toBe('progressive');
+      expect(chooseHlsPlaybackStrategy(firefoxAudio, resolvedWav)).toBe('none');
+    } finally {
+      if (prevWindow === undefined) delete g.window;
+      else g.window = prevWindow;
+    }
+  });
+
+  test('consumes prefetched init and initial segment ArrayBuffers without refetching them over HTTP', async () => {
+    const manifest = {
+      mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+      duration: 20,
+      initUrl: '/init.mp4',
+      segments: [
+        { url: '/seg/0', start: 0, duration: 10 },
+        { url: '/seg/1', start: 10, duration: 10 },
+      ],
+    };
+    const env = makeFakeEnv();
+    const fetchedUrls: string[] = [];
+    let readyDuration = 0;
+
+    const prefetchedBuffers = new Map<string, ArrayBuffer>([
+      ['/init.mp4', new ArrayBuffer(0)],
+      ['/seg/0', makeSegmentBytes(0, 10)],
+    ]);
+
+    await withMockBrowserGlobals(
+      env.FakeMediaSource,
+      (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        fetchedUrls.push(url);
+        if (url === '/seg/1') return new Response(makeSegmentBytes(10, 20), { status: 200 });
+        throw new Error(`unexpected fetch: ${url}`);
+      }) as typeof fetch,
+      async () => {
+        const loader = createHlsAudioLoader(env.audio as unknown as HTMLAudioElement, '/manifest.json', {
+          startTime: 0,
+          prefetchedManifest: manifest,
+          prefetchedBuffers,
+          onReady: (dur) => {
+            readyDuration = dur;
+          },
+          retryDelays: [5],
+        });
+        try {
+          await new Promise((r) => setTimeout(r, 40));
+          expect(readyDuration).toBe(20);
+          // Only /seg/1 should hit HTTP; /init.mp4 and /seg/0 came from prefetchedBuffers.
+          expect(fetchedUrls).toEqual(['/seg/1']);
+          // Consumed entries are freed from the Map immediately.
+          expect(prefetchedBuffers.size).toBe(0);
+          expect(env.getEndOfStreamCalls()).toBe(1);
+        } finally {
+          loader.destroy();
+        }
+      },
+    );
+  });
+
+  test('awaits in-flight prefetched Promise buffers without duplicate fetches and falls back if a prefetch Promise resolves null', async () => {
+    const manifest = {
+      mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+      duration: 20,
+      initUrl: '/init.mp4',
+      segments: [
+        { url: '/seg/0', start: 0, duration: 10 },
+        { url: '/seg/1', start: 10, duration: 10 },
+      ],
+    };
+    const env = makeFakeEnv();
+    const fetchedUrls: string[] = [];
+    let readyDuration = 0;
+
+    let resolveInit: ((b: ArrayBuffer | null) => void) | null = null;
+    const prefetchedBuffers = new Map<string, ArrayBuffer | Promise<ArrayBuffer | null>>([
+      ['/init.mp4', new Promise<ArrayBuffer | null>((r) => { resolveInit = r; })],
+      // Failed prefetch Promise resolves null -> loader must fall back to HTTP fetch!
+      ['/seg/0', Promise.resolve(null)],
+    ]);
+
+    await withMockBrowserGlobals(
+      env.FakeMediaSource,
+      (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        fetchedUrls.push(url);
+        if (url === '/seg/0') return new Response(makeSegmentBytes(0, 10), { status: 200 });
+        if (url === '/seg/1') return new Response(makeSegmentBytes(10, 20), { status: 200 });
+        throw new Error(`unexpected fetch: ${url}`);
+      }) as typeof fetch,
+      async () => {
+        const loader = createHlsAudioLoader(env.audio as unknown as HTMLAudioElement, '/manifest.json', {
+          startTime: 0,
+          prefetchedManifest: manifest,
+          prefetchedBuffers,
+          onReady: (dur) => {
+            readyDuration = dur;
+          },
+          retryDelays: [5],
+        });
+        try {
+          await new Promise((r) => setTimeout(r, 15));
+          resolveInit?.(new ArrayBuffer(0));
+          await new Promise((r) => setTimeout(r, 40));
+          expect(readyDuration).toBe(20);
+          // /init.mp4 came from the in-flight Promise (no duplicate HTTP fetch); /seg/0 fell back to HTTP cleanly.
+          expect(fetchedUrls).toEqual(['/seg/0', '/seg/1']);
+          expect(prefetchedBuffers.size).toBe(0);
           expect(env.getEndOfStreamCalls()).toBe(1);
         } finally {
           loader.destroy();

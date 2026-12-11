@@ -18,14 +18,16 @@ export function canPlayNativeHls(audio) {
 
 export function resolveMseMime(mimeType) {
   if (typeof window.MediaSource === 'undefined') return '';
+  const raw = String(mimeType || '').trim();
+  const lower = raw.toLowerCase();
   const candidates = [];
-  if (mimeType) candidates.push(mimeType);
-  if (String(mimeType || '').includes('audio/mp4')) {
-    candidates.push('audio/mp4; codecs="mp4a.40.2"', 'audio/mp4');
-  } else if (String(mimeType || '').includes('audio/mpeg')) {
-    candidates.push('audio/mpeg');
-  } else {
+  if (raw) candidates.push(raw);
+  if (!lower) {
     candidates.push('audio/mp4; codecs="mp4a.40.2"', 'audio/mp4', 'audio/mpeg');
+  } else if (lower.includes('audio/mp4')) {
+    candidates.push('audio/mp4; codecs="mp4a.40.2"', 'audio/mp4');
+  } else if (lower.includes('audio/mpeg')) {
+    candidates.push('audio/mpeg');
   }
   for (const candidate of candidates) {
     try {
@@ -35,6 +37,31 @@ export function resolveMseMime(mimeType) {
     }
   }
   return '';
+}
+
+/**
+ * Choose how to play a proxied VOD HLS stream.
+ *
+ * Prefer MSE (createHlsAudioLoader) whenever MediaSource supports the stream's
+ * MIME type, even on Chromium builds whose <audio>.canPlayType() reports native
+ * HLS support (ENABLE_HLS_DEMUXER). Chromium's built-in HLS demuxer caps
+ * lookahead at ~10s and stalls across locked-screen background throttling,
+ * whereas our MSE loader prefetches manifests + initial bytes and buffers up to
+ * ~8 minutes ahead. Browsers without MSE for the stream (notably iOS Safari)
+ * fall back to native .m3u8, and others fall back to progressive audioUrl.
+ */
+export function chooseHlsPlaybackStrategy(audio, resolved) {
+  if (!resolved) return 'none';
+  if (resolved.manifestUrl && resolveMseMime(resolved.mimeType)) {
+    return 'mse';
+  }
+  if (canPlayNativeHls(audio) && resolved.hlsUrl) {
+    return 'native';
+  }
+  if (resolved.audioUrl) {
+    return 'progressive';
+  }
+  return 'none';
 }
 
 function segmentIndexForTime(segments, seconds) {
@@ -128,6 +155,7 @@ function waitForUpdateEnd(sb) {
  * @param {{
  *   startTime?: number,
  *   prefetchedManifest?: any,
+ *   prefetchedBuffers?: Map<string, ArrayBuffer | Promise<ArrayBuffer | null>> | Record<string, ArrayBuffer | Promise<ArrayBuffer | null>> | null,
  *   onSourceAttached?: () => void,
  *   onReady?: (duration: number) => void,
  *   onError?: (reason: unknown) => void,
@@ -142,6 +170,7 @@ export function createHlsAudioLoader(
   {
     startTime = 0,
     prefetchedManifest = null,
+    prefetchedBuffers = null,
     onSourceAttached,
     onReady,
     onError,
@@ -274,6 +303,40 @@ export function createHlsAudioLoader(
     return fetchWithRetry(url, signal, { timeoutMs: segmentTimeoutMs, parseAs: 'arrayBuffer' });
   }
 
+  async function takePrefetchedBuffer(url, signal) {
+    if (!url || !prefetchedBuffers) return null;
+    let entry = null;
+    if (typeof prefetchedBuffers.get === 'function') {
+      if (!prefetchedBuffers.has(url)) return null;
+      entry = prefetchedBuffers.get(url) ?? null;
+      prefetchedBuffers.delete(url);
+    } else if (Object.prototype.hasOwnProperty.call(prefetchedBuffers, url)) {
+      entry = prefetchedBuffers[url];
+      delete prefetchedBuffers[url];
+    }
+    if (entry instanceof ArrayBuffer) return entry;
+    if (entry && typeof entry.then === 'function') {
+      if (destroyed || signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      return await new Promise((resolve, reject) => {
+        const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+        signal?.addEventListener('abort', onAbort, { once: true });
+        entry.then(
+          (val) => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve(val instanceof ArrayBuffer ? val : null);
+          },
+          () => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve(null);
+          },
+        );
+      });
+    }
+    return null;
+  }
+
   function reconcileLoadedWithBuffered() {
     if (!sourceBuffer || !manifest) return;
     for (const index of [...loaded]) {
@@ -368,7 +431,9 @@ export function createHlsAudioLoader(
     const seg = manifest.segments[index];
     activeFetchIndex = index;
     try {
-      const data = await fetchArrayBuffer(seg.url, signal);
+      const prefetched = await takePrefetchedBuffer(seg.url, signal);
+      if (destroyed || signal.aborted) return false;
+      const data = prefetched !== null ? prefetched : await fetchArrayBuffer(seg.url, signal);
       if (destroyed || signal.aborted) return false;
       // Raw MPEG audio segments lack container timestamps; set timestampOffset
       // whenever starting/seeking (lastAppendedIndex === -1) or appending
@@ -440,7 +505,11 @@ export function createHlsAudioLoader(
         if (manifest.initUrl && !initLoaded) {
           activeFetchIndex = nextCursor;
           try {
-            const initData = await fetchArrayBuffer(manifest.initUrl, signal);
+            const prefetchedInit = await takePrefetchedBuffer(manifest.initUrl, signal);
+            if (destroyed || signal.aborted) break;
+            const initData = prefetchedInit !== null
+              ? prefetchedInit
+              : await fetchArrayBuffer(manifest.initUrl, signal);
             if (destroyed || signal.aborted) break;
             // Keep activeFetchIndex set across appendData(initData) because
             // appending the init segment fires loadedmetadata -> audio.currentTime

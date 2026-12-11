@@ -1324,6 +1324,7 @@ function buildSoundCloudEmbedUrl(apiUrl) {
   url.searchParams.set('show_user', 'true');
   url.searchParams.set('show_reposts', 'false');
   url.searchParams.set('show_teaser', 'false');
+  url.searchParams.set('show_media_metadata', 'false');
   url.searchParams.set('color', '#f5a9b8');
   return url.href;
 }
@@ -1496,8 +1497,13 @@ export async function fetchSoundCloudPlaylistApi(
 
   const tracks = [];
   const seenSources = new Set();
+  const playlistApiUrl = `https://api.soundcloud.com/playlists/${playlistId}`;
+  const playlistEmbeddable = !secretToken
+    && playlist.sharing !== 'private'
+    && (!playlist.embeddable_by || playlist.embeddable_by === 'all');
 
-  for (const entry of rawTracks) {
+  for (let rawIndex = 0; rawIndex < rawTracks.length; rawIndex += 1) {
+    const entry = rawTracks[rawIndex];
     const id = String(entry?.id ?? '');
     if (!SOUNDCLOUD_ID_RE.test(id)) continue;
     const full = hydratedById.get(id) || entry;
@@ -1532,6 +1538,9 @@ export async function fetchSoundCloudPlaylistApi(
       title: cleanMetaText(full.title, 200) || 'SoundCloud track',
       author: cleanMetaText(full.user?.username || full.user?.full_name, 120),
       thumbnail: safeArtworkUrl(rawArtwork),
+      ...(playlistEmbeddable && embeddable
+        ? { playlistId: playlistApiUrl, playlistIndex: rawIndex }
+        : {}),
     });
   }
 

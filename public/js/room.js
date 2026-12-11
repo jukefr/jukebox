@@ -14,18 +14,26 @@ import {
   userId,
 } from './lib.js';
 import { fill, formatNumber, plural, t } from './i18n.js';
-import { canPlayNativeHls, createHlsAudioLoader, resolveMseMime } from './hls-audio.js';
+import { chooseHlsPlaybackStrategy, createHlsAudioLoader } from './hls-audio.js';
 import {
   canPlayProgressiveMime,
+  classifySoundCloudPause,
+  computeTrackStartPosition,
+  findSoundCloudPlaylistSkipIndex,
+  findSoundCloudPlaylistStubIndex,
+  hasSoundCloudPlaylistTrackStub,
   isPrematureTrackEnd,
+  isSoundCloudSyntheticPlay,
   reconcileSoundCloudPosition,
   shouldFallbackToIframeWhileHidden,
   shouldIgnoreIframeEnd,
   shouldMuteOnPlayBlocked,
   shouldRecoverNativeEnd,
   shouldSkipOnIframeError,
+  shouldUseSoundCloudPlaylistWidget,
   updateClockOffset,
 } from './playback-guards.js';
+import { createAudioKeepaliveController, shouldHoldAudioKeepalive } from './audio-keepalive.js';
 import { createWakeLockController, shouldHoldWakeLock } from './wake-lock.js';
 import { extractMediaUrl, extractMediaUrlFromClipboard } from './link-parser.js';
 
@@ -61,6 +69,7 @@ const els = {
   playerFrame: $('#player-frame'),
   playerMount: $('#youtube-player'),
   nativeAudio: $('#native-audio'),
+  keepaliveAudio: $('#keepalive-audio'),
   nativeVideo: $('#native-video'),
   pipVideo: $('#pip-video'),
   playerPlaceholder: $('#player-placeholder'),
@@ -207,6 +216,24 @@ let scHiddenResumeEpoch = 0;
 let scUnlockResumeEpoch = 0;
 let scPlaybackConfirmed = false;
 let scUserPauseRequested = false;
+let scLoadedPlaylistId = '';
+let scPlaylistSounds = null;
+let scExpectedSoundId = 0;
+let scCurrentPlaylistIndex = -1;
+let scPendingSkipIndex = null;
+let scPendingSkipSeek = null;
+const scPlayedPlaylistIndices = new Set();
+let scHydrateTimer = null;
+let scPlaylistRefreshTimer = null;
+let scHasRealProgress = false;
+let scAwaitingRealProgress = false;
+let scPlayStartedAt = 0;
+let scLastProgressAt = 0;
+let scLastProgressPos = -1;
+let scLoadStartedAt = 0;
+let scLoadStartedWhileHidden = false;
+let scHiddenStallNudgeEpoch = 0;
+let scStallRecoveryCount = 0;
 let ytPendingStart = null;
 let ytLoadTimer = null;
 let ytSwitchTimer = null;
@@ -230,6 +257,7 @@ let nativeHlsLoader = null;
 let nativePendingSeek = null;
 let nativeSyncingVideoCount = 0;
 let nativeUsingFallback = false;
+let nativeLoading = false;
 let nativeLastGoodTime = 0;
 let nativeLastProgressAt = 0;
 let nativeLastProgressTime = -1;
@@ -260,6 +288,7 @@ let endedRetryCount = 0;
 let pipPauseTimer = null;
 let pipExitingUntil = 0;
 const nativeResolveCache = new Map();
+const nativeResolveInFlight = new Map();
 
 // 10ms silent 8kHz mono 16-bit PCM WAV used to prime #native-audio inside
 // a user gesture on iOS Safari before async socket/resolve calls settle.
@@ -325,6 +354,10 @@ const wakeLock = createWakeLockController({
   onChange: () => {
     updateAwakeButton();
   },
+});
+
+const audioKeepalive = createAudioKeepaliveController({
+  audio: els.keepaliveAudio,
 });
 
 let suppressSyncUntil = 0;
@@ -413,6 +446,7 @@ function markUserGesture({ retryWakeLock = true, primeAudio = true } = {}) {
     pendingAudible = true;
   }
   if (primeAudio) primeNativeAudio();
+  audioKeepalive.onUserGesture();
   if (retryWakeLock) wakeLock.onUserGesture();
 }
 
@@ -443,7 +477,35 @@ function updateAwakeButton() {
   els.awakeBtn.setAttribute('aria-label', label);
 }
 
-function syncWakeLock({ fromGesture = false } = {}) {
+function isHiddenNativeRecoveryActive() {
+  return Boolean(
+    document.hidden
+    && room?.playback?.playing
+    && !(isHost() && hostExplicitPause)
+    && (isHost() || !guestLocalPause)
+    && (
+      nativeRecoveryTimer
+      || nativeBackgroundRetryTimer
+      || pendingNativeRetryOnVisible
+      || nativeAbortRetryTimer
+      || (isNativeMedia() && nativeLoading)
+    ),
+  );
+}
+
+function isKeepaliveTransitionActive() {
+  if (!room?.playback?.playing) return false;
+  if (isHost() && hostExplicitPause) return false;
+  if (!isHost() && guestLocalPause) return false;
+  if (isHiddenNativeRecoveryActive()) return true;
+  if (isSoundCloudMedia() && !scEnded && scHydrateTimer) return true;
+  if (isSoundCloudMedia() && scReady && !scEnded && (scAwaitingRealProgress || Boolean(scResumeTimer))) {
+    return true;
+  }
+  return false;
+}
+
+function syncWakeLock({ fromGesture = false, transitioning = false, trackEnded = null } = {}) {
   const hasTrack = Boolean(room?.nowPlaying);
   const optimistic = optimisticPlayUntil > Date.now();
   const isPlaying = !hostExplicitPause && (optimistic || (playerReady ? mediaPlaying() : false));
@@ -456,7 +518,9 @@ function syncWakeLock({ fromGesture = false } = {}) {
       || (playerReady && hasStarted && !isPlaying && state === 2 && !nativeRecoveryTimer)
     ),
   );
-  const trackEnded = Boolean(playerReady && !isPlaying && state === 0 && !nativeRecoveryTimer);
+  const ended = trackEnded !== null
+    ? Boolean(trackEnded)
+    : Boolean(playerReady && !isPlaying && state === 0 && !nativeRecoveryTimer);
   const canAdvance = Boolean(
     connected
     && (room?.queue?.length || 0) > 0
@@ -471,12 +535,49 @@ function syncWakeLock({ fromGesture = false } = {}) {
     isHost: host,
     hostLocalPause,
     guestLocalPause,
-    trackEnded,
+    trackEnded: ended,
     canAdvance,
     hidden: document.hidden,
   });
   wakeLock.sync(shouldHold, { fromGesture });
   updateAwakeButton();
+  syncAudioKeepalive({ fromGesture, transitioning, trackEnded });
+}
+
+function syncAudioKeepalive({ fromGesture = false, transitioning = false, trackEnded = null } = {}) {
+  const hasTrack = Boolean(room?.nowPlaying);
+  const optimistic = optimisticPlayUntil > Date.now();
+  const playing = !hostExplicitPause && (optimistic || (playerReady ? mediaPlaying() : false));
+  const host = isHost();
+  const state = playerReady ? mediaState() : -1;
+  const ended = trackEnded !== null
+    ? Boolean(trackEnded)
+    : Boolean(playerReady && !playing && state === 0 && !nativeRecoveryTimer);
+  const canAdvance = Boolean(
+    (room?.queue?.length || 0) > 0
+    && (host || (room?.participants || []).some((p) => p.isHost)),
+  );
+  const effectiveTransitioning = Boolean(transitioning || (!ended && isKeepaliveTransitionActive()));
+  const shouldHold = shouldHoldAudioKeepalive({
+    testMode: TEST_MODE,
+    joined,
+    hasTrack,
+    roomPlaying: Boolean(room?.playback?.playing),
+    isPlaying: playing,
+    transitioning: effectiveTransitioning,
+    isHost: host,
+    hostExplicitPause,
+    hostInterruptedPause,
+    guestLocalPause,
+    wantAudible: wantAudible(),
+    autoMuted,
+    trackEnded: ended,
+    canAdvance,
+    keepaliveActive: audioKeepalive.isActive() || audioKeepalive.isStarting(),
+    hasStarted,
+    hasUserGesture,
+  });
+  audioKeepalive.sync(shouldHold, { fromGesture });
 }
 
 let clockState = { synced: false, offset: 0, outlierCount: 0, outlierAnchor: 0 };
@@ -719,7 +820,7 @@ function setSoundCloudPosition(value, force = false) {
   const res = reconcileSoundCloudPosition({
     next: value,
     force,
-    playing: scPlaying,
+    playing: scPlaying && !scAwaitingRealProgress,
     lastPosition: scPosition,
     lastPositionAt: scPositionAt,
     now,
@@ -745,7 +846,7 @@ function mediaTime() {
     return Number.isFinite(current) ? current : 0;
   }
   if (isSoundCloudMedia()) {
-    if (!scPlaying) return scPosition || 0;
+    if (!scPlaying || scAwaitingRealProgress) return scPosition || 0;
     return Math.max(0, scPosition + (performance.now() - scPositionAt) / 1000);
   }
   if (!playerReady || !player) return 0;
@@ -775,7 +876,7 @@ function mediaPlaying() {
   if (isNativeMedia()) {
     return Boolean(els.nativeAudio && !els.nativeAudio.paused && !els.nativeAudio.ended);
   }
-  if (isSoundCloudMedia()) return scPlaying;
+  if (isSoundCloudMedia()) return Boolean(scPlaying && !scAwaitingRealProgress);
   if (!playerReady || !player) return false;
   try {
     return player.getPlayerState() === 1;
@@ -791,7 +892,10 @@ function mediaState() {
     if (!els.nativeAudio.paused) return 1;
     return hasStarted ? 2 : -1;
   }
-  if (isSoundCloudMedia()) return scPlaying ? 1 : (scEnded ? 0 : (hasStarted ? 2 : -1));
+  if (isSoundCloudMedia()) {
+    if (scPlaying && !scAwaitingRealProgress) return 1;
+    return scEnded ? 0 : (hasStarted ? 2 : -1);
+  }
   if (!playerReady || !player) return -1;
   try {
     return player.getPlayerState();
@@ -859,6 +963,7 @@ function mediaSetMuted(muted) {
     }
     updateVolumeControl();
     updatePlayerChrome();
+    syncAudioKeepalive({ fromGesture: !value });
     return;
   }
 
@@ -873,6 +978,7 @@ function mediaSetMuted(muted) {
     }
     updateVolumeControl();
     updatePlayerChrome();
+    syncAudioKeepalive({ fromGesture: !value });
     return;
   }
 
@@ -880,6 +986,7 @@ function mediaSetMuted(muted) {
   applyYouTubeMute(value, { setVolume: !value });
   updateVolumeControl();
   updatePlayerChrome();
+  syncAudioKeepalive({ fromGesture: !value });
 }
 
 function mediaSetVolume(level) {
@@ -899,6 +1006,7 @@ function mediaSetVolume(level) {
     }
     updateVolumeControl();
     updatePlayerChrome();
+    syncAudioKeepalive({ fromGesture: mediaVolume > 0 });
     return;
   }
 
@@ -913,6 +1021,7 @@ function mediaSetVolume(level) {
     }
     updateVolumeControl();
     updatePlayerChrome();
+    syncAudioKeepalive({ fromGesture: mediaVolume > 0 });
     return;
   }
 
@@ -925,6 +1034,7 @@ function mediaSetVolume(level) {
   applyYouTubeMute(mediaVolume <= 0);
   updateVolumeControl();
   updatePlayerChrome();
+  syncAudioKeepalive({ fromGesture: mediaVolume > 0 });
 }
 
 function clearNativeAbortRetryTimer() {
@@ -1020,8 +1130,25 @@ function mediaPlay() {
   }
   if (isSoundCloudMedia()) {
     if (scReady && scWidget) {
+      if (!scHasRealProgress) {
+        scAwaitingRealProgress = true;
+        scPlayStartedAt = Date.now();
+        scLastProgressAt = Date.now();
+        if (scLastProgressPos < 0) scLastProgressPos = scPosition;
+      }
       try {
-        scWidget.play();
+        if (scPendingSkipIndex !== null && typeof scWidget.skip === 'function') {
+          const targetIdx = scPendingSkipIndex;
+          scPendingSkipIndex = null;
+          scPlayedPlaylistIndices.add(targetIdx);
+          scWidget.skip(targetIdx);
+          querySoundCloudMetadata(scWidget);
+        } else {
+          if (scLoadedPlaylistId && scCurrentPlaylistIndex >= 0) {
+            scPlayedPlaylistIndices.add(scCurrentPlaylistIndex);
+          }
+          scWidget.play();
+        }
       } catch {
         // Ignore; the play prompt stays available.
       }
@@ -1095,6 +1222,13 @@ function mediaSeek(seconds) {
     scEnded = false;
     setSoundCloudPosition(value, true);
     scStartPosition = Math.min(scStartPosition, value);
+    scLastProgressPos = value;
+    scLastProgressAt = Date.now();
+    if (scPendingSkipIndex !== null) {
+      scPendingSkipSeek = value;
+      updateProgress();
+      return;
+    }
     try {
       scWidget.seekTo(Math.round(value * 1000));
     } catch {
@@ -3143,6 +3277,20 @@ function clearScPostUnlockTimer() {
   }
 }
 
+function clearScHydrateTimer() {
+  if (scHydrateTimer) {
+    clearTimeout(scHydrateTimer);
+    scHydrateTimer = null;
+  }
+}
+
+function clearScPlaylistRefreshTimer() {
+  if (scPlaylistRefreshTimer) {
+    clearTimeout(scPlaylistRefreshTimer);
+    scPlaylistRefreshTimer = null;
+  }
+}
+
 function clearYouTubeTimers() {
   if (ytLoadTimer) {
     clearTimeout(ytLoadTimer);
@@ -3232,6 +3380,7 @@ function parkSoundCloudIframe() {
   clearScPauseReportTimer();
   clearScResumeTimer();
   clearScPostUnlockTimer();
+  clearScHydrateTimer();
   scLoadToken += 1;
   if (scWidget && (scPlaying || (scReady && !scEnded))) {
     try {
@@ -3247,13 +3396,28 @@ function parkSoundCloudIframe() {
   scStartPosition = 0;
   scPlaybackConfirmed = false;
   scUserPauseRequested = false;
+  scHasRealProgress = false;
+  scAwaitingRealProgress = false;
+  scPlayStartedAt = 0;
+  scLastProgressAt = 0;
+  scLastProgressPos = -1;
+  scLoadStartedAt = 0;
+  scLoadStartedWhileHidden = false;
+  scPendingSkipIndex = null;
+  scPendingSkipSeek = null;
+  scExpectedSoundId = 0;
   currentSoundCloudKey = null;
 }
 
 function teardownSoundCloudIframe() {
+  clearScPlaylistRefreshTimer();
   parkSoundCloudIframe();
   scWidget = null;
   scWidgetInitialized = false;
+  scLoadedPlaylistId = '';
+  scPlaylistSounds = null;
+  scCurrentPlaylistIndex = -1;
+  scPlayedPlaylistIndices.clear();
   els.soundCloudHost.replaceChildren();
 }
 
@@ -3328,9 +3492,13 @@ async function resolveTrackMedia(item, { forceRefresh = false, audioOnly = false
   if (!params) return { ok: false, fallback: 'iframe' };
 
   const key = mediaKeyFor(item);
+  const flightKey = `${key}:${audioOnly ? 1 : 0}`;
   if (!forceRefresh) {
     const cached = getCachedResolvedMedia(item, { audioOnly });
     if (cached) return cached;
+    const inFlight = nativeResolveInFlight.get(flightKey)
+      || (audioOnly ? nativeResolveInFlight.get(`${key}:0`) : null);
+    if (inFlight) return inFlight;
   } else {
     nativeResolveCache.delete(key);
   }
@@ -3339,76 +3507,160 @@ async function resolveTrackMedia(item, { forceRefresh = false, audioOnly = false
   const audioOnlyParam = audioOnly ? '&audioOnly=1' : '';
   const query = `provider=${encodeURIComponent(params.provider)}&id=${encodeURIComponent(params.id)}${refresh}${audioOnlyParam}`;
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12_000);
-    try {
-      const response = await fetch(`/api/media/resolve?${query}`, {
-        headers: { accept: 'application/json' },
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      if (!response.ok) {
-        if (response.status >= 500 && attempt === 0) {
+  const job = (async () => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12_000);
+      try {
+        const response = await fetch(`/api/media/resolve?${query}`, {
+          headers: { accept: 'application/json' },
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (!response.ok) {
+          if (response.status >= 500 && attempt === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 450));
+            continue;
+          }
+          return { ok: false, fallback: 'iframe', reason: `http-${response.status}` };
+        }
+        const data = await response.json();
+        const cacheableIframeOnly = Boolean(
+          data
+          && !data.ok
+          && (data.reason === 'no-transcoding' || data.reason === 'live'),
+        );
+        if (data?.ok || cacheableIframeOnly) {
+          nativeResolveCache.set(key, {
+            data,
+            audioOnly: Boolean(audioOnly && !data?.videoUrl),
+            expiresAt: Date.now() + (data.ok ? 20 : 15) * 60_000,
+          });
+          while (nativeResolveCache.size > 16) {
+            const oldest = nativeResolveCache.keys().next().value;
+            if (oldest === undefined) break;
+            nativeResolveCache.delete(oldest);
+          }
+        }
+        return data;
+      } catch {
+        clearTimeout(timer);
+        if (attempt === 0) {
           await new Promise((resolve) => setTimeout(resolve, 450));
           continue;
         }
-        return { ok: false, fallback: 'iframe', reason: `http-${response.status}` };
+        return { ok: false, fallback: 'iframe', reason: 'network-error' };
       }
-      const data = await response.json();
-      const cacheableIframeOnly = Boolean(
-        data
-        && !data.ok
-        && (data.reason === 'no-transcoding' || data.reason === 'live'),
-      );
-      if (data?.ok || cacheableIframeOnly) {
-        nativeResolveCache.set(key, {
-          data,
-          audioOnly: Boolean(audioOnly && !data?.videoUrl),
-          expiresAt: Date.now() + (data.ok ? 20 : 15) * 60_000,
-        });
-        while (nativeResolveCache.size > 16) {
-          const oldest = nativeResolveCache.keys().next().value;
-          if (oldest === undefined) break;
-          nativeResolveCache.delete(oldest);
-        }
-      }
-      return data;
-    } catch {
-      clearTimeout(timer);
-      if (attempt === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 450));
-        continue;
-      }
-      return { ok: false, fallback: 'iframe', reason: 'network-error' };
+    }
+    return { ok: false, fallback: 'iframe', reason: 'network-error' };
+  })();
+
+  if (!forceRefresh) {
+    nativeResolveInFlight.set(flightKey, job);
+  }
+  try {
+    return await job;
+  } finally {
+    if (nativeResolveInFlight.get(flightKey) === job) {
+      nativeResolveInFlight.delete(flightKey);
     }
   }
-  return { ok: false, fallback: 'iframe', reason: 'network-error' };
+}
+
+function prunePrefetchedHlsBuffers(keepKey, activeKey = mediaKeyFor(room?.nowPlaying)) {
+  for (const [entryKey, cached] of nativeResolveCache) {
+    if (entryKey !== keepKey && entryKey !== activeKey && cached?.data?._prefetchedBuffers) {
+      cached.data._prefetchedBuffers = null;
+    }
+  }
 }
 
 function prefetchNextTrack() {
   if (TEST_MODE || !room?.queue?.length) return;
   const next = room.queue[0];
   if (!next) return;
-  const cached = getCachedResolvedMedia(next);
+  const nextKey = mediaKeyFor(next);
+  prunePrefetchedHlsBuffers(nextKey);
+  const wantAudioOnly = Boolean(document.hidden || miniMode);
+  const cached = getCachedResolvedMedia(next, { audioOnly: wantAudioOnly });
+
+  const warmHlsInitialBytes = (data, manifest) => {
+    if (
+      !manifest
+      || !Array.isArray(manifest.segments)
+      || manifest.segments.length === 0
+      || data._prefetchingBuffers
+      || mediaKeyFor(room?.queue?.[0]) !== nextKey
+    ) {
+      return;
+    }
+    const urls = [];
+    if (manifest.initUrl) urls.push(manifest.initUrl);
+    if (manifest.segments[0]?.url) urls.push(manifest.segments[0].url);
+    if (urls.length === 0) return;
+
+    const existing = data._prefetchedBuffers instanceof Map ? data._prefetchedBuffers : null;
+    if (existing && urls.every((u) => existing.has(u))) return;
+
+    data._prefetchingBuffers = true;
+    const buffers = existing || new Map();
+    data._prefetchedBuffers = buffers;
+    Promise.all(
+      urls.map((url) => {
+        if (buffers.has(url)) return Promise.resolve();
+        const fetchPromise = (async () => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 12_000);
+          try {
+            const resp = await fetch(url, { signal: controller.signal });
+            if (!resp.ok) return null;
+            const buf = await resp.arrayBuffer();
+            if (mediaKeyFor(room?.queue?.[0]) === nextKey || mediaKeyFor(room?.nowPlaying) === nextKey) {
+              if (buffers.get(url) === fetchPromise) {
+                buffers.set(url, buf);
+              }
+              return buf;
+            }
+            if (buffers.get(url) === fetchPromise) buffers.delete(url);
+            return null;
+          } catch {
+            if (buffers.get(url) === fetchPromise) buffers.delete(url);
+            return null;
+          } finally {
+            clearTimeout(timer);
+          }
+        })();
+        buffers.set(url, fetchPromise);
+        return fetchPromise;
+      }),
+    )
+      .catch(() => {})
+      .finally(() => {
+        data._prefetchingBuffers = false;
+      });
+  };
+
   const prefetchHlsManifest = (data) => {
     if (
       !data?.ok
       || data.kind !== 'hls'
       || !data.manifestUrl
-      || data._prefetchedManifest
-      || data._prefetchingManifest
-      || canPlayNativeHls(els.nativeAudio)
-      || !resolveMseMime(data.mimeType)
+      || chooseHlsPlaybackStrategy(els.nativeAudio, data) !== 'mse'
     ) {
       return;
     }
+    if (data._prefetchedManifest) {
+      warmHlsInitialBytes(data, data._prefetchedManifest);
+      return;
+    }
+    if (data._prefetchingManifest) return;
     data._prefetchingManifest = true;
     fetch(data.manifestUrl, { headers: { accept: 'application/json' } })
       .then((resp) => (resp.ok ? resp.json() : null))
       .then((manifest) => {
         if (Array.isArray(manifest?.segments) && manifest.segments.length > 0) {
           data._prefetchedManifest = manifest;
+          warmHlsInitialBytes(data, manifest);
         }
       })
       .catch(() => {})
@@ -3420,14 +3672,21 @@ function prefetchNextTrack() {
     prefetchHlsManifest(cached);
     return;
   }
-  resolveTrackMedia(next)
+  resolveTrackMedia(next, { audioOnly: wantAudioOnly })
     .then((data) => prefetchHlsManifest(data))
     .catch(() => {});
 }
 
 async function fallbackToLegacyIframe(
   item,
-  { allowHidden = false, resumeAt = null, autoplay = false, isLive = false } = {},
+  {
+    allowHidden = false,
+    resumeAt = null,
+    autoplay = false,
+    isLive = false,
+    initialTarget = 0,
+    disableSoundCloudPlaylist = false,
+  } = {},
 ) {
   if (!joined || !room?.nowPlaying || mediaKeyFor(room.nowPlaying) !== mediaKeyFor(item)) return;
   const loadToken = nativeLoadToken;
@@ -3435,14 +3694,25 @@ async function fallbackToLegacyIframe(
   const keepSc = hasQueuedProvider('soundcloud');
   const keepYt = hasQueuedProvider('youtube');
 
-  if (document.hidden && !allowHidden) {
+  const parkHiddenNativeFallback = () => {
     teardownLegacyIframes({ preserveSoundCloud: keepSc, preserveYouTube: keepYt });
+    nativeLoading = false;
     pendingNativeRetryOnVisible = true;
     scheduleNativeBackgroundRetry(item, { resumeAt });
+    const holdRetry = Boolean(
+      (autoplay || room?.playback?.playing)
+      && !(isHost() && hostExplicitPause)
+      && (isHost() || !guestLocalPause),
+    );
     syncMediaSessionMetadata(item);
     syncMediaSessionHandlers();
-    syncMediaSessionPlaybackState();
+    syncMediaSessionPlaybackState({ transitioning: holdRetry });
+    syncWakeLock({ transitioning: holdRetry });
     updatePlayerChrome();
+  };
+
+  if (document.hidden && !allowHidden) {
+    parkHiddenNativeFallback();
     return;
   }
   clearNativeRecoveryTimer();
@@ -3451,6 +3721,7 @@ async function fallbackToLegacyIframe(
   clearNativePauseDeferTimer();
   clearNativeAbortRetryTimer();
   disposeNativeHls();
+  nativeLoading = false;
   nativeAudioBoundToken = 0;
   nativeAudioBoundItemId = '';
   nativeUsingFallback = true;
@@ -3497,11 +3768,21 @@ async function fallbackToLegacyIframe(
     }
     fallbackTargetKey = '';
     try {
-      reuseSoundCloudPlayer(scWidget, item, { resumeAt, autoplay });
+      reuseSoundCloudPlayer(scWidget, item, {
+        resumeAt,
+        autoplay,
+        initialTarget,
+        disablePlaylist: disableSoundCloudPlaylist,
+      });
     } catch {
       teardownSoundCloudIframe();
       try {
-        createSoundCloudPlayer(item, { resumeAt, autoplay });
+        createSoundCloudPlayer(item, {
+          resumeAt,
+          autoplay,
+          initialTarget,
+          disablePlaylist: disableSoundCloudPlaylist,
+        });
       } catch {
         toast(t('playerStartFailed'), { error: true });
       }
@@ -3559,9 +3840,21 @@ async function fallbackToLegacyIframe(
   fallbackTargetKey = '';
 
   if (!joined || !room?.nowPlaying || mediaKeyFor(room.nowPlaying) !== mediaKeyFor(item)) return;
+  if (document.hidden && !allowHidden) {
+    parkHiddenNativeFallback();
+    return;
+  }
   try {
-    if (provider === 'soundcloud') createSoundCloudPlayer(item, { resumeAt, autoplay });
-    else createYouTubePlayer({ resumeAt, autoplay, isLive });
+    if (provider === 'soundcloud') {
+      createSoundCloudPlayer(item, {
+        resumeAt,
+        autoplay,
+        initialTarget,
+        disablePlaylist: disableSoundCloudPlaylist,
+      });
+    } else {
+      createYouTubePlayer({ resumeAt, autoplay, isLive });
+    }
   } catch {
     toast(t('playerStartFailed'), { error: true });
   }
@@ -3607,9 +3900,15 @@ function scheduleNativeRecovery(item, { resumeAt = null, reason = 'media-error',
       // and recover immediately when returning to foreground or tapping Play.
       pendingNativeRetryOnVisible = true;
       scheduleNativeBackgroundRetry(item, { resumeAt: resolvedResume });
+      const holdRetry = Boolean(
+        room?.playback?.playing
+        && !(isHost() && hostExplicitPause)
+        && (isHost() || !guestLocalPause),
+      );
       syncMediaSessionMetadata(item);
       syncMediaSessionHandlers();
-      syncMediaSessionPlaybackState();
+      syncMediaSessionPlaybackState({ transitioning: holdRetry });
+      syncWakeLock({ transitioning: holdRetry });
       updatePlayerChrome();
       return;
     }
@@ -3637,11 +3936,26 @@ function scheduleNativeRecovery(item, { resumeAt = null, reason = 'media-error',
       preserveRecovery: true,
     });
   }, delay);
+  if (document.hidden) {
+    const holdRetry = Boolean(
+      room?.playback?.playing
+      && !(isHost() && hostExplicitPause)
+      && (isHost() || !guestLocalPause),
+    );
+    syncMediaSessionPlaybackState({ transitioning: holdRetry });
+    syncWakeLock({ transitioning: holdRetry });
+  }
 }
 
 async function loadNativeTrack(
   item,
-  { resumeAt = null, forceRefresh = false, preserveRecovery = false, forceRebuildIframe = false } = {},
+  {
+    resumeAt = null,
+    forceRefresh = false,
+    preserveRecovery = false,
+    forceRebuildIframe = false,
+    disableSoundCloudPlaylist = false,
+  } = {},
 ) {
   if (TEST_MODE || !item || !els.nativeAudio) return;
 
@@ -3700,6 +4014,7 @@ async function loadNativeTrack(
   nativeCurrentKey = key;
   fallbackTargetKey = '';
   nativeUsingFallback = false;
+  nativeLoading = Boolean(shouldPlay || room?.playback?.playing);
   nativeDurationHint = 0;
   nativeHasVideo = false;
   nativeVideoUrl = '';
@@ -3734,6 +4049,10 @@ async function loadNativeTrack(
     nativeLastRecoveryPosition = null;
     nativeStableSince = 0;
     nativeBackgroundRetryStep = 0;
+    if (!previousKey || previousKey !== key) {
+      scStallRecoveryCount = 0;
+      scHiddenStallNudgeEpoch = 0;
+    }
   }
 
   // Capture initial target position BEFORE async resolve so slow resolves on
@@ -3768,7 +4087,10 @@ async function loadNativeTrack(
     forceRefresh,
     audioOnly: wantAudioOnly,
   });
-  if (token !== nativeLoadToken || !joined || mediaKeyFor(room?.nowPlaying) !== key) return;
+  if (token !== nativeLoadToken || !joined || mediaKeyFor(room?.nowPlaying) !== key) {
+    if (token === nativeLoadToken) nativeLoading = false;
+    return;
+  }
 
   const hasExplicitResume = resumeAt !== null && resumeAt !== undefined && Number.isFinite(resumeAt) && resumeAt >= 0;
 
@@ -3785,9 +4107,16 @@ async function loadNativeTrack(
         resumeAt: hasExplicitResume ? resumeAt : (host ? nativeLastGoodTime : null),
         reason: 'resolve-error',
       });
+      nativeLoading = false;
+      const holdRetry = Boolean(
+        (shouldPlay || room?.playback?.playing)
+        && !(host && hostExplicitPause)
+        && (host || !guestLocalPause),
+      );
       syncMediaSessionMetadata(item);
       syncMediaSessionHandlers();
-      syncMediaSessionPlaybackState();
+      syncMediaSessionPlaybackState({ transitioning: holdRetry });
+      syncWakeLock({ transitioning: holdRetry });
       updatePlayerChrome();
       return;
     }
@@ -3796,6 +4125,8 @@ async function loadNativeTrack(
       resumeAt: hasExplicitResume ? resumeAt : null,
       autoplay: shouldPlay,
       isLive: resolved?.reason === 'live',
+      initialTarget,
+      disableSoundCloudPlaylist,
     });
     return;
   }
@@ -3810,16 +4141,13 @@ async function loadNativeTrack(
   }
 
   nativeDurationHint = Number(resolved.duration) || 0;
-  let start;
-  if (hasExplicitResume) {
-    start = resumeAt;
-  } else if (host && initialTarget < 1.5) {
-    start = 0;
-  } else if (host) {
-    start = Math.max(0, initialTarget);
-  } else {
-    start = Math.max(0, targetPosition());
-  }
+  const start = computeTrackStartPosition({
+    hasExplicitResume,
+    resumeAt,
+    isHost: host,
+    initialTarget,
+    currentTarget: targetPosition(),
+  });
   nativePendingSeek = start > 0.75 ? start : null;
   suppressSyncUntil = Date.now() + 1800;
 
@@ -3860,6 +4188,7 @@ async function loadNativeTrack(
 
   const activateNativePlayback = () => {
     if (token !== nativeLoadToken || !isNativeMedia()) return;
+    nativeLoading = false;
     playerReady = true;
     nativeLastProgressAt = Date.now();
     els.playerPlaceholder.classList.add('is-hidden');
@@ -3872,7 +4201,8 @@ async function loadNativeTrack(
       }
     }
     const guestPaused = !isHost() && guestLocalPause;
-    if ((shouldPlay || room?.playback?.playing) && !guestPaused) {
+    const hostPaused = isHost() && hostExplicitPause;
+    if ((shouldPlay || room?.playback?.playing) && !guestPaused && !hostPaused) {
       attemptNativePlay();
     } else {
       els.nativeAudio.pause();
@@ -3880,6 +4210,7 @@ async function loadNativeTrack(
     syncMediaSessionMetadata(item);
     syncMediaSessionHandlers();
     syncMediaSessionPosition(true);
+    syncAudioKeepalive();
     syncPipVideoState();
     renderNow();
     updatePlayerChrome();
@@ -3895,18 +4226,27 @@ async function loadNativeTrack(
   };
 
   const parkOrFallbackUnplayable = async () => {
+    nativeLoading = false;
     if (document.hidden) {
       pendingNativeRetryOnVisible = true;
       scheduleNativeBackgroundRetry(item, { resumeAt: hasExplicitResume ? resumeAt : null });
+      const holdRetry = Boolean(
+        (shouldPlay || room?.playback?.playing)
+        && !(host && hostExplicitPause)
+        && (host || !guestLocalPause),
+      );
       syncMediaSessionMetadata(item);
       syncMediaSessionHandlers();
-      syncMediaSessionPlaybackState();
+      syncMediaSessionPlaybackState({ transitioning: holdRetry });
+      syncWakeLock({ transitioning: holdRetry });
       updatePlayerChrome();
       return;
     }
     await fallbackToLegacyIframe(item, {
       resumeAt: hasExplicitResume ? resumeAt : null,
       autoplay: shouldPlay,
+      initialTarget,
+      disableSoundCloudPlaylist,
     });
   };
 
@@ -3922,24 +4262,22 @@ async function loadNativeTrack(
     els.nativeAudio.load();
     activateNativePlayback();
   } else if (resolved.kind === 'hls') {
-    if (canPlayNativeHls(els.nativeAudio) && resolved.hlsUrl) {
-      nativeAudioBoundToken = token;
-      nativeAudioBoundItemId = item.id || '';
-      els.nativeAudio.src = withFreshCacheBust(resolved.hlsUrl);
-      els.nativeAudio.load();
-      activateNativePlayback();
-    } else if (resolved.manifestUrl && resolveMseMime(resolved.mimeType)) {
+    const hlsStrategy = chooseHlsPlaybackStrategy(els.nativeAudio, resolved);
+    if (hlsStrategy === 'mse') {
       const prefetchedManifest = !forceRefresh ? resolved._prefetchedManifest || null : null;
+      const prefetchedBuffers = !forceRefresh ? resolved._prefetchedBuffers || null : null;
       if (!prefetchedManifest && !els.nativeAudio.paused) els.nativeAudio.pause();
       nativeAudioBoundToken = token;
       nativeAudioBoundItemId = item.id || '';
       nativeHlsLoader = createHlsAudioLoader(els.nativeAudio, resolved.manifestUrl, {
         startTime: start,
         prefetchedManifest,
+        prefetchedBuffers,
         onSourceAttached: () => {
           if (token !== nativeLoadToken || !isNativeMedia()) return;
           const guestPaused = !isHost() && guestLocalPause;
-          if ((shouldPlay || room?.playback?.playing) && !guestPaused) {
+          const hostPaused = isHost() && hostExplicitPause;
+          if ((shouldPlay || room?.playback?.playing) && !guestPaused && !hostPaused) {
             attemptNativePlay();
           }
         },
@@ -3950,13 +4288,20 @@ async function loadNativeTrack(
         },
         onError: () => {
           if (token !== nativeLoadToken) return;
+          nativeLoading = false;
           scheduleNativeRecovery(item, {
             resumeAt: isHost() ? Math.max(mediaTime(), nativeLastGoodTime) : null,
             reason: 'hls-error',
           });
         },
       });
-    } else if (resolved.audioUrl) {
+    } else if (hlsStrategy === 'native') {
+      nativeAudioBoundToken = token;
+      nativeAudioBoundItemId = item.id || '';
+      els.nativeAudio.src = withFreshCacheBust(resolved.hlsUrl);
+      els.nativeAudio.load();
+      activateNativePlayback();
+    } else if (hlsStrategy === 'progressive') {
       nativeAudioBoundToken = token;
       nativeAudioBoundItemId = item.id || '';
       els.nativeAudio.src = withFreshCacheBust(resolved.audioUrl);
@@ -4011,6 +4356,7 @@ function bindNativeMediaEvents() {
     updatePlayerChrome();
     updateProgress();
     syncWakeLock();
+    audioKeepalive.onPlaybackResumed();
   });
 
   els.nativeAudio.addEventListener('playing', () => {
@@ -4027,6 +4373,7 @@ function bindNativeMediaEvents() {
     syncMediaSessionPlaybackState();
     updatePlayerChrome();
     syncWakeLock();
+    audioKeepalive.onPlaybackResumed();
   });
 
   els.nativeAudio.addEventListener('canplay', () => {
@@ -4147,16 +4494,17 @@ function bindNativeMediaEvents() {
       return;
     }
     const hasNextTrack = Boolean((room?.queue?.length || 0) > 0);
-    if (isHost()) handleEnded();
     clearOptimisticPlay();
     pauseNativeVideo();
     syncPipVideoState();
-    // Keep MediaSession playbackState as 'playing' while advancing to the next
-    // queued track so iOS AVAudioSession does not suspend between songs.
+    // Keep the top-frame keepalive bridge and MediaSession playbackState alive
+    // before advancing so Android Chrome never hits its 500ms FGS cliff and
+    // iOS AVAudioSession does not suspend between songs.
     syncMediaSessionPlaybackState({ transitioning: hasNextTrack });
+    syncWakeLock({ transitioning: hasNextTrack, trackEnded: true });
+    if (isHost()) handleEnded();
     updatePlayerChrome();
     updateProgress();
-    syncWakeLock();
   });
 
   els.nativeAudio.addEventListener('timeupdate', () => {
@@ -4258,6 +4606,7 @@ function bindNativeMediaEvents() {
         }
         if (mediaPlaying()) {
           if (isHost()) {
+            if (isSoundCloudMedia()) scUserPauseRequested = true;
             clearOptimisticPlay();
             clearYtPostUnlockTimer();
             clearScResumeTimer();
@@ -4331,7 +4680,7 @@ function syncMediaSessionPlaybackState({ transitioning = false } = {}) {
   try {
     if (!room?.nowPlaying) {
       navigator.mediaSession.playbackState = 'none';
-    } else if (transitioning) {
+    } else if (transitioning || isKeepaliveTransitionActive()) {
       navigator.mediaSession.playbackState = 'playing';
     } else {
       navigator.mediaSession.playbackState = mediaPlaying() ? 'playing' : 'paused';
@@ -4411,12 +4760,13 @@ function syncMediaSessionHandlers() {
       mediaPlay();
     }
     updatePlayerChrome();
-    syncWakeLock();
+    syncWakeLock({ fromGesture: true });
   });
 
   setSessionAction('pause', () => {
-    if (!playerReady || !room?.nowPlaying) return;
+    if (!room?.nowPlaying) return;
     if (host) {
+      if (isSoundCloudMedia()) scUserPauseRequested = true;
       clearOptimisticPlay();
       clearYtPostUnlockTimer();
       clearScResumeTimer();
@@ -4424,7 +4774,16 @@ function syncMediaSessionHandlers() {
       hostExplicitPause = true;
       hostInterruptedPause = false;
       mediaPause();
-      reportPlayback(false, { explicit: true });
+      if (playerReady) {
+        reportPlayback(false, { explicit: true });
+      } else if (joined && room?.nowPlaying?.id) {
+        socket.emit('playback:update', {
+          playing: false,
+          position: targetPosition(),
+          itemId: room.nowPlaying.id,
+          explicit: true,
+        });
+      }
     } else {
       clearYtPostUnlockTimer();
       clearScResumeTimer();
@@ -4432,6 +4791,7 @@ function syncMediaSessionHandlers() {
       guestLocalPause = true;
       mediaPause();
     }
+    syncMediaSessionPlaybackState();
     updatePlayerChrome();
     syncWakeLock();
   });
@@ -5226,7 +5586,7 @@ function reuseYouTubePlayer(item, { resumeAt = null, autoplay = false, isLive = 
   suppressSyncUntil = Date.now() + 1800;
   syncMediaSessionMetadata(item);
   syncMediaSessionHandlers();
-  syncMediaSessionPlaybackState();
+  syncMediaSessionPlaybackState({ transitioning: Boolean(shouldPlay && !guestPaused) });
   syncMediaSessionPosition(true);
   renderNow();
   updatePlayerChrome();
@@ -5245,8 +5605,131 @@ function soundCloudTrackApiUrl(item) {
   return '';
 }
 
+function soundCloudNumericTrackId(item) {
+  const url = soundCloudTrackApiUrl(item);
+  const match = String(url || '').match(/^https:\/\/api\.soundcloud\.com\/tracks\/(\d{1,15})$/);
+  return match ? Number(match[1]) : 0;
+}
+
+function buildSoundCloudEmbedUrlForApi(apiUrl) {
+  const url = new URL('https://w.soundcloud.com/player/');
+  url.searchParams.set('url', apiUrl);
+  url.searchParams.set('visual', 'false');
+  url.searchParams.set('auto_play', 'false');
+  url.searchParams.set('hide_related', 'true');
+  url.searchParams.set('show_comments', 'false');
+  url.searchParams.set('show_user', 'true');
+  url.searchParams.set('show_reposts', 'false');
+  url.searchParams.set('show_teaser', 'false');
+  url.searchParams.set('show_media_metadata', 'false');
+  url.searchParams.set('color', '#f5a9b8');
+  return url.href;
+}
+
+function hasUnhydratedSoundCloudEntries(sounds) {
+  if (!Array.isArray(sounds) || sounds.length === 0) return false;
+  return sounds.some(
+    (s) =>
+      s
+      && typeof s === 'object'
+      && s.policy !== 'BLOCK'
+      && s.streamable !== false
+      && s.playable !== false
+      && !(typeof s.title === 'string' && s.title.trim())
+      && !(Number.isFinite(Number(s.duration)) && Number(s.duration) > 0)
+      && !(typeof s.permalink_url === 'string' && s.permalink_url),
+  );
+}
+
+function scheduleSoundCloudPlaylistRefresh(widget, playlistId, attempt = 0) {
+  clearScPlaylistRefreshTimer();
+  if (
+    !widget
+    || !playlistId
+    || typeof widget.getSounds !== 'function'
+    || attempt >= 2
+  ) {
+    return;
+  }
+  const delayMs = attempt === 0 ? 2500 : 4000;
+  scPlaylistRefreshTimer = setTimeout(() => {
+    scPlaylistRefreshTimer = null;
+    if (scWidget !== widget || scLoadedPlaylistId !== playlistId) return;
+    try {
+      widget.getSounds((sounds) => {
+        if (scWidget !== widget || scLoadedPlaylistId !== playlistId) return;
+        if (Array.isArray(sounds) && sounds.length > 0) {
+          scPlaylistSounds = sounds;
+          if (hasUnhydratedSoundCloudEntries(sounds)) {
+            scheduleSoundCloudPlaylistRefresh(widget, playlistId, attempt + 1);
+          }
+        }
+      });
+    } catch {
+      // Ignore refresh errors; reuseSoundCloudPlayer will re-query if needed.
+    }
+  }, delayMs);
+}
+
+function isWrongSoundCloudEvent(event) {
+  if (!scExpectedSoundId) return false;
+  const rawId = event?.soundId;
+  if (rawId === undefined || rawId === null || rawId === '') return false;
+  const eventSoundId = Number(rawId);
+  if (!Number.isFinite(eventSoundId) || eventSoundId <= 0) return false;
+  return eventSoundId !== scExpectedSoundId;
+}
+
+function applySoundCloudSoundMeta(sound) {
+  if (!sound || typeof sound !== 'object') return;
+  const durMs = Number(sound.duration) || 0;
+  const fullMs = Number(sound.full_duration) || 0;
+  if (sound.policy === 'SNIP' || (durMs > 0 && fullMs > durMs + 5000)) {
+    scIsPreview = true;
+    if (durMs > 0 && durMs <= 35_000) {
+      scDuration = durMs / 1000;
+      updateProgress();
+    }
+  } else if (!scIsPreview && durMs > 0) {
+    scDuration = durMs / 1000;
+    updateProgress();
+  }
+}
+
+function querySoundCloudMetadata(widget) {
+  try {
+    widget.getDuration((value) => {
+      if (!isSoundCloudMedia() || scWidget !== widget) return;
+      const duration = Number(value);
+      if (!scIsPreview && Number.isFinite(duration) && duration > 0) {
+        scDuration = duration / 1000;
+        updateProgress();
+      }
+    });
+  } catch {
+    // Ignore if widget does not support getDuration.
+  }
+
+  if (typeof widget.getCurrentSound === 'function') {
+    try {
+      widget.getCurrentSound((sound) => {
+        if (!isSoundCloudMedia() || scWidget !== widget || !sound) return;
+        if (scExpectedSoundId && Number.isFinite(Number(sound.id)) && Number(sound.id) > 0 && Number(sound.id) !== scExpectedSoundId) {
+          return;
+        }
+        applySoundCloudSoundMeta(sound);
+      });
+    } catch {
+      // Ignore if widget does not support getCurrentSound.
+    }
+  }
+}
+
 function resetSoundCloudTrackState(item, { autoplay = false } = {}) {
   clearScPauseReportTimer();
+  clearScResumeTimer();
+  clearScPostUnlockTimer();
+  clearScHydrateTimer();
   const host = isHost();
   mediaEngine = 'soundcloud-iframe';
   mediaProvider = 'soundcloud';
@@ -5261,10 +5744,20 @@ function resetSoundCloudTrackState(item, { autoplay = false } = {}) {
   // Never pre-emptively silence SoundCloud unless the user explicitly muted or zeroed volume.
   autoMuted = false;
   scMuted = userExplicitMute || mediaVolume <= 0;
+  scHasRealProgress = false;
+  scAwaitingRealProgress = false;
+  scPlayStartedAt = 0;
+  scLastProgressAt = 0;
+  scLastProgressPos = -1;
+  scPendingSkipIndex = null;
+  scPendingSkipSeek = null;
+  scLoadStartedAt = Date.now();
+  scLoadStartedWhileHidden = Boolean(document.hidden);
   setSoundCloudPosition(0, true);
   scStartPosition = 0;
   scDuration = 0;
   currentSoundCloudKey = item.sourceId || item.sourceUrl;
+  scExpectedSoundId = soundCloudNumericTrackId(item);
   hasStarted = false;
   hostExplicitPause = false;
   hostInterruptedPause = false;
@@ -5283,21 +5776,273 @@ function resetSoundCloudTrackState(item, { autoplay = false } = {}) {
   return { host, shouldPlay };
 }
 
-function reuseSoundCloudPlayer(widget, item, { resumeAt = null, autoplay = false } = {}) {
+function startSoundCloudPlaylistIndex(
+  widget,
+  item,
+  targetIndex,
+  initialAutoplay,
+  resumeAt = null,
+  initialTarget = 0,
+) {
+  if (!isSoundCloudMedia() || scWidget !== widget) return;
+  if (scLoadTimer) {
+    clearTimeout(scLoadTimer);
+    scLoadTimer = null;
+  }
+
+  playerReady = true;
+  scReady = true;
+  pendingAutoplay = false;
+  lastMuted = null;
+  lastPlayState = null;
+
+  try {
+    widget.setVolume(scMuted ? 0 : volumePercent());
+  } catch {
+    // Ignore; volume can be applied later.
+  }
+
+  const hasExplicitResume = resumeAt !== null && resumeAt !== undefined && Number.isFinite(resumeAt) && resumeAt >= 0;
+  const start = computeTrackStartPosition({
+    hasExplicitResume,
+    resumeAt,
+    isHost: isHost(),
+    initialTarget,
+    currentTarget: targetPosition(),
+  });
+  const guestPaused = !isHost() && guestLocalPause;
+  const hostPaused = isHost() && hostExplicitPause;
+  const wantsPlay = Boolean(room?.playback?.playing || initialAutoplay) && !guestPaused && !hostPaused;
+  suppressSyncUntil = Date.now() + 1200;
+
+  scStartPosition = start;
+  setSoundCloudPosition(start, true);
+  scLastProgressPos = start;
+  scLastProgressAt = Date.now();
+  const wasPlayedBefore = scPlayedPlaylistIndices.has(targetIndex);
+  scPendingSkipSeek = (start > 1 || wasPlayedBefore) ? start : null;
+  if (wantsPlay) {
+    scPendingSkipIndex = null;
+    scAwaitingRealProgress = true;
+    scPlayStartedAt = Date.now();
+    scPlayedPlaylistIndices.add(targetIndex);
+  } else {
+    // Live w.soundcloud.com widget.skip(index) executes l.play(l.get(index))
+    // asynchronously (so calling skip() + pause() races createAudio() and leaks
+    // audio in a paused room). Defer widget.skip(targetIndex) until playback starts.
+    scPendingSkipIndex = targetIndex;
+  }
+
+  try {
+    if (wantsPlay) {
+      // Live widget.skip(index) already starts playback (l.play(l.get(index)));
+      // calling widget.play() right after pauses the newly started track and
+      // emits a spurious PAUSE event with soundId === scExpectedSoundId.
+      widget.skip(targetIndex);
+    } else {
+      widget.pause();
+    }
+  } catch {
+    scLoadedPlaylistId = '';
+    scPlaylistSounds = null;
+    scCurrentPlaylistIndex = -1;
+    scPendingSkipIndex = null;
+    scPlayedPlaylistIndices.clear();
+    reuseSoundCloudPlayer(widget, item, {
+      resumeAt,
+      autoplay: wantsPlay,
+      initialTarget,
+      disablePlaylist: true,
+    });
+    return;
+  }
+
+  const cachedSound = Array.isArray(scPlaylistSounds) ? scPlaylistSounds[targetIndex] : null;
+  if (cachedSound) applySoundCloudSoundMeta(cachedSound);
+  if (wantsPlay) {
+    querySoundCloudMetadata(widget);
+  }
+
+  els.playerPlaceholder.classList.add('is-hidden');
+  syncMediaSessionMetadata(room?.nowPlaying);
+  syncMediaSessionHandlers();
+  syncMediaSessionPlaybackState({ transitioning: wantsPlay });
+  syncMediaSessionPosition(true);
+  syncWakeLock({ transitioning: wantsPlay });
+  updatePlayerChrome();
+  updateProgress();
+  prefetchNextTrack();
+}
+
+function hydrateAndStartSoundCloudPlaylistTrack(
+  widget,
+  item,
+  loadToken,
+  shouldPlay,
+  resumeAt = null,
+  initialTarget = 0,
+  { initialMount = true, attempt = 0, pokedStub = false } = {},
+) {
+  if (!isSoundCloudMedia() || scWidget !== widget || loadToken !== scLoadToken) return;
+  const fallbackSingleTrack = () => {
+    clearScHydrateTimer();
+    clearScPlaylistRefreshTimer();
+    scLoadedPlaylistId = '';
+    scPlaylistSounds = null;
+    scCurrentPlaylistIndex = -1;
+    scPendingSkipIndex = null;
+    scPlayedPlaylistIndices.clear();
+    reuseSoundCloudPlayer(widget, item, {
+      resumeAt,
+      autoplay: shouldPlay,
+      initialTarget,
+      disablePlaylist: true,
+    });
+  };
+  if (typeof widget.getSounds !== 'function' || typeof widget.skip !== 'function') {
+    fallbackSingleTrack();
+    return;
+  }
+
+  try {
+    widget.getSounds((sounds) => {
+      if (!isSoundCloudMedia() || scWidget !== widget || loadToken !== scLoadToken) return;
+      scPlaylistSounds = Array.isArray(sounds) ? sounds : [];
+      const targetIndex = findSoundCloudPlaylistSkipIndex(scPlaylistSounds, scExpectedSoundId);
+      if (targetIndex < 0) {
+        // SoundCloud's widget only hydrates tracks 0..4 at READY and lazily
+        // batch-hydrates tracks beyond that (~20 per 500ms in compact mode, so
+        // indices >= 20 can exceed a 2s passive poll). Poking widget.skip(stubIndex)
+        // once triggers immediate on-demand hydration (~150ms) while scReady is
+        // still false (so any premature PLAY is immediately paused by the binding).
+        const stubIndex = findSoundCloudPlaylistStubIndex(scPlaylistSounds, scExpectedSoundId);
+        if (attempt < 8 && stubIndex >= 0) {
+          let nextPokedStub = pokedStub;
+          if (!pokedStub && (stubIndex >= 20 || attempt >= 2)) {
+            nextPokedStub = true;
+            try {
+              widget.skip(stubIndex);
+            } catch {
+              // Ignore hydration poke error; polling continues.
+            }
+          }
+          clearScHydrateTimer();
+          scHydrateTimer = setTimeout(() => {
+            scHydrateTimer = null;
+            hydrateAndStartSoundCloudPlaylistTrack(
+              widget,
+              item,
+              loadToken,
+              shouldPlay,
+              resumeAt,
+              initialTarget,
+              { initialMount, attempt: attempt + 1, pokedStub: nextPokedStub },
+            );
+          }, 250);
+          return;
+        }
+        fallbackSingleTrack();
+        return;
+      }
+      clearScHydrateTimer();
+      scCurrentPlaylistIndex = targetIndex;
+      if (scLoadedPlaylistId && hasUnhydratedSoundCloudEntries(scPlaylistSounds)) {
+        scheduleSoundCloudPlaylistRefresh(widget, scLoadedPlaylistId);
+      }
+      if (initialMount && targetIndex === 0) {
+        applySoundCloudSoundMeta(scPlaylistSounds[0]);
+        onSoundCloudReady(widget, shouldPlay, resumeAt, initialTarget);
+      } else {
+        startSoundCloudPlaylistIndex(widget, item, targetIndex, shouldPlay, resumeAt, initialTarget);
+      }
+    });
+  } catch {
+    fallbackSingleTrack();
+  }
+}
+
+function reuseSoundCloudPlayer(
+  widget,
+  item,
+  { resumeAt = null, autoplay = false, initialTarget = 0, disablePlaylist = false } = {},
+) {
   const trackUrl = soundCloudTrackApiUrl(item);
   if (!widget || !trackUrl || typeof widget.load !== 'function') {
     teardownSoundCloudIframe();
-    createSoundCloudPlayer(item, { resumeAt, autoplay });
+    createSoundCloudPlayer(item, { resumeAt, autoplay, initialTarget, disablePlaylist });
+    return;
+  }
+
+  // Fast path: when this track belongs to the playlist already loaded in the
+  // warm SoundCloud widget, switch via widget.skip(index) in the same Document /
+  // RenderFrameImpl so OOPIF MediaLoadDeferrer and iframe reload throttling are
+  // bypassed. If the track was still a stub when READY snapped getSounds(),
+  // refresh getSounds() before giving up on the warm playlist widget.
+  const targetTrackId = soundCloudNumericTrackId(item);
+  const canSkipInPlaylist = (
+    !disablePlaylist
+    && Boolean(scLoadedPlaylistId)
+    && item.playlistId === scLoadedPlaylistId
+    && Array.isArray(scPlaylistSounds)
+    && typeof widget.skip === 'function'
+  );
+  const skipIndex = canSkipInPlaylist
+    ? findSoundCloudPlaylistSkipIndex(scPlaylistSounds, targetTrackId)
+    : -1;
+
+  if (skipIndex >= 0) {
+    const { host, shouldPlay } = resetSoundCloudTrackState(item, { autoplay });
+    scLoadToken += 1;
+    scCurrentPlaylistIndex = skipIndex;
+    showAudioStage(item, { preserveSoundCloudHost: true });
+    els.playerFrame.classList.toggle('is-guest', !host);
+    startSoundCloudPlaylistIndex(widget, item, skipIndex, shouldPlay, resumeAt, initialTarget);
+    return;
+  }
+
+  if (
+    canSkipInPlaylist
+    && typeof widget.getSounds === 'function'
+    && hasSoundCloudPlaylistTrackStub(scPlaylistSounds, targetTrackId)
+  ) {
+    const { host, shouldPlay } = resetSoundCloudTrackState(item, { autoplay });
+    const loadToken = ++scLoadToken;
+    showAudioStage(item, { preserveSoundCloudHost: true });
+    els.playerFrame.classList.toggle('is-guest', !host);
+    scheduleSoundCloudLoadTimer();
+    hydrateAndStartSoundCloudPlaylistTrack(
+      widget,
+      item,
+      loadToken,
+      shouldPlay,
+      resumeAt,
+      initialTarget,
+      { initialMount: false },
+    );
+    suppressSyncUntil = Date.now() + 1800;
+    updatePlayerChrome();
+    updateProgress();
     return;
   }
 
   const { host, shouldPlay } = resetSoundCloudTrackState(item, { autoplay });
+  clearScPlaylistRefreshTimer();
+  scPlayedPlaylistIndices.clear();
   const loadToken = ++scLoadToken;
+  const usePlaylist = (
+    !disablePlaylist
+    && shouldUseSoundCloudPlaylistWidget(item, room?.queue)
+    && typeof widget.getSounds === 'function'
+    && typeof widget.skip === 'function'
+  );
+  scLoadedPlaylistId = usePlaylist ? item.playlistId : '';
+  scPlaylistSounds = null;
+  scCurrentPlaylistIndex = -1;
 
   showAudioStage(item, { preserveSoundCloudHost: true });
   els.playerFrame.classList.toggle('is-guest', !host);
 
-  widget.load(trackUrl, {
+  widget.load(usePlaylist ? item.playlistId : trackUrl, {
     visual: false,
     auto_play: false,
     hide_related: true,
@@ -5305,14 +6050,19 @@ function reuseSoundCloudPlayer(widget, item, { resumeAt = null, autoplay = false
     show_user: true,
     show_reposts: false,
     show_teaser: false,
+    show_media_metadata: false,
     color: '#f5a9b8',
     callback: () => {
       if (!isSoundCloudMedia() || scWidget !== widget || loadToken !== scLoadToken) return;
-      if (scLoadTimer) {
-        clearTimeout(scLoadTimer);
-        scLoadTimer = null;
+      if (usePlaylist) {
+        hydrateAndStartSoundCloudPlaylistTrack(widget, item, loadToken, shouldPlay, resumeAt, initialTarget);
+      } else {
+        if (scLoadTimer) {
+          clearTimeout(scLoadTimer);
+          scLoadTimer = null;
+        }
+        onSoundCloudReady(widget, shouldPlay, resumeAt, initialTarget);
       }
-      onSoundCloudReady(widget, shouldPlay, resumeAt);
     },
   });
 
@@ -5322,12 +6072,21 @@ function reuseSoundCloudPlayer(widget, item, { resumeAt = null, autoplay = false
   updateProgress();
 }
 
-function createSoundCloudPlayer(item, { resumeAt = null, autoplay = false } = {}) {
+function createSoundCloudPlayer(
+  item,
+  { resumeAt = null, autoplay = false, initialTarget = 0, disablePlaylist = false } = {},
+) {
   if (!item?.embedUrl || !window.SC?.Widget) return;
 
   const { host, shouldPlay } = resetSoundCloudTrackState(item, { autoplay });
   const loadToken = ++scLoadToken;
+  clearScPlaylistRefreshTimer();
+  scPlayedPlaylistIndices.clear();
   scWidgetInitialized = false;
+  const usePlaylist = !disablePlaylist && shouldUseSoundCloudPlaylistWidget(item, room?.queue);
+  scLoadedPlaylistId = usePlaylist ? item.playlistId : '';
+  scPlaylistSounds = null;
+  scCurrentPlaylistIndex = -1;
 
   showAudioStage(item, { preserveSoundCloudHost: false });
   els.playerFrame.classList.toggle('is-guest', !host);
@@ -5337,7 +6096,7 @@ function createSoundCloudPlayer(item, { resumeAt = null, autoplay = false } = {}
   iframe.allow = 'autoplay; encrypted-media';
   iframe.setAttribute('scrolling', 'no');
   iframe.setAttribute('frameborder', 'no');
-  iframe.src = item.embedUrl;
+  iframe.src = usePlaylist ? buildSoundCloudEmbedUrlForApi(item.playlistId) : item.embedUrl;
   els.soundCloudHost.replaceChildren(iframe);
 
   const widget = window.SC.Widget(iframe);
@@ -5349,15 +6108,19 @@ function createSoundCloudPlayer(item, { resumeAt = null, autoplay = false } = {}
   widget.bind(events.READY, () => {
     if (!guard() || loadToken !== scLoadToken) return;
     scWidgetInitialized = true;
-    if (scLoadTimer) {
-      clearTimeout(scLoadTimer);
-      scLoadTimer = null;
+    if (usePlaylist) {
+      hydrateAndStartSoundCloudPlaylistTrack(widget, item, loadToken, shouldPlay, resumeAt, initialTarget);
+    } else {
+      if (scLoadTimer) {
+        clearTimeout(scLoadTimer);
+        scLoadTimer = null;
+      }
+      onSoundCloudReady(widget, shouldPlay, resumeAt, initialTarget);
     }
-    onSoundCloudReady(widget, shouldPlay, resumeAt);
   });
-  widget.bind(events.PLAY, () => {
+  widget.bind(events.PLAY, (event) => {
     if (activeGuard()) {
-      onSoundCloudPlay();
+      onSoundCloudPlay(widget, event);
     } else if (scWidget === widget) {
       // Silence ghost PLAY events emitted by a parked SoundCloud iframe
       // while another engine (native <audio> or YouTube) owns playback.
@@ -5369,16 +6132,16 @@ function createSoundCloudPlayer(item, { resumeAt = null, autoplay = false } = {}
     }
   });
   widget.bind(events.PAUSE, (event) => {
-    if (activeGuard()) onSoundCloudPause(widget, event);
+    if (activeGuard() && !isWrongSoundCloudEvent(event)) onSoundCloudPause(widget, event);
   });
   widget.bind(events.PLAY_PROGRESS, (event) => {
-    if (activeGuard()) onSoundCloudProgress(event);
+    if (activeGuard() && !isWrongSoundCloudEvent(event)) onSoundCloudProgress(event);
   });
   widget.bind(events.SEEK, () => {
     if (activeGuard()) onSoundCloudSeek(widget);
   });
   widget.bind(events.FINISH, (event) => {
-    if (activeGuard()) onSoundCloudFinish(event);
+    if (activeGuard() && !isWrongSoundCloudEvent(event)) onSoundCloudFinish(event);
   });
   if (events.ERROR) {
     widget.bind(events.ERROR, () => {
@@ -5419,6 +6182,7 @@ function recoverFromIframeLockInterrupt() {
       resumeAt: isHost() ? Math.max(mediaTime(), nativeLastGoodTime) : null,
       forceRefresh: !isDefinitiveIframe,
       forceRebuildIframe: true,
+      disableSoundCloudPlaylist: Boolean(scLoadedPlaylistId && scAwaitingRealProgress),
     });
     return;
   }
@@ -5441,7 +6205,7 @@ function recoverFromIframeLockInterrupt() {
   }
 }
 
-function scheduleSoundCloudLoadTimer() {
+function scheduleSoundCloudLoadTimer(timeoutMs = 15000) {
   if (scLoadTimer) clearTimeout(scLoadTimer);
   scLoadTimer = setTimeout(() => {
     scLoadTimer = null;
@@ -5454,11 +6218,15 @@ function scheduleSoundCloudLoadTimer() {
       }
       handlePlaybackError(t('soundcloudSlow'), { provider: 'soundcloud', isTimeout: true });
     }
-  }, 15000);
+  }, timeoutMs);
 }
 
-function onSoundCloudReady(widget, initialAutoplay, resumeAt = null) {
+function onSoundCloudReady(widget, initialAutoplay, resumeAt = null, initialTarget = 0) {
   if (!isSoundCloudMedia() || scWidget !== widget) return;
+  if (scLoadTimer) {
+    clearTimeout(scLoadTimer);
+    scLoadTimer = null;
+  }
 
   playerReady = true;
   scReady = true;
@@ -5473,100 +6241,189 @@ function onSoundCloudReady(widget, initialAutoplay, resumeAt = null) {
   }
 
   const hasExplicitResume = resumeAt !== null && resumeAt !== undefined && Number.isFinite(resumeAt) && resumeAt >= 0;
-  const start = Math.max(0, hasExplicitResume ? resumeAt : targetPosition());
+  const start = computeTrackStartPosition({
+    hasExplicitResume,
+    resumeAt,
+    isHost: isHost(),
+    initialTarget,
+    currentTarget: targetPosition(),
+  });
   const guestPaused = !isHost() && guestLocalPause;
-  const wantsPlay = Boolean(room?.playback?.playing || initialAutoplay) && !guestPaused;
+  const hostPaused = isHost() && hostExplicitPause;
+  const wantsPlay = Boolean(room?.playback?.playing || initialAutoplay) && !guestPaused && !hostPaused;
   suppressSyncUntil = Date.now() + 1200;
 
   scStartPosition = start;
   setSoundCloudPosition(start, true);
   try {
     if (start > 1) widget.seekTo(Math.round(start * 1000));
-    if (wantsPlay) widget.play();
-    else widget.pause();
+    if (wantsPlay) {
+      scAwaitingRealProgress = true;
+      scPlayStartedAt = Date.now();
+      scLastProgressAt = Date.now();
+      scLastProgressPos = start;
+      if (scLoadedPlaylistId && scCurrentPlaylistIndex >= 0) {
+        scPlayedPlaylistIndices.add(scCurrentPlaylistIndex);
+      }
+      widget.play();
+    } else {
+      widget.pause();
+    }
   } catch {
     // The play prompt remains available if the browser blocks autoplay.
   }
 
-  widget.getDuration((value) => {
-    if (!isSoundCloudMedia() || scWidget !== widget) return;
-    const duration = Number(value);
-    if (!scIsPreview && Number.isFinite(duration) && duration > 0) {
-      scDuration = duration / 1000;
-      updateProgress();
-    }
-  });
-
-  if (typeof widget.getCurrentSound === 'function') {
-    try {
-      widget.getCurrentSound((sound) => {
-        if (!isSoundCloudMedia() || scWidget !== widget || !sound) return;
-        const durMs = Number(sound.duration) || 0;
-        const fullMs = Number(sound.full_duration) || 0;
-        if (sound.policy === 'SNIP' || (durMs > 0 && fullMs > durMs + 5000)) {
-          scIsPreview = true;
-          if (durMs > 0 && durMs <= 35_000) {
-            scDuration = durMs / 1000;
-            updateProgress();
-          }
-        }
-      });
-    } catch {
-      // Ignore if widget does not support getCurrentSound.
-    }
-  }
+  querySoundCloudMetadata(widget);
 
   els.playerPlaceholder.classList.add('is-hidden');
   syncMediaSessionMetadata(room?.nowPlaying);
   syncMediaSessionHandlers();
-  syncMediaSessionPlaybackState();
+  syncMediaSessionPlaybackState({ transitioning: wantsPlay });
   syncMediaSessionPosition(true);
+  syncWakeLock({ transitioning: wantsPlay });
   updatePlayerChrome();
   updateProgress();
+  prefetchNextTrack();
 }
 
-function onSoundCloudPlay() {
+function onSoundCloudPlay(widget, event) {
   if (!isSoundCloudMedia()) {
     try {
-      scWidget?.pause?.();
+      (widget || scWidget)?.pause?.();
     } catch {
       // Ignore errors pausing a parked widget.
     }
     return;
   }
+  const activeWidget = widget || scWidget;
+  const wrongSound = isWrongSoundCloudEvent(event);
+  const host = isHost();
+  const optimisticPlaying = optimisticPlayUntil > Date.now();
+  const recentExplicitHostPause = Boolean(host && hostExplicitPause && !optimisticPlaying);
+  const unwantedPlaylistPlay = Boolean(
+    scLoadedPlaylistId
+    && (
+      scEnded
+      || scPendingSkipIndex !== null
+      || (!host && (!room?.playback?.playing || guestLocalPause))
+    ),
+  );
+  if (recentExplicitHostPause || unwantedPlaylistPlay) {
+    // Suppress unwanted SoundCloud playlist auto-advance to index+1 after
+    // FINISH or while paused/reordered, and ignore stale PLAY races after
+    // explicit host pause without blocking host click-to-resume before RTT.
+    try {
+      activeWidget?.pause?.();
+    } catch {
+      // Ignore errors pausing unwanted play.
+    }
+    return;
+  }
+  if (wrongSound) {
+    // Distinguish a stale in-flight PLAY from a previous/auto-advanced track
+    // (after widget.skip(targetIndex) already moved l.getCurrentSound() to
+    // scExpectedSoundId) from widget-9.js genuinely drifting onto another track
+    // (e.g. O() -> playNext() on a dynamically geo-blocked/no-stream track).
+    // Calling widget.pause() blindly here would pause the newly targeted track,
+    // whereas checking FIFO-ordered getCurrentSound() only pauses genuine drift.
+    if (scLoadedPlaylistId && activeWidget && typeof activeWidget.getCurrentSound === 'function') {
+      const loadToken = scLoadToken;
+      const expectedAtEvent = scExpectedSoundId;
+      try {
+        activeWidget.getCurrentSound((cur) => {
+          if (
+            !isSoundCloudMedia()
+            || scWidget !== activeWidget
+            || loadToken !== scLoadToken
+            || !expectedAtEvent
+            || scExpectedSoundId !== expectedAtEvent
+          ) {
+            return;
+          }
+          const curId = Number(cur?.id);
+          if (Number.isFinite(curId) && curId > 0 && curId !== expectedAtEvent) {
+            try {
+              activeWidget.pause();
+            } catch {
+              // Ignore errors pausing drifted playlist track.
+            }
+          }
+        });
+      } catch {
+        // Ignore getCurrentSound errors.
+      }
+    }
+    return;
+  }
+
+  if (scPendingSkipSeek !== null && activeWidget) {
+    const seekTarget = scPendingSkipSeek;
+    scPendingSkipSeek = null;
+    setSoundCloudPosition(seekTarget, true);
+    scStartPosition = seekTarget;
+    scLastProgressPos = seekTarget;
+    try {
+      activeWidget.seekTo(Math.round(seekTarget * 1000));
+    } catch {
+      // Ignore seek errors right after skip.
+    }
+  }
+
   clearScPauseReportTimer();
   clearScResumeTimer();
   clearScPostUnlockTimer();
   scPlaying = true;
   scEnded = false;
   scPositionAt = performance.now();
-  hasStarted = true;
   hostExplicitPause = false;
+  scUserPauseRequested = false;
+
+  const synthetic = isSoundCloudSyntheticPlay(event, { hasRealProgress: scHasRealProgress });
+  if (synthetic) {
+    // SoundCloud emits a synthetic PLAY (loadedProgress: 0, currentPosition: 0)
+    // before any bytes load. Hold off clearing pendingIframeReloadOnVisible,
+    // hostInterruptedPause, or wall-clock extrapolating until real PLAY_PROGRESS
+    // confirms audio is decoding (so OOPIF MediaLoadDeferrer freezes are caught).
+    scAwaitingRealProgress = true;
+    if (!scPlayStartedAt) scPlayStartedAt = Date.now();
+    scLastProgressAt = Date.now();
+    if (scLastProgressPos < 0) scLastProgressPos = scPosition;
+    const holdSynthetic = Boolean(host ? !hostExplicitPause : (room?.playback?.playing && !guestLocalPause));
+    syncMediaSessionPlaybackState({ transitioning: holdSynthetic });
+    updatePlayerChrome();
+    updateProgress();
+    syncWakeLock({ transitioning: holdSynthetic });
+    return;
+  }
+
+  scAwaitingRealProgress = false;
+  scHasRealProgress = true;
+  scLastProgressAt = Date.now();
+  hasStarted = true;
   hostInterruptedPause = false;
   pendingIframeReloadOnVisible = false;
   clearOptimisticPlay();
-  scUserPauseRequested = false;
   if (isHost()) reportPlayback(true);
   syncMediaSessionPlaybackState();
   updatePlayerChrome();
   updateProgress();
   syncWakeLock();
+  audioKeepalive.onPlaybackResumed();
 }
 
 function onSoundCloudPause(widget, event) {
   if (!isSoundCloudMedia()) return;
-  if (scPlaying) {
+  if (scPlaying && !scAwaitingRealProgress) {
     scPosition = Math.max(0, scPosition + (performance.now() - scPositionAt) / 1000);
   }
   scPlaying = false;
+  scAwaitingRealProgress = false;
   scPositionAt = performance.now();
   // SoundCloud can emit a pause while Chrome is refusing the first
   // autoplay, and it always emits a pause at relativePosition === 1 right
-  // before FINISH. Only trust a pause after real progress (or a host action),
-  // and defer widget-initiated pauses so throttled tabs / immediate FINISH
-  // cancel them instead of broadcasting a pause to the room.
+  // before FINISH. Classify explicit, hidden-interrupt (even before 1.5s),
+  // and confirmed visible pauses separately so early hidden pauses still recover.
   const userRequested = scUserPauseRequested || hostExplicitPause;
-  const intentional = scPlaybackConfirmed || userRequested;
   scUserPauseRequested = false;
   clearScPauseReportTimer();
   clearScResumeTimer();
@@ -5581,40 +6438,55 @@ function onSoundCloudPause(widget, event) {
     || (scDuration > 0 && (scPosition >= scDuration - 3 || eventPos >= scDuration - 3))
     || (scIsPreview && scPosition >= 26 && scPosition <= 33);
   const scheduleScInterruptRecovery = (asHost) => {
-    if (document.hidden) {
-      pendingIframeReloadOnVisible = true;
-    }
     const wasHiddenPause = document.hidden;
     const targetEpoch = wasHiddenPause ? hiddenEpoch : visibleEpoch;
     const shouldAttemptResume = wasHiddenPause
       ? (hiddenEpoch > 0 && scHiddenResumeEpoch < hiddenEpoch)
       : (visibleEpoch > 0 && scUnlockResumeEpoch < visibleEpoch);
-    if (shouldAttemptResume) {
-      // Defer 150ms so a pre-FINISH pause (where FINISH fires right after PAUSE)
-      // cancels this timer instead of re-starting a finishing track.
-      scResumeTimer = setTimeout(() => {
-        scResumeTimer = null;
-        if (
-          !isSoundCloudMedia()
-          || scWidget !== widget
-          || scPlaying
-          || scEnded
-          || room?.nowPlaying?.id !== itemId
-          || !room?.playback?.playing
-          || (asHost ? hostExplicitPause : guestLocalPause)
-          || (itemId && (skipGuard === itemId || pendingEndedItemId === itemId))
-        ) {
-          return;
-        }
-        if (wasHiddenPause) scHiddenResumeEpoch = targetEpoch;
-        else scUnlockResumeEpoch = targetEpoch;
-        try {
+    // Defer 150ms so a pre-FINISH pause or a transient widget.skip(sameIndex)
+    // interrupted PAUSE -> PLAY pair cancels this timer without dirtying
+    // hostInterruptedPause / pendingIframeReloadOnVisible or restarting an ended track.
+    scResumeTimer = setTimeout(() => {
+      scResumeTimer = null;
+      if (
+        !isSoundCloudMedia()
+        || scWidget !== widget
+        || scPlaying
+        || scEnded
+        || room?.nowPlaying?.id !== itemId
+        || !room?.playback?.playing
+        || (asHost ? hostExplicitPause : guestLocalPause)
+        || (itemId && (skipGuard === itemId || pendingEndedItemId === itemId))
+      ) {
+        return;
+      }
+      if (asHost) hostInterruptedPause = true;
+      if (document.hidden) {
+        pendingIframeReloadOnVisible = true;
+      }
+      if (!shouldAttemptResume) return;
+      if (wasHiddenPause) scHiddenResumeEpoch = targetEpoch;
+      else scUnlockResumeEpoch = targetEpoch;
+      if (!scHasRealProgress) {
+        scAwaitingRealProgress = true;
+        scPlayStartedAt = Date.now();
+        scLastProgressAt = Date.now();
+        if (scLastProgressPos < 0) scLastProgressPos = scPosition;
+      }
+      try {
+        if (scPendingSkipIndex !== null && typeof widget.skip === 'function') {
+          const targetIdx = scPendingSkipIndex;
+          scPendingSkipIndex = null;
+          scPlayedPlaylistIndices.add(targetIdx);
+          widget.skip(targetIdx);
+          querySoundCloudMetadata(widget);
+        } else {
           widget.play();
-        } catch {
-          // Ignore; foreground recovery will resume.
         }
-      }, 150);
-    }
+      } catch {
+        // Ignore; foreground recovery will resume.
+      }
+    }, 150);
     if (!document.hidden && isRecentlyHidden()) {
       clearScPostUnlockTimer();
       scPostUnlockTimer = setTimeout(() => {
@@ -5626,7 +6498,7 @@ function onSoundCloudPause(widget, event) {
           && room?.nowPlaying?.id === itemId
           && room?.playback?.playing
           && !(asHost ? hostExplicitPause : guestLocalPause)
-          && !scPlaying
+          && !mediaPlaying()
           && !scEnded
         ) {
           recoverFromIframeLockInterrupt();
@@ -5634,59 +6506,138 @@ function onSoundCloudPause(widget, event) {
       }, 1200);
     }
   };
-  if (isHost() && hasStarted && intentional && !endingNow) {
-    if (userRequested) {
-      reportPlayback(false, { explicit: true });
-    } else if (document.hidden || isRecentlyHidden()) {
-      // Hidden/lock-screen non-user pause: hold instead of pausing guests,
-      // and attempt a guarded resume / post-unlock recovery when not near EOF.
-      hostInterruptedPause = true;
-      if (!nearEnd && room?.playback?.playing) {
-        scheduleScInterruptRecovery(true);
+
+  const pauseAction = classifySoundCloudPause({
+    isHost: isHost(),
+    userRequested,
+    hasStarted,
+    playbackConfirmed: scPlaybackConfirmed,
+    endingNow,
+    nearEnd,
+    hidden: document.hidden,
+    recentlyHidden: isRecentlyHidden(),
+    roomPlaying: Boolean(room?.playback?.playing),
+    guestLocalPause,
+  });
+
+  if (pauseAction === 'report-explicit') {
+    reportPlayback(false, { explicit: true });
+  } else if (pauseAction === 'recover-interrupt') {
+    scheduleScInterruptRecovery(isHost());
+  } else if (pauseAction === 'report-deferred') {
+    const deferMs = nearEnd ? 1200 : 600;
+    scPauseReportTimer = setTimeout(() => {
+      scPauseReportTimer = null;
+      if (
+        !isSoundCloudMedia()
+        || scWidget !== widget
+        || !isHost()
+        || scPlaying
+        || scEnded
+        || document.hidden
+        || isRecentlyHidden()
+        || room?.nowPlaying?.id !== itemId
+        || (itemId && (skipGuard === itemId || pendingEndedItemId === itemId))
+      ) {
+        return;
       }
-    } else {
-      const deferMs = nearEnd ? 1200 : 600;
-      scPauseReportTimer = setTimeout(() => {
-        scPauseReportTimer = null;
-        if (
-          !isSoundCloudMedia()
-          || scWidget !== widget
-          || !isHost()
-          || scPlaying
-          || scEnded
-          || document.hidden
-          || isRecentlyHidden()
-          || room?.nowPlaying?.id !== itemId
-          || (itemId && (skipGuard === itemId || pendingEndedItemId === itemId))
-        ) {
-          return;
-        }
-        reportPlayback(false);
-      }, deferMs);
-    }
-  } else if (
-    !isHost()
-    && hasStarted
-    && !endingNow
-    && !nearEnd
-    && !guestLocalPause
-    && room?.playback?.playing
-    && (document.hidden || isRecentlyHidden())
-  ) {
-    scheduleScInterruptRecovery(false);
+      reportPlayback(false);
+    }, deferMs);
   }
-  syncMediaSessionPlaybackState();
+  const recoveringInterrupt = pauseAction === 'recover-interrupt';
+  const endTransitioning = Boolean(
+    nearEnd
+    && !userRequested
+    && room?.playback?.playing
+    && !(isHost() ? hostExplicitPause : guestLocalPause)
+    && (room?.queue?.length || 0) > 0,
+  );
+  const holdTransition = recoveringInterrupt || endTransitioning;
+  syncMediaSessionPlaybackState({ transitioning: holdTransition });
   updatePlayerChrome();
   updateProgress();
-  syncWakeLock();
+  syncWakeLock({ transitioning: holdTransition });
 }
 
 function onSoundCloudProgress(event) {
   if (!event || !Number.isFinite(event.currentPosition)) return;
   const itemId = room?.nowPlaying?.id || '';
   if (scEnded || (itemId && (skipGuard === itemId || pendingEndedItemId === itemId))) return;
-  setSoundCloudPosition(event.currentPosition / 1000);
-  if (scPosition >= scStartPosition + 1.5) scPlaybackConfirmed = true;
+  if (isWrongSoundCloudEvent(event)) return;
+
+  if (scPendingSkipSeek !== null && scWidget) {
+    const seekTarget = scPendingSkipSeek;
+    scPendingSkipSeek = null;
+    setSoundCloudPosition(seekTarget, true);
+    scStartPosition = seekTarget;
+    scLastProgressPos = seekTarget;
+    try {
+      scWidget.seekTo(Math.round(seekTarget * 1000));
+    } catch {
+      // Ignore seek error right after skip.
+    }
+    return;
+  }
+
+  const pos = event.currentPosition / 1000;
+  const accepted = setSoundCloudPosition(pos);
+  if (!accepted) return;
+
+  // Confirm real playback only when currentPosition genuinely advances
+  // (OOPIF MediaLoadDeferrer freezes stay pinned at currentPosition === 0,
+  // and mid-track stalls that keep emitting unchanged currentPosition must not
+  // reset scLastProgressAt and blind the stall watchdog).
+  const advanced = scPosition > 0.05 && (
+    scLastProgressPos >= 0
+      ? scPosition >= scLastProgressPos + 0.05
+      : scPosition >= scStartPosition + 0.05
+  );
+
+  if (advanced) {
+    scLastProgressPos = scPosition;
+    scLastProgressAt = Date.now();
+    if (scPosition >= scStartPosition + 10) {
+      scStallRecoveryCount = 0;
+    }
+    if (
+      !scPlaying
+      && room?.playback?.playing
+      && !(isHost() && hostExplicitPause)
+      && (isHost() || !guestLocalPause)
+    ) {
+      scPlaying = true;
+      scPositionAt = performance.now();
+    }
+    if (!scHasRealProgress || scAwaitingRealProgress) {
+      scHasRealProgress = true;
+      scAwaitingRealProgress = false;
+      hasStarted = true;
+      hostInterruptedPause = false;
+      pendingIframeReloadOnVisible = false;
+      clearOptimisticPlay();
+      if (isHost() && scPlaying) reportPlayback(true);
+      syncMediaSessionPlaybackState();
+      updatePlayerChrome();
+      syncWakeLock();
+      audioKeepalive.onPlaybackResumed();
+    }
+  } else if (
+    (scAwaitingRealProgress && (scLastProgressPos < 0 || scPosition < scLastProgressPos))
+    || (!scAwaitingRealProgress && scLastProgressPos >= 0 && scPosition < scLastProgressPos - 0.5)
+  ) {
+    // Re-anchor to seek landing timestamp (e.g. 44.9s for a 45s seek, or an
+    // accepted backward seek) without touching scLastProgressAt so only real
+    // forward advancement confirms playback or resets the stall watchdog.
+    scLastProgressPos = scPosition;
+  }
+
+  if (scHasRealProgress && scPosition >= scStartPosition + 1.5) {
+    scPlaybackConfirmed = true;
+  }
+  if (scDuration > 0 && scDuration - scPosition < 60) {
+    prefetchNextTrack();
+  }
+  syncMediaSessionPosition(false);
 }
 
 function onSoundCloudSeek(widget) {
@@ -5722,15 +6673,16 @@ function onSoundCloudSeek(widget) {
       if (Number.isFinite(seconds)) {
         setSoundCloudPosition(seconds, true);
         scStartPosition = Math.min(scStartPosition, seconds);
+        scLastProgressPos = seconds;
       }
       updateProgress();
       if (
         isHost()
         && hasStarted
         && !scPauseReportTimer
-        && (scPlaying || (!document.hidden && !isRecentlyHidden() && !hostInterruptedPause))
+        && (mediaPlaying() || (!document.hidden && !isRecentlyHidden() && !hostInterruptedPause))
       ) {
-        reportPlayback(scPlaying);
+        reportPlayback(mediaPlaying());
       }
     });
   } catch {
@@ -5740,6 +6692,7 @@ function onSoundCloudSeek(widget) {
 
 function onSoundCloudFinish(event) {
   if (!isSoundCloudMedia()) return;
+  if (isWrongSoundCloudEvent(event)) return;
   clearScPauseReportTimer();
   clearScResumeTimer();
   clearScPostUnlockTimer();
@@ -5757,6 +6710,7 @@ function onSoundCloudFinish(event) {
     || (Number(event?.relativePosition) >= 0.98 && scPlaybackConfirmed && current >= 27 && current <= 33),
   );
   scPlaying = false;
+  scAwaitingRealProgress = false;
   scEnded = true;
   clearOptimisticPlay();
   if (shouldIgnoreIframeEnd({
@@ -5776,11 +6730,20 @@ function onSoundCloudFinish(event) {
     return;
   }
   const hasNextTrack = Boolean((room?.queue?.length || 0) > 0);
-  if (isHost()) handleEnded();
+  // Stop playlist widget auto-advance to index+1 immediately; Jukebox drives
+  // the room queue order (including shuffles, reorders, and cross-provider hops).
+  if (scLoadedPlaylistId && scWidget) {
+    try {
+      scWidget.pause();
+    } catch {
+      // Ignore errors pausing after playlist track end.
+    }
+  }
   syncMediaSessionPlaybackState({ transitioning: hasNextTrack });
+  syncWakeLock({ transitioning: hasNextTrack, trackEnded: true });
+  if (isHost()) handleEnded();
   updatePlayerChrome();
   updateProgress();
-  syncWakeLock();
 }
 
 function onPlayerReady() {
@@ -5846,7 +6809,7 @@ function onPlayerReady() {
   els.playerPlaceholder.classList.add('is-hidden');
   syncMediaSessionMetadata(room.nowPlaying);
   syncMediaSessionHandlers();
-  syncMediaSessionPlaybackState();
+  syncMediaSessionPlaybackState({ transitioning: shouldPlay });
   syncMediaSessionPosition(true);
   renderNow();
   updatePlayerChrome();
@@ -5895,6 +6858,7 @@ function onPlayerStateChange(event) {
     clearYtPostUnlockTimer();
     hasStarted = true;
     pendingIframeReloadOnVisible = false;
+    audioKeepalive.onPlaybackResumed();
   } else if (event.data === 0) {
     clearYtPostUnlockTimer();
   }
@@ -5975,11 +6939,11 @@ function onPlayerStateChange(event) {
         if (document.hidden || isRecentlyHidden()) recoverFromIframeLockInterrupt();
       } else {
         const hasNextTrack = Boolean((room?.queue?.length || 0) > 0);
-        handleEnded();
         syncMediaSessionPlaybackState({ transitioning: hasNextTrack });
+        syncWakeLock({ transitioning: hasNextTrack, trackEnded: true });
+        handleEnded();
         updatePlayerChrome();
         updateProgress();
-        syncWakeLock();
         return;
       }
     }
@@ -6030,7 +6994,7 @@ function onPlayerStateChange(event) {
     syncMediaSessionPlaybackState({ transitioning: hasNextTrack });
     updatePlayerChrome();
     updateProgress();
-    syncWakeLock();
+    syncWakeLock({ transitioning: hasNextTrack, trackEnded: true });
     return;
   }
 
@@ -6252,6 +7216,7 @@ function applyRemotePlayback() {
       if (!els.nativeAudio.ended && Math.abs(current - target) > 1.5) mediaSeek(target);
     }
     applyMutePreference();
+    syncAudioKeepalive();
     return;
   }
 
@@ -6261,38 +7226,70 @@ function applyRemotePlayback() {
     try {
       if (pb?.playing) {
         if (!guestLocalPause) {
+          if (scAwaitingRealProgress) {
+            // Waiting for real PLAY_PROGRESS after synthetic PLAY or skip:
+            // never overwrite scPosition or spam seekTo() on a deferred iframe;
+            // let the stall watchdog and onPageVisible() recover if frozen.
+            applyMutePreference();
+            syncAudioKeepalive();
+            return;
+          }
           if (scEnded) {
             if (scDuration > 0 && target < scDuration - 4) {
               scEnded = false;
               setSoundCloudPosition(target, true);
-              scWidget.seekTo(Math.round(target * 1000));
+              scLastProgressPos = target;
+              scLastProgressAt = Date.now();
+              if (scPendingSkipIndex !== null) {
+                scPendingSkipSeek = target;
+              } else {
+                scWidget.seekTo(Math.round(target * 1000));
+              }
               lastGuestSeekAt = now;
-              scWidget.play();
+              mediaPlay();
             }
           } else if (!scPlaying) {
             if (Math.abs(current - target) > 1.5) {
               setSoundCloudPosition(target, true);
-              scWidget.seekTo(Math.round(target * 1000));
+              scLastProgressPos = target;
+              scLastProgressAt = Date.now();
+              if (scPendingSkipIndex !== null) {
+                scPendingSkipSeek = target;
+              } else {
+                scWidget.seekTo(Math.round(target * 1000));
+              }
               lastGuestSeekAt = now;
             }
-            scWidget.play();
+            mediaPlay();
           } else if (Math.abs(current - target) > 2.5 && (canDriftSeek || Math.abs(current - target) > 15)) {
             setSoundCloudPosition(target, true);
+            scLastProgressPos = target;
+            scLastProgressAt = Date.now();
             scWidget.seekTo(Math.round(target * 1000));
             lastGuestSeekAt = now;
           }
         }
       } else {
-        if (scPlaying) scWidget.pause();
+        if (scPlaying || scAwaitingRealProgress) {
+          scAwaitingRealProgress = false;
+          scWidget.pause();
+        }
         if (!scEnded && Math.abs(current - target) > 1.5) {
           setSoundCloudPosition(target, true);
-          scWidget.seekTo(Math.round(target * 1000));
+          scLastProgressPos = target;
+          scLastProgressAt = Date.now();
+          if (scPendingSkipIndex !== null) {
+            scPendingSkipSeek = target;
+          } else {
+            scWidget.seekTo(Math.round(target * 1000));
+          }
         }
       }
     } catch {
       return;
     }
     applyMutePreference();
+    syncAudioKeepalive();
     return;
   }
 
@@ -6337,6 +7334,7 @@ function applyRemotePlayback() {
   }
 
   applyMutePreference();
+  syncAudioKeepalive();
 }
 
 function applyMutePreference() {
@@ -6408,10 +7406,14 @@ function destroyPlayer() {
   clearYouTubeTimers();
   clearScResumeTimer();
   clearScPostUnlockTimer();
+  clearScHydrateTimer();
+  clearScPlaylistRefreshTimer();
   ytHiddenResumeEpoch = 0;
   ytUnlockResumeEpoch = 0;
   scHiddenResumeEpoch = 0;
   scUnlockResumeEpoch = 0;
+  scHiddenStallNudgeEpoch = 0;
+  scStallRecoveryCount = 0;
   disposeNativeHls();
   teardownLegacyIframes();
 
@@ -6428,6 +7430,7 @@ function destroyPlayer() {
   nativeVideoUrl = '';
   nativePendingSeek = null;
   nativeUsingFallback = false;
+  nativeLoading = false;
   nativeLastGoodTime = 0;
   nativeLastProgressAt = 0;
   nativeLastProgressTime = -1;
@@ -6482,6 +7485,7 @@ function clearPlayer() {
   if (isAnyPipActive()) exitPip();
   stopCanvasPip();
   destroyPlayer();
+  audioKeepalive.stop();
   guestLocalPause = false;
   pendingEndedItemId = '';
   endedRetryItemId = '';
@@ -6616,7 +7620,7 @@ function updatePlayerChrome() {
     if (isNativeMedia()) {
       notPlaying = !mediaPlaying();
     } else if (isSoundCloudMedia()) {
-      notPlaying = !scPlaying;
+      notPlaying = !scPlaying || scAwaitingRealProgress;
     } else {
       const state = mediaState();
       notPlaying = state !== 1 && state !== 3 && state !== 0;
@@ -6739,6 +7743,58 @@ if (code) {
       }
     }
 
+    // SoundCloud iframe stall watchdog: detect deferred OOPIF loads
+    // (synthetic PLAY with loadedProgress: 0) or mid-track stalls where
+    // PLAY_PROGRESS stops advancing.
+    if (
+      isSoundCloudMedia()
+      && scReady
+      && !scEnded
+      && room.playback?.playing
+      && !(isHost() && hostExplicitPause)
+      && (isHost() || !guestLocalPause)
+      && (scPlaying || scAwaitingRealProgress)
+    ) {
+      const now = Date.now();
+      const refAt = scAwaitingRealProgress ? (scPlayStartedAt || scLastProgressAt) : scLastProgressAt;
+      const stallLimitMs = scAwaitingRealProgress
+        ? (document.hidden ? 6000 : 8000)
+        : (document.hidden ? 18_000 : 15_000);
+      if (refAt > 0 && now - refAt >= stallLimitMs) {
+        if (document.hidden) {
+          pendingIframeReloadOnVisible = true;
+          if (isHost()) hostInterruptedPause = true;
+          if (hiddenEpoch > 0 && scHiddenStallNudgeEpoch < hiddenEpoch) {
+            scHiddenStallNudgeEpoch = hiddenEpoch;
+            scPlayStartedAt = now;
+            scLastProgressAt = now;
+            try {
+              scWidget?.play?.();
+            } catch {
+              // Ignore; foreground recovery will rebuild.
+            }
+          }
+          return;
+        }
+        if (scStallRecoveryCount < 1) {
+          scStallRecoveryCount += 1;
+          const item = room.nowPlaying;
+          const cached = getCachedResolvedMedia(item);
+          const isDefinitiveIframe = Boolean(
+            cached && !cached.ok && cached.reason === 'no-transcoding',
+          );
+          loadNativeTrack(item, {
+            resumeAt: isHost() ? Math.max(mediaTime(), scPosition) : null,
+            forceRefresh: !isDefinitiveIframe,
+            preserveRecovery: true,
+            forceRebuildIframe: true,
+            disableSoundCloudPlaylist: Boolean(scLoadedPlaylistId && scAwaitingRealProgress),
+          });
+          return;
+        }
+      }
+    }
+
     if (isHost()) {
       if (
         !playerReady
@@ -6800,7 +7856,13 @@ function onPageVisible() {
   nativeBackgroundRetryStep = 0;
   syncWakeLock();
   if (isSoundCloudMedia() && !scReady && scLoadTimer) {
-    scheduleSoundCloudLoadTimer();
+    if (scLoadStartedWhileHidden && scLoadStartedAt > 0 && Date.now() - scLoadStartedAt >= 3000) {
+      pendingIframeReloadOnVisible = true;
+    } else if (scLoadStartedWhileHidden) {
+      scheduleSoundCloudLoadTimer(3000);
+    } else {
+      scheduleSoundCloudLoadTimer();
+    }
   }
   if (isYouTubeMedia() && !playerReady && ytLoadTimer) {
     scheduleYouTubeLoadTimer();
@@ -6829,6 +7891,7 @@ function onPageVisible() {
       resumeAt: isHost() ? Math.max(mediaTime(), nativeLastGoodTime) : null,
       forceRefresh: !isDefinitiveIframe,
       forceRebuildIframe: true,
+      disableSoundCloudPlaylist: Boolean(scLoadedPlaylistId && scAwaitingRealProgress),
     });
     return;
   }
@@ -6837,6 +7900,48 @@ function onPageVisible() {
     syncNativeVideo(true);
   } else if (isNativeMedia() && !nativeHasVideo && !miniMode) {
     maybeAttachDeferredVideo();
+  }
+  if (
+    joined
+    && room?.nowPlaying
+    && isSoundCloudMedia()
+    && scReady
+    && scAwaitingRealProgress
+    && !scEnded
+    && room.playback?.playing
+    && !(isHost() && hostExplicitPause)
+    && (isHost() || !guestLocalPause)
+  ) {
+    const stalledMs = scPlayStartedAt > 0 ? Date.now() - scPlayStartedAt : 0;
+    if (stalledMs >= 2000) {
+      recoverFromIframeLockInterrupt();
+      return;
+    }
+    try {
+      scWidget?.play?.();
+    } catch {
+      // Ignore; post-foreground timer below will rebuild if still stalled.
+    }
+    const itemId = room.nowPlaying.id || '';
+    const widgetRef = scWidget;
+    clearScPostUnlockTimer();
+    scPostUnlockTimer = setTimeout(() => {
+      scPostUnlockTimer = null;
+      if (
+        !document.hidden
+        && isSoundCloudMedia()
+        && scWidget === widgetRef
+        && room?.nowPlaying?.id === itemId
+        && room?.playback?.playing
+        && !(isHost() && hostExplicitPause)
+        && (isHost() || !guestLocalPause)
+        && scAwaitingRealProgress
+        && !scEnded
+      ) {
+        recoverFromIframeLockInterrupt();
+      }
+    }, 1200);
+    return;
   }
   if (joined && room?.nowPlaying) {
     const needsResume = pendingNativePlayOnVisible || hostInterruptedPause;
@@ -6923,6 +8028,7 @@ window.addEventListener('online', () => {
       resumeAt: isHost() ? Math.max(mediaTime(), nativeLastGoodTime) : null,
       forceRefresh: !isDefinitiveIframe,
       forceRebuildIframe: true,
+      disableSoundCloudPlaylist: Boolean(scLoadedPlaylistId && scAwaitingRealProgress),
     });
     return;
   }
@@ -6981,6 +8087,9 @@ const handleGlobalUserGesture = (event) => {
       mediaPlay();
     }
   }
+  if (!onMediaControl && audioKeepalive.needsUserGesture()) {
+    audioKeepalive.onUserGesture();
+  }
   if (event?.target?.closest?.('#awake-btn, #play-btn, #mini-play-btn')) return;
   if (wakeLock.needsUserGesture()) wakeLock.onUserGesture();
 };
@@ -7028,6 +8137,7 @@ document.addEventListener('click', (event) => {
 
 window.addEventListener('beforeunload', () => {
   clearOptimisticPlay();
+  audioKeepalive.dispose();
   wakeLock.dispose();
   stopCanvasPip();
   disposeNativeHls();
@@ -7044,6 +8154,7 @@ window.JukeboxMedia = {
         keepAwakeEnabled,
         wakeLockActive: wakeLock.isActive(),
         wakeLockMode: wakeLock.getMode(),
+        keepaliveActive: audioKeepalive.isActive(),
       };
     }
 
@@ -7077,6 +8188,7 @@ window.JukeboxMedia = {
       keepAwakeEnabled,
       wakeLockActive: wakeLock.isActive(),
       wakeLockMode: wakeLock.getMode(),
+      keepaliveActive: audioKeepalive.isActive(),
       playing,
       time: Number.isFinite(time) ? time : 0,
       duration: Number.isFinite(duration) ? duration : 0,
