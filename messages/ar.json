@@ -427,6 +427,14 @@
     },
     "playlistVoteAllQueued": "تمت الموافقة على القائمة، لكن جميع مقاطع {title} موجودة بالفعل في قائمة الانتظار.",
     "playlistVoteRejected": "تم رفض قائمة التشغيل: لم تتم إضافة {title}.",
-    "playlistVoteExpired": "انتهى وقت التصويت: لم تتم إضافة {title}."
+    "playlistVoteExpired": "انتهى وقت التصويت: لم تتم إضافة {title}.",
+    "drmWarnTitle": "قد يتوقف مؤقتا عند إطفاء الشاشة",
+    "drmWarnBody": "تحمي SoundCloud هذا المقطع بتقنية DRM، لذلك لا يمكن تحميله مسبقا في الخلفية على الهواتف. عندما يحين دوره، قد تحتاج إلى إبقاء الشاشة مضاءة أو الضغط على تشغيل مرة أخرى.",
+    "drmWarnTip": "إضافة رابط ألبوم أو قائمة تشغيل SoundCloud كاملة بدلا من ذلك يتيح الانتقال بين المقاطع والشاشة مطفأة.",
+    "drmWarnCancel": "إلغاء",
+    "drmWarnAddAnyway": "إضافة على أي حال",
+    "drmSuggestEyebrow": "تطابق على YouTube · يعمل والشاشة مطفأة",
+    "drmUseYoutube": "استخدام نسخة YouTube",
+    "drmWarnAddSoundCloud": "إضافة SoundCloud على أي حال"
   }
 }

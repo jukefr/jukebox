@@ -5338,4 +5338,85 @@ test.describe('listening room', () => {
       await closeSession(host.context);
     }
   });
+
+  test('warns before adding standalone DRM-only SoundCloud tracks and lets users accept YouTube match, keep SoundCloud, or cancel', async ({
+    browser,
+  }) => {
+    const host = await newSession(browser);
+    const errors: string[] = [];
+    host.page.on('pageerror', (e) => errors.push(e.message));
+
+    try {
+      await startRoom(host.page, 'Kay');
+
+      // 1. Non-DRM SoundCloud track queues immediately with no DRM modal.
+      await host.page.fill('#add-input', 'https://soundcloud.com/forss/flickermood');
+      await host.page.click('#add-btn');
+      await expect(host.page.locator('#now-title')).toContainText('Flickermood');
+      await expect(host.page.locator('#drm-modal')).toBeHidden();
+
+      // 2. Standalone DRM SoundCloud track WITH a YouTube proposal opens the modal before queuing.
+      const drmUrl = 'https://soundcloud.com/fixture/drm-track-solo';
+      await host.page.fill('#add-input', drmUrl);
+      await host.page.click('#add-btn');
+
+      await expect(host.page.locator('#drm-modal')).toBeVisible();
+      await expect(host.page.locator('#drm-title')).toContainText('screen is off');
+      await expect(host.page.locator('#drm-body')).toContainText('DRM');
+      await expect(host.page.locator('#drm-track-meta')).toBeVisible();
+      await expect(host.page.locator('#drm-suggestion')).toBeVisible();
+      await expect(host.page.locator('#drm-suggest-title')).toContainText('Never Gonna Give You Up');
+      await expect(host.page.locator('#drm-suggest-meta')).toContainText('Rick Astley · 3:33');
+      await expect(host.page.locator('#drm-use-youtube')).toBeVisible();
+      await expect(host.page.locator('#drm-confirm')).toContainText('Add SoundCloud anyway');
+      // Nothing added to the queue yet.
+      await expect(host.page.locator('#queue-list .queue-item')).toHaveCount(0);
+
+      // 3. Cancel closes modal, preserves input URL, and leaves queue unchanged.
+      await host.page.click('#drm-cancel');
+      await expect(host.page.locator('#drm-modal')).toBeHidden();
+      await expect(host.page.locator('#add-input')).toHaveValue(drmUrl);
+      await expect(host.page.locator('#queue-list .queue-item')).toHaveCount(0);
+
+      // 4. Re-submit and press Escape -> also cancels cleanly.
+      await host.page.click('#add-btn');
+      await expect(host.page.locator('#drm-modal')).toBeVisible();
+      await host.page.keyboard.press('Escape');
+      await expect(host.page.locator('#drm-modal')).toBeHidden();
+      await expect(host.page.locator('#queue-list .queue-item')).toHaveCount(0);
+
+      // 5. Re-submit and deny proposal ("Add SoundCloud anyway") -> queues the original SoundCloud track.
+      await host.page.click('#add-btn');
+      await expect(host.page.locator('#drm-modal')).toBeVisible();
+      await host.page.click('#drm-confirm');
+      await expect(host.page.locator('#drm-modal')).toBeHidden();
+      await expect(host.page.locator('#add-input')).toHaveValue('');
+      await expect(host.page.locator('#queue-list .queue-item')).toHaveCount(1);
+      await expect(host.page.locator('#queue-list .queue-item').first()).toContainText('SoundCloud');
+
+      // 6. Second DRM track WITH YouTube proposal -> accept proposal ("Use YouTube version") queues YouTube track instead!
+      await host.page.fill('#add-input', 'https://soundcloud.com/fixture/drm-track-accept-yt');
+      await host.page.click('#add-btn');
+      await expect(host.page.locator('#drm-modal')).toBeVisible();
+      await expect(host.page.locator('#drm-suggestion')).toBeVisible();
+      await host.page.click('#drm-use-youtube');
+      await expect(host.page.locator('#drm-modal')).toBeHidden();
+      await expect(host.page.locator('#add-input')).toHaveValue('');
+      await expect(host.page.locator('#queue-list .queue-item')).toHaveCount(2);
+      await expect(host.page.locator('#queue-list .queue-item').nth(1)).toContainText('Never Gonna Give You Up');
+
+      // 7. DRM track with NO YouTube match hides suggestion card and falls back to primary "Add anyway".
+      await host.page.fill('#add-input', 'https://soundcloud.com/fixture/drm-track-nomatch');
+      await host.page.click('#add-btn');
+      await expect(host.page.locator('#drm-modal')).toBeVisible();
+      await expect(host.page.locator('#drm-suggestion')).toBeHidden();
+      await expect(host.page.locator('#drm-confirm')).toContainText('Add anyway');
+      await host.page.click('#drm-cancel');
+      await expect(host.page.locator('#drm-modal')).toBeHidden();
+
+      expect(errors).toEqual([]);
+    } finally {
+      await closeSession(host.context);
+    }
+  });
 });

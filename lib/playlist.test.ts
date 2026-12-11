@@ -11,10 +11,13 @@ import {
   fetchPlaylistMeta,
   normalizeYtDlpPlaylist,
   parsePlaylistUrl,
+  pickBestYouTubeMatch,
+  searchYouTubeMatch,
 } from '../server/youtube.js';
 import {
   backfillSoundCloudPlaylistMeta,
   fetchSoundCloudPlaylistApi,
+  isSoundCloudTrackDrmOnly,
   pickBestSharedSoundCloudPlaylist,
 } from '../server/proxy.js';
 import {
@@ -1626,5 +1629,124 @@ describe('SoundCloud legacy playlist backfill', () => {
     expect(updates).toEqual([
       { itemId: 'new-single', playlistId: 'https://api.soundcloud.com/playlists/777777', playlistIndex: 2 },
     ]);
+  });
+
+  test('isSoundCloudTrackDrmOnly detects DRM-only tracks, allows non-DRM streams, and fails open on errors', async () => {
+    const fetchImpl: typeof fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/tracks/111?')) {
+        return new Response(
+          JSON.stringify({
+            media: {
+              transcodings: [
+                { url: 'https://api-v2.soundcloud.com/media/111/a', format: { protocol: 'ctr-encrypted-hls', mime_type: 'audio/mp4' } },
+                { url: 'https://api-v2.soundcloud.com/media/111/b', format: { protocol: 'cbc-encrypted-hls', mime_type: 'audio/mp4' } },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('/tracks/222?')) {
+        return new Response(
+          JSON.stringify({
+            media: {
+              transcodings: [
+                { url: 'https://api-v2.soundcloud.com/media/222/a', format: { protocol: 'hls', mime_type: 'audio/mp4; codecs="mp4a.40.2"' } },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('err', { status: 503 });
+    }) as unknown as typeof fetch;
+
+    expect(
+      await isSoundCloudTrackDrmOnly('https://api.soundcloud.com/tracks/111', {
+        fetchImpl,
+        clientId: 'testclientid1234567890',
+      }),
+    ).toBe(true);
+    expect(
+      await isSoundCloudTrackDrmOnly('222', {
+        fetchImpl,
+        clientId: 'testclientid1234567890',
+      }),
+    ).toBe(false);
+    expect(
+      await isSoundCloudTrackDrmOnly('333', {
+        fetchImpl,
+        clientId: 'testclientid1234567890',
+      }),
+    ).toBe(false);
+    expect(await isSoundCloudTrackDrmOnly('not-a-track', { fetchImpl, clientId: 'testclientid1234567890' })).toBe(false);
+  });
+
+  test('pickBestYouTubeMatch prefers close official audio, skips covers/dramas/duplicates, and searchYouTubeMatch parses InnerTube', async () => {
+    const match = pickBestYouTubeMatch(
+      [
+        { videoId: 'drama000001', title: 'Unrelated 2h Drama Episode', author: 'ShortTV', durationText: '2:15:56', durationSec: 8156, live: false },
+        { videoId: 'cover000002', title: 'PE TU VAS GUERIR (Nightcore Slowed Cover)', author: 'Random', durationText: '2:29', durationSec: 149, live: false },
+        { videoId: 'Ty09755piSs', title: 'PE TU VAS GUÉRIR', author: 'Linton', durationText: '2:29', durationSec: 149, live: false },
+      ],
+      { title: 'PE TU VAS GUÉRIR', author: 'Linton', durationSec: 149 },
+    );
+    expect(match?.sourceId).toBe('Ty09755piSs');
+    expect(match?.sourceUrl).toBe('https://www.youtube.com/watch?v=Ty09755piSs');
+
+    // Excluding the only good match returns null instead of suggesting a drama or bad cover.
+    const excluded = pickBestYouTubeMatch(
+      [
+        { videoId: 'drama000001', title: 'Unrelated 2h Drama Episode', author: 'ShortTV', durationText: '2:15:56', durationSec: 8156, live: false },
+        { videoId: 'Ty09755piSs', title: 'PE TU VAS GUÉRIR', author: 'Linton', durationText: '2:29', durationSec: 149, live: false },
+      ],
+      { title: 'PE TU VAS GUÉRIR', author: 'Linton', durationSec: 149, excludeIds: new Set(['Ty09755piSs']) },
+    );
+    expect(excluded).toBeNull();
+
+    // InnerTube search response parsing + fail-open on HTTP error.
+    const okFetch: typeof fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          contents: {
+            twoColumnSearchResultsRenderer: {
+              primaryContents: {
+                sectionListRenderer: {
+                  contents: [
+                    {
+                      itemSectionRenderer: {
+                        contents: [
+                          {
+                            videoRenderer: {
+                              videoId: 'Ty09755piSs',
+                              title: { runs: [{ text: 'PE TU VAS GUÉRIR' }] },
+                              ownerText: { runs: [{ text: 'Linton' }] },
+                              lengthText: { simpleText: '2:29' },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )) as unknown as typeof fetch;
+
+    const found = await searchYouTubeMatch({
+      title: 'PE TU VAS GUÉRIR',
+      author: 'Linton',
+      durationSec: 149,
+      fetchImpl: okFetch,
+    });
+    expect(found?.sourceId).toBe('Ty09755piSs');
+    expect(found?.durationText).toBe('2:29');
+
+    const failFetch: typeof fetch = (async () => new Response('err', { status: 500 })) as unknown as typeof fetch;
+    expect(await searchYouTubeMatch({ title: 'PE TU VAS GUÉRIR', author: 'Linton', fetchImpl: failFetch })).toBeNull();
   });
 });

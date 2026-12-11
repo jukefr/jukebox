@@ -427,6 +427,14 @@
     },
     "playlistVoteAllQueued": "Playlist aprovada, mas todas as faixas de {title} já estão na fila.",
     "playlistVoteRejected": "Playlist recusada: {title} não foi adicionada.",
-    "playlistVoteExpired": "Tempo esgotado: {title} não foi adicionada."
+    "playlistVoteExpired": "Tempo esgotado: {title} não foi adicionada.",
+    "drmWarnTitle": "Pode pausar com a tela desligada",
+    "drmWarnBody": "O SoundCloud protege esta faixa com DRM, então ela não pode ser pré-carregada em segundo plano no celular. Quando chegar a vez dela, talvez você precise manter a tela acesa ou tocar em reproduzir novamente.",
+    "drmWarnTip": "Adicionar o link completo de um álbum ou playlist do SoundCloud permite trocar de faixa com a tela desligada.",
+    "drmWarnCancel": "Cancelar",
+    "drmWarnAddAnyway": "Adicionar mesmo assim",
+    "drmSuggestEyebrow": "Correspondência no YouTube · toca com a tela desligada",
+    "drmUseYoutube": "Usar versão do YouTube",
+    "drmWarnAddSoundCloud": "Adicionar SoundCloud mesmo assim"
   }
 }

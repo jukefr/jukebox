@@ -524,3 +524,269 @@ export async function fetchVideoMeta(
     return { ok: true, title: 'YouTube video', author: '' };
   }
 }
+
+const MATCH_NOISE_WORDS = new Set([
+  'official',
+  'audio',
+  'video',
+  'music',
+  'lyrics',
+  'lyric',
+  'hd',
+  'hq',
+  'mv',
+  'feat',
+  'ft',
+  'prod',
+  'topic',
+  'vevo',
+]);
+
+const VARIANT_PENALTY_TERMS = [
+  'cover',
+  'karaoke',
+  'reaction',
+  'nightcore',
+  'slowed',
+  'sped up',
+  'reverb',
+  '8d',
+  'instrumental',
+  'type beat',
+  'concert',
+];
+
+function normalizeMatchText(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function tokenizeMatchText(value, { stripNoise = false } = {}) {
+  const normalized = normalizeMatchText(value);
+  const raw = normalized.match(/[\p{L}\p{N}]+/gu) || [];
+  if (!stripNoise) return raw;
+  const filtered = raw.filter((token) => !MATCH_NOISE_WORDS.has(token));
+  return filtered.length > 0 ? filtered : raw;
+}
+
+function parseDurationTextSeconds(value) {
+  const raw = String(value || '').trim();
+  if (!/^\d{1,2}(?::\d{2}){1,2}$/.test(raw)) return 0;
+  const parts = raw.split(':').map(Number);
+  if (parts.some((n) => !Number.isFinite(n))) return 0;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return parts[0] * 3600 + parts[1] * 60 + parts[2];
+}
+
+function extractSearchVideoCandidates(data, limit = 8) {
+  const results = [];
+  const seen = new Set();
+  const sections =
+    data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
+  for (const section of sections) {
+    const items = section?.itemSectionRenderer?.contents || [];
+    for (const item of items) {
+      const video = item?.videoRenderer;
+      const videoId = typeof video?.videoId === 'string' ? video.videoId : '';
+      if (!VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
+      seen.add(videoId);
+
+      const title = cleanText(ytText(video.title), 200);
+      const author = cleanText(ytText(video.ownerText) || ytText(video.shortBylineText), 120);
+      const durationText = cleanText(ytText(video.lengthText), 24);
+      const durationSec = parseDurationTextSeconds(durationText);
+      const badges = Array.isArray(video.badges) ? video.badges : [];
+      const live =
+        !durationText
+        || durationSec <= 0
+        || badges.some((badge) => /\blive\b/i.test(badge?.metadataBadgeRenderer?.label || ''));
+      if (!title || isUnavailablePlaceholder(title, author)) continue;
+
+      results.push({
+        videoId,
+        title,
+        author,
+        durationText,
+        durationSec,
+        live,
+      });
+      if (results.length >= limit) return results;
+    }
+  }
+  return results;
+}
+
+/**
+ * Score candidate YouTube search results against a SoundCloud track's metadata
+ * and return the best confident match (or null when no candidate is close enough).
+ *
+ * @param {Array<{ videoId: string, title: string, author: string, durationText?: string, durationSec?: number, live?: boolean }>} candidates
+ * @param {{ title?: string, author?: string, durationSec?: number, excludeIds?: Iterable<string> | null }} [target]
+ */
+export function pickBestYouTubeMatch(
+  candidates,
+  { title = '', author = '', durationSec = 0, excludeIds = null } = {},
+) {
+  if (!Array.isArray(candidates) || candidates.length === 0) return null;
+  const excluded = excludeIds instanceof Set ? excludeIds : new Set(excludeIds || []);
+
+  const titleTokens = tokenizeMatchText(title, { stripNoise: true });
+  const titleNorm = titleTokens.join(' ');
+  if (titleTokens.length === 0) return null;
+
+  const authorTokens = tokenizeMatchText(author, { stripNoise: true });
+  const authorNorm = authorTokens.join(' ');
+  const targetTitleRawNorm = normalizeMatchText(title);
+  const targetDur = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0;
+
+  let best = null;
+  let bestScore = -Infinity;
+
+  for (const cand of candidates) {
+    if (!cand || !VIDEO_ID_RE.test(String(cand.videoId || ''))) continue;
+    if (excluded.has(cand.videoId)) continue;
+    if (cand.live) continue;
+
+    const candDur = Number.isFinite(cand.durationSec) && cand.durationSec > 0
+      ? cand.durationSec
+      : parseDurationTextSeconds(cand.durationText);
+    if (candDur <= 0) continue;
+    if (candDur > 1800 && targetDur <= 1200) continue;
+    if (targetDur > 0 && Math.abs(candDur - targetDur) > Math.max(90, targetDur * 0.65)) {
+      continue;
+    }
+
+    const candTitleTokens = tokenizeMatchText(cand.title, { stripNoise: true });
+    const candTitleTokenSet = new Set(candTitleTokens);
+    const candTitleNorm = candTitleTokens.join(' ');
+    const candTitleRawNorm = normalizeMatchText(cand.title);
+    const candAuthorTokens = tokenizeMatchText(cand.author, { stripNoise: true });
+    const candAuthorTokenSet = new Set(candAuthorTokens);
+    const candAuthorNorm = candAuthorTokens.join(' ');
+
+    let matchedTitleTokens = 0;
+    for (const token of titleTokens) {
+      if (candTitleTokenSet.has(token)) matchedTitleTokens += 1;
+    }
+    const titleRatio = matchedTitleTokens / titleTokens.length;
+    const titleSubstring = titleNorm.length >= 4 && candTitleNorm.includes(titleNorm);
+    if (titleRatio < 0.6 && !titleSubstring) continue;
+
+    let authorMatchChannel = false;
+    let authorMatchTitle = false;
+    if (authorTokens.length > 0) {
+      let inChannel = 0;
+      let inTitle = 0;
+      for (const token of authorTokens) {
+        if (candAuthorTokenSet.has(token)) inChannel += 1;
+        if (candTitleTokenSet.has(token)) inTitle += 1;
+      }
+      authorMatchChannel = (authorNorm.length >= 3 && candAuthorNorm.includes(authorNorm))
+        || (inChannel / authorTokens.length) >= 0.5;
+      authorMatchTitle = (authorNorm.length >= 3 && candTitleNorm.includes(authorNorm))
+        || (inTitle / authorTokens.length) >= 0.5;
+    }
+    const hasAuthorMatch = authorMatchChannel || authorMatchTitle;
+
+    // Short generic titles (1-2 words) without an author match need a tight duration match.
+    const durDiff = targetDur > 0 ? Math.abs(candDur - targetDur) : Infinity;
+    if (authorTokens.length > 0 && !hasAuthorMatch && titleTokens.length <= 2 && durDiff > 10) {
+      continue;
+    }
+
+    let score = titleRatio * 50;
+    if (titleSubstring) score += 15;
+    if (authorMatchChannel) score += 30;
+    else if (authorMatchTitle) score += 20;
+
+    if (/\btopic\b/i.test(cand.author || '') || /\bofficial\s+(audio|video)\b/i.test(cand.title || '')) {
+      score += 8;
+    }
+    if (targetDur > 0) {
+      if (durDiff <= 5) score += 25;
+      else if (durDiff <= 15) score += 15;
+      else if (durDiff <= 35) score += 5;
+      else if (durDiff > 45) score -= 15;
+    }
+
+    for (const term of VARIANT_PENALTY_TERMS) {
+      if (candTitleRawNorm.includes(term) && !targetTitleRawNorm.includes(term)) {
+        score -= 20;
+      }
+    }
+    if (/\blive\b/i.test(candTitleRawNorm) && !/\blive\b/i.test(targetTitleRawNorm)) {
+      score -= 15;
+    }
+
+    if (score >= 45 && score > bestScore) {
+      bestScore = score;
+      best = {
+        provider: 'youtube',
+        sourceId: cand.videoId,
+        sourceUrl: `https://www.youtube.com/watch?v=${cand.videoId}`,
+        title: cand.title,
+        author: cand.author,
+        durationText: cand.durationText || '',
+        thumbnail: `https://i.ytimg.com/vi/${cand.videoId}/mqdefault.jpg`,
+      };
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Search YouTube's public InnerTube endpoint for a matching playable video
+ * corresponding to a DRM-only SoundCloud track. Fail-open: returns null on
+ * network/parse errors or low-confidence results.
+ *
+ * @param {{ title?: string, author?: string, durationSec?: number, excludeIds?: Iterable<string> | null, fetchImpl?: typeof fetch }} [options]
+ */
+export async function searchYouTubeMatch({
+  title = '',
+  author = '',
+  durationSec = 0,
+  excludeIds = null,
+  fetchImpl = fetch,
+} = {}) {
+  const cleanTitle = cleanText(title, 160);
+  const cleanAuthor = cleanText(author, 80);
+  if (!cleanTitle) return null;
+
+  const query = cleanAuthor && !normalizeMatchText(cleanTitle).includes(normalizeMatchText(cleanAuthor))
+    ? `${cleanAuthor} ${cleanTitle}`
+    : cleanTitle;
+
+  try {
+    const response = await fetchImpl('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': INNERTUBE_WEB_UA,
+        origin: 'https://www.youtube.com',
+      },
+      body: JSON.stringify({
+        context: { client: INNERTUBE_WEB_CLIENT },
+        query,
+        params: 'EgIQAQ%3D%3D',
+      }),
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!response.ok) {
+      response.body?.cancel?.().catch(() => {});
+      return null;
+    }
+    const data = await response.json();
+    const candidates = extractSearchVideoCandidates(data, 8);
+    return pickBestYouTubeMatch(candidates, {
+      title: cleanTitle,
+      author: cleanAuthor,
+      durationSec,
+      excludeIds,
+    });
+  } catch {
+    return null;
+  }
+}

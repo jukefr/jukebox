@@ -119,6 +119,7 @@ function makeSoundCloudTrack(pageUrl, fallbackIndex = 0) {
     author: 'SoundCloud',
   };
   const apiUrl = `https://api.soundcloud.com/tracks/${meta.id}`;
+  const isDrmFixture = /\/drm-/i.test(pageUrl);
   return {
     provider: 'soundcloud',
     sourceId: apiUrl,
@@ -127,6 +128,7 @@ function makeSoundCloudTrack(pageUrl, fallbackIndex = 0) {
     title: meta.title,
     author: meta.author,
     thumbnail: `https://i1.sndcdn.com/artworks-${meta.id}-t500x500.jpg`,
+    ...(isDrmFixture ? { drmOnly: true } : {}),
   };
 }
 
@@ -226,6 +228,22 @@ function soundCloudFixture(candidate) {
   return {
     ok: true,
     ...makeSoundCloudTrack(pageUrl),
+  };
+}
+
+export function fixtureYouTubeSuggestion(sourceUrl, excludeIds = new Set()) {
+  const url = String(sourceUrl || '');
+  if (!/\/drm-/i.test(url) || /\/drm-[^/]*nomatch/i.test(url)) return null;
+  const candidateId = 'dQw4w9WgXcQ';
+  if (excludeIds.has(candidateId)) return null;
+  return {
+    provider: 'youtube',
+    sourceId: candidateId,
+    sourceUrl: `https://www.youtube.com/watch?v=${candidateId}`,
+    title: 'Never Gonna Give You Up',
+    author: 'Rick Astley',
+    durationText: '3:33',
+    thumbnail: `https://i.ytimg.com/vi/${candidateId}/mqdefault.jpg`,
   };
 }
 

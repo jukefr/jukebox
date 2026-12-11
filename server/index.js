@@ -5,7 +5,13 @@ import express from 'express';
 import { Server } from 'socket.io';
 import { RoomStore, normalizeCode } from './rooms.js';
 import { fetchMediaMeta, parseMediaUrl } from './media.js';
-import { backfillSoundCloudPlaylistMeta, mountMediaProxy } from './proxy.js';
+import {
+  backfillSoundCloudPlaylistMeta,
+  inspectSoundCloudTrackDrm,
+  mountMediaProxy,
+} from './proxy.js';
+import { fixtureYouTubeSuggestion } from './fixtures.js';
+import { searchYouTubeMatch } from './youtube.js';
 import { DEFAULT_VOTE_TTL_MS, PlaylistVoteManager } from './playlist-votes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -624,6 +630,21 @@ io.on('connection', (socket) => {
           return respond({ ok: false, error: 'Every track in that playlist is already in the queue.' });
         }
 
+        const confirmDrm = Boolean(payload?.confirmDrm);
+        if (
+          !confirmDrm
+          && meta.provider === 'soundcloud'
+          && freshTracks.some((track) => track.drmOnly && !track.playlistId)
+        ) {
+          return respond({
+            ok: true,
+            kind: 'confirm-drm',
+            url,
+            title: meta.title,
+            author: meta.author,
+          });
+        }
+
         const proposal = playlistVotes.propose(
           room.code,
           {
@@ -677,14 +698,98 @@ io.on('connection', (socket) => {
         return respond({ ok: false, error: "That's already in the queue." });
       }
 
+      const confirmDrm = Boolean(payload?.confirmDrm);
+      let prematchedPlaylistId = '';
+      let prematchedPlaylistIndex = null;
+      let peerPlaylistUpdates = [];
+
+      if (!confirmDrm && meta.provider === 'soundcloud' && meta.embedUrl) {
+        const drmInfo = meta.drmOnly
+          ? { drmOnly: true, durationSec: 0 }
+          : await inspectSoundCloudTrackDrm(meta.sourceId);
+        if (drmInfo.drmOnly) {
+          const existingItems = [
+            ...(room.nowPlaying ? [room.nowPlaying] : []),
+            ...room.queue,
+          ];
+          const hasExistingSoundCloud = existingItems.some(
+            (entry) => entry?.provider === 'soundcloud' && Boolean(entry.embedUrl),
+          );
+          if (hasExistingSoundCloud) {
+            const pendingId = '__pending_drm_check__';
+            const matches = await backfillSoundCloudPlaylistMeta([
+              ...existingItems,
+              {
+                id: pendingId,
+                provider: 'soundcloud',
+                sourceId: meta.sourceId,
+                embedUrl: meta.embedUrl,
+              },
+            ]);
+            const selfMatch = matches.find((entry) => entry.itemId === pendingId);
+            if (selfMatch) {
+              prematchedPlaylistId = selfMatch.playlistId;
+              prematchedPlaylistIndex = selfMatch.playlistIndex;
+              peerPlaylistUpdates = matches.filter((entry) => entry.itemId !== pendingId);
+            }
+          }
+
+          if (!prematchedPlaylistId) {
+            const existingYtIds = new Set(
+              existingItems
+                .filter((entry) => entry?.provider === 'youtube' && entry.sourceId)
+                .map((entry) => entry.sourceId),
+            );
+            const suggestion = process.env.JUKEBOX_MEDIA_FIXTURES === '1'
+              ? fixtureYouTubeSuggestion(meta.sourceUrl, existingYtIds)
+              : await searchYouTubeMatch({
+                  title: meta.title,
+                  author: meta.author,
+                  durationSec: drmInfo.durationSec,
+                  excludeIds: existingYtIds,
+                });
+
+            const latestCtx = socketContext(socket);
+            if (!latestCtx || latestCtx.room.code !== initialRoom.code) {
+              return respond({ ok: false, error: 'You left the room.' });
+            }
+            if (store.hasSource(latestCtx.room, meta.provider, meta.sourceId)) {
+              return respond({ ok: false, error: "That's already in the queue." });
+            }
+
+            return respond({
+              ok: true,
+              kind: 'confirm-drm',
+              url,
+              title: meta.title,
+              author: meta.author,
+              suggestion,
+            });
+          }
+
+          const latestCtx = socketContext(socket);
+          if (!latestCtx || latestCtx.room.code !== initialRoom.code) {
+            return respond({ ok: false, error: 'You left the room.' });
+          }
+          if (store.hasSource(latestCtx.room, meta.provider, meta.sourceId)) {
+            return respond({ ok: false, error: "That's already in the queue." });
+          }
+        }
+      }
+
       const wasEmpty = !room.nowPlaying;
       const hadResumeIntent = Boolean(room.resumeOnHostReconnect || room.playback.playing);
+      if (peerPlaylistUpdates.length > 0) {
+        store.applySoundCloudPlaylistMeta(room, peerPlaylistUpdates);
+      }
       const result = store.addItem(room, {
         provider: meta.provider,
         sourceId: meta.sourceId,
         sourceUrl: meta.sourceUrl,
         embedUrl: meta.embedUrl,
         thumbnail: meta.thumbnail,
+        playlistId: prematchedPlaylistId,
+        playlistIndex: prematchedPlaylistIndex,
         title: meta.title,
         author: meta.author,
         addedBy: userId,

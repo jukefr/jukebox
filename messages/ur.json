@@ -427,6 +427,14 @@
     },
     "playlistVoteAllQueued": "پلے لسٹ منظور ہو گئی، لیکن {title} کے تمام ٹریکس پہلے سے قطار میں موجود ہیں۔",
     "playlistVoteRejected": "پلے لسٹ مسترد: {title} شامل نہیں کی گئی۔",
-    "playlistVoteExpired": "ووٹ کا وقت ختم: {title} شامل نہیں کی گئی۔"
+    "playlistVoteExpired": "ووٹ کا وقت ختم: {title} شامل نہیں کی گئی۔",
+    "drmWarnTitle": "اسکرین بند ہونے پر یہ رک سکتا ہے",
+    "drmWarnBody": "SoundCloud اس ٹریک کو DRM سے محفوظ رکھتا ہے، اس لیے فون پر اسے پس منظر میں پہلے سے لوڈ نہیں کیا جا سکتا۔ اس کی باری آنے پر آپ کو اسکرین کھلی رکھنی پڑ سکتی ہے یا دوبارہ پلے دبانا پڑ سکتا ہے۔",
+    "drmWarnTip": "اس کے بجائے مکمل SoundCloud البم یا پلے لسٹ کا لنک شامل کرنے سے اسکرین بند ہونے پر بھی گانے بدل سکتے ہیں۔",
+    "drmWarnCancel": "منسوخ کریں",
+    "drmWarnAddAnyway": "پھر بھی شامل کریں",
+    "drmSuggestEyebrow": "YouTube میچ · اسکرین بند ہونے پر بھی چلتا ہے",
+    "drmUseYoutube": "YouTube ورژن استعمال کریں",
+    "drmWarnAddSoundCloud": "پھر بھی SoundCloud شامل کریں"
   }
 }

@@ -427,6 +427,14 @@
     },
     "playlistVoteAllQueued": "Lista aprobada, pero todas las pistas de {title} ya están en la cola.",
     "playlistVoteRejected": "Lista rechazada: no se añadió {title}.",
-    "playlistVoteExpired": "Tiempo agotado: no se añadió {title}."
+    "playlistVoteExpired": "Tiempo agotado: no se añadió {title}.",
+    "drmWarnTitle": "Puede pausarse con la pantalla apagada",
+    "drmWarnBody": "SoundCloud protege esta pista con DRM, así que no se puede precargar en segundo plano en teléfonos. Cuando le toque sonar, puede que necesites mantener la pantalla encendida o pulsar reproducir de nuevo.",
+    "drmWarnTip": "Si añades el enlace completo de un álbum o una lista de SoundCloud, las pistas pueden cambiar con la pantalla apagada.",
+    "drmWarnCancel": "Cancelar",
+    "drmWarnAddAnyway": "Añadir de todos modos",
+    "drmSuggestEyebrow": "Coincidencia en YouTube · suena con pantalla apagada",
+    "drmUseYoutube": "Usar versión de YouTube",
+    "drmWarnAddSoundCloud": "Añadir SoundCloud de todos modos"
   }
 }

@@ -57,6 +57,7 @@ const FIXTURE_PNG = Buffer.from(
 
 const streamCache = new Map();
 const hlsCache = new Map();
+const scDrmCache = new Map();
 const inFlightStreams = new Map();
 const inFlightRefreshes = new Map();
 let scClientIdCache = { value: '', expiresAt: 0 };
@@ -1538,6 +1539,7 @@ export async function fetchSoundCloudPlaylistApi(
       title: cleanMetaText(full.title, 200) || 'SoundCloud track',
       author: cleanMetaText(full.user?.username || full.user?.full_name, 120),
       thumbnail: safeArtworkUrl(rawArtwork),
+      drmOnly: !hasProxyStream,
       ...(playlistEmbeddable && embeddable
         ? { playlistId: playlistApiUrl, playlistIndex: rawIndex }
         : {}),
@@ -1568,6 +1570,83 @@ export async function fetchSoundCloudPlaylistApi(
 
 const SOUNDCLOUD_TRACK_URL_RE = /^https:\/\/api\.soundcloud\.com\/tracks\/(\d{1,15})$/;
 const SOUNDCLOUD_PLAYLIST_URL_RE = /^https:\/\/api\.soundcloud\.com\/playlists\/(\d{1,15})$/;
+
+/**
+ * Inspect whether a SoundCloud track only exposes DRM-encrypted transcodings
+ * (e.g. cbc-encrypted-hls / ctr-encrypted-hls) that cannot be streamed through
+ * our native media proxy, along with its duration in seconds (used to score
+ * optional YouTube match proposals). Fail-open on network/API errors.
+ */
+export async function inspectSoundCloudTrackDrm(
+  sourceIdOrTrackId,
+  { fetchImpl = fetch, clientId = '' } = {},
+) {
+  const raw = String(sourceIdOrTrackId || '').trim();
+  const trackId = SOUNDCLOUD_ID_RE.test(raw)
+    ? raw
+    : (raw.match(SOUNDCLOUD_TRACK_URL_RE)?.[1] || '');
+  if (!trackId) return { drmOnly: false, durationSec: 0 };
+
+  const isDefaultFetch = fetchImpl === fetch && !clientId;
+  if (useFixtures() && isDefaultFetch) return { drmOnly: false, durationSec: 0 };
+
+  if (isDefaultFetch) {
+    const cachedDrm = getCached(scDrmCache, trackId);
+    if (cachedDrm !== null) {
+      return {
+        drmOnly: Boolean(cachedDrm.drmOnly),
+        durationSec: Number(cachedDrm.durationSec) || 0,
+      };
+    }
+    const cachedStream = getCached(streamCache, `soundcloud:${trackId}`);
+    if (cachedStream?.ok) {
+      return { drmOnly: false, durationSec: Number(cachedStream.duration) || 0 };
+    }
+  }
+
+  let activeClientId = clientId || await getSoundCloudClientId(false);
+  if (!activeClientId) return { drmOnly: false, durationSec: 0 };
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const resp = await fetchImpl(
+        `https://api-v2.soundcloud.com/tracks/${trackId}?client_id=${encodeURIComponent(activeClientId)}`,
+        {
+          headers: { 'user-agent': BROWSER_UA, accept: 'application/json' },
+          signal: AbortSignal.timeout(5000),
+        },
+      );
+      if ((resp.status === 401 || resp.status === 403) && attempt === 0 && !clientId) {
+        resp.body?.cancel?.().catch(() => {});
+        activeClientId = await getSoundCloudClientId(true);
+        if (!activeClientId) return { drmOnly: false, durationSec: 0 };
+        continue;
+      }
+      if (!resp.ok) {
+        resp.body?.cancel?.().catch(() => {});
+        return { drmOnly: false, durationSec: 0 };
+      }
+      const track = await resp.json();
+      const transcodings = Array.isArray(track?.media?.transcodings) ? track.media.transcodings : [];
+      const hasProxyStream = Boolean(chooseSoundCloudTranscoding(transcodings));
+      const drmOnly = !hasProxyStream && transcodings.length > 0;
+      const rawMs = Number(track?.full_duration) || Number(track?.duration) || 0;
+      const durationSec = rawMs > 0 ? Math.round(rawMs / 1000) : 0;
+      if (isDefaultFetch) {
+        setCached(scDrmCache, trackId, { drmOnly, durationSec, expiresAt: Date.now() + 15 * 60_000 }, 128);
+      }
+      return { drmOnly, durationSec };
+    } catch {
+      return { drmOnly: false, durationSec: 0 };
+    }
+  }
+  return { drmOnly: false, durationSec: 0 };
+}
+
+export async function isSoundCloudTrackDrmOnly(sourceIdOrTrackId, options = {}) {
+  const info = await inspectSoundCloudTrackDrm(sourceIdOrTrackId, options);
+  return Boolean(info.drmOnly);
+}
 
 /**
  * Pure selector for picking the best public, embeddable SoundCloud album or

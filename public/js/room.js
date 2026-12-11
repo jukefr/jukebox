@@ -125,6 +125,17 @@ const els = {
   qrCopy: $('#qr-copy'),
   qrUrl: $('#qr-url'),
   qrLocalNote: $('#qr-local-note'),
+  drmModal: $('#drm-modal'),
+  drmClose: $('#drm-close'),
+  drmTrackMeta: $('#drm-track-meta'),
+  drmSuggestion: $('#drm-suggestion'),
+  drmSuggestThumb: $('#drm-suggest-thumb'),
+  drmSuggestTitle: $('#drm-suggest-title'),
+  drmSuggestMeta: $('#drm-suggest-meta'),
+  drmUseYoutube: $('#drm-use-youtube'),
+  drmTip: $('#drm-tip'),
+  drmCancel: $('#drm-cancel'),
+  drmConfirm: $('#drm-confirm'),
   addForm: $('#add-form'),
   addInput: $('#add-input'),
   addBtn: $('#add-btn'),
@@ -682,6 +693,7 @@ function showNotFound() {
   document.title = `${t('closedTitle')} · ${t('brand')}`;
   if (socketStarted) socket.disconnect();
   if (els.qrModal) els.qrModal.hidden = true;
+  if (els.drmModal) els.drmModal.hidden = true;
 }
 
 function setConnection(state) {
@@ -2750,34 +2762,108 @@ els.addInput.addEventListener('paste', (event) => {
   els.addError.hidden = true;
 });
 
-els.addForm.addEventListener('submit', (event) => {
-  event.preventDefault();
+let pendingDrmAdd = null;
+let drmPreviousFocus = null;
+
+function openDrmModal(info) {
+  if (!els.drmModal) return;
+  closePresencePopover();
+  const suggestion = info?.suggestion && info.suggestion.sourceUrl ? info.suggestion : null;
+  pendingDrmAdd = {
+    url: info?.url || '',
+    title: info?.title || '',
+    author: info?.author || '',
+    suggestion,
+  };
+  if (els.drmTrackMeta) {
+    const label = [pendingDrmAdd.title, pendingDrmAdd.author].filter(Boolean).join(' · ');
+    els.drmTrackMeta.textContent = label;
+    els.drmTrackMeta.hidden = !label;
+  }
+  if (els.drmSuggestion) {
+    els.drmSuggestion.hidden = !suggestion;
+  }
+  if (suggestion) {
+    if (els.drmSuggestThumb) {
+      if (suggestion.thumbnail) {
+        els.drmSuggestThumb.src = suggestion.thumbnail;
+        els.drmSuggestThumb.hidden = false;
+      } else {
+        els.drmSuggestThumb.removeAttribute('src');
+        els.drmSuggestThumb.hidden = true;
+      }
+    }
+    if (els.drmSuggestTitle) els.drmSuggestTitle.textContent = suggestion.title || t('youtubeVideo');
+    if (els.drmSuggestMeta) {
+      els.drmSuggestMeta.textContent = [suggestion.author, suggestion.durationText].filter(Boolean).join(' · ');
+    }
+  }
+  if (els.drmUseYoutube) {
+    els.drmUseYoutube.classList.remove('is-loading');
+    els.drmUseYoutube.disabled = false;
+  }
+  if (els.drmConfirm) {
+    els.drmConfirm.classList.remove('is-loading');
+    els.drmConfirm.disabled = false;
+    els.drmConfirm.classList.toggle('is-primary', !suggestion);
+    els.drmConfirm.textContent = suggestion ? t('drmWarnAddSoundCloud') : t('drmWarnAddAnyway');
+  }
+  if (els.drmCancel) els.drmCancel.disabled = false;
+  if (els.drmClose) els.drmClose.disabled = false;
+  drmPreviousFocus = document.activeElement;
+  els.drmModal.hidden = false;
+  setTimeout(() => (suggestion ? els.drmUseYoutube : els.drmConfirm)?.focus(), 50);
+}
+
+function closeDrmModal({ restoreFocus = true } = {}) {
+  if (els.drmModal) els.drmModal.hidden = true;
+  pendingDrmAdd = null;
+  if (els.drmUseYoutube) {
+    els.drmUseYoutube.classList.remove('is-loading');
+    els.drmUseYoutube.disabled = false;
+  }
+  if (els.drmConfirm) {
+    els.drmConfirm.classList.remove('is-loading');
+    els.drmConfirm.disabled = false;
+  }
+  if (els.drmCancel) els.drmCancel.disabled = false;
+  if (els.drmClose) els.drmClose.disabled = false;
+  if (restoreFocus && drmPreviousFocus && typeof drmPreviousFocus.focus === 'function') {
+    drmPreviousFocus.focus();
+  }
+  drmPreviousFocus = null;
+}
+
+function submitQueueAdd(url, { confirmDrm = false, viaDrmModal = false, modalButton = null } = {}) {
   if (pendingAdd) return;
+  const fromModal = Boolean(confirmDrm || viaDrmModal);
   if (!joined || !connected) {
+    closeDrmModal({ restoreFocus: false });
     showAddError(t('reconnectingLong'));
     return;
-  }
-
-  const rawInput = els.addInput.value.trim();
-  if (!rawInput) {
-    els.addInput.focus();
-    return;
-  }
-
-  const extracted = extractMediaUrl(rawInput);
-  const url = extracted || rawInput;
-  if (extracted && extracted !== rawInput) {
-    els.addInput.value = extracted;
   }
 
   pendingAdd = true;
   markUserGesture();
   els.addError.hidden = true;
-  els.addBtn.classList.add('is-loading');
+  if (fromModal) {
+    const activeBtn = modalButton || els.drmConfirm;
+    if (activeBtn) activeBtn.classList.add('is-loading');
+    if (els.drmUseYoutube) els.drmUseYoutube.disabled = true;
+    if (els.drmConfirm) els.drmConfirm.disabled = true;
+    if (els.drmCancel) els.drmCancel.disabled = true;
+    if (els.drmClose) els.drmClose.disabled = true;
+  } else {
+    els.addBtn.classList.add('is-loading');
+  }
 
-  socket.timeout(30000).emit('queue:add', { url }, (error, response) => {
+  const payload = confirmDrm ? { url, confirmDrm: true } : { url };
+  socket.timeout(30000).emit('queue:add', payload, (error, response) => {
     pendingAdd = false;
     els.addBtn.classList.remove('is-loading');
+    if (fromModal) {
+      closeDrmModal({ restoreFocus: false });
+    }
 
     if (error) {
       showAddError(t('serverSlow'));
@@ -2787,6 +2873,16 @@ els.addForm.addEventListener('submit', (event) => {
       showAddError(response?.error || t('addFailed'));
       els.addInput.focus();
       els.addInput.select();
+      return;
+    }
+
+    if (response.kind === 'confirm-drm') {
+      openDrmModal({
+        url: response.url || url,
+        title: response.title || '',
+        author: response.author || '',
+        suggestion: response.suggestion || null,
+      });
       return;
     }
 
@@ -2817,6 +2913,48 @@ els.addForm.addEventListener('submit', (event) => {
 
     toast(t('added'));
   });
+}
+
+els.addForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (pendingAdd) return;
+  if (!joined || !connected) {
+    showAddError(t('reconnectingLong'));
+    return;
+  }
+
+  const rawInput = els.addInput.value.trim();
+  if (!rawInput) {
+    els.addInput.focus();
+    return;
+  }
+
+  const extracted = extractMediaUrl(rawInput);
+  const url = extracted || rawInput;
+  if (extracted && extracted !== rawInput) {
+    els.addInput.value = extracted;
+  }
+
+  submitQueueAdd(url);
+});
+
+els.drmCancel?.addEventListener('click', () => {
+  if (!pendingAdd) closeDrmModal();
+});
+els.drmClose?.addEventListener('click', () => {
+  if (!pendingAdd) closeDrmModal();
+});
+els.drmModal?.addEventListener('click', (event) => {
+  if (event.target === els.drmModal && !pendingAdd) closeDrmModal();
+});
+els.drmUseYoutube?.addEventListener('click', () => {
+  const ytUrl = pendingDrmAdd?.suggestion?.sourceUrl;
+  if (!ytUrl || pendingAdd) return;
+  submitQueueAdd(ytUrl, { viaDrmModal: true, modalButton: els.drmUseYoutube });
+});
+els.drmConfirm?.addEventListener('click', () => {
+  if (!pendingDrmAdd?.url || pendingAdd) return;
+  submitQueueAdd(pendingDrmAdd.url, { confirmDrm: true, viaDrmModal: true, modalButton: els.drmConfirm });
 });
 
 if (els.playlistVotes) {
@@ -2891,6 +3029,7 @@ els.qrCopy.addEventListener('click', async () => {
 
 document.addEventListener('keydown', (event) => {
   if (event.defaultPrevented) return;
+  if (event.key === 'Escape' && els.drmModal && !els.drmModal.hidden && !pendingAdd) closeDrmModal();
   if (event.key === 'Escape' && !els.qrModal.hidden) closeQrModal();
 });
 

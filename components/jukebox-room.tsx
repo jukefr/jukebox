@@ -97,6 +97,13 @@ const icons: Record<string, ReactNode> = {
       <path d="M14 11a5 5 0 0 0-7.1 0l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1" />
     </>
   ),
+  alert: (
+    <>
+      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </>
+  ),
 };
 
 function Icon({ name, size = 18 }: { name: keyof typeof icons; size?: number }) {
@@ -521,6 +528,48 @@ export function JukeboxRoom({
           <p className="qr-local-note" id="qr-local-note" hidden>
             {t.qrLocalBefore} <code>localhost</code>. {t.qrLocalAfter}
           </p>
+        </div>
+      </div>
+
+      <div className="modal-backdrop" id="drm-modal" hidden>
+        <div
+          className="modal-card drm-modal-card"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="drm-title"
+          aria-describedby="drm-body"
+        >
+          <button className="modal-close" id="drm-close" type="button" aria-label={t.close}>
+            <Icon name="close" size={16} />
+          </button>
+          <span className="modal-mark drm-modal-mark" aria-hidden="true">
+            <Icon name="alert" size={24} />
+          </span>
+          <h2 id="drm-title">{t.drmWarnTitle}</h2>
+          <p className="drm-track-meta" id="drm-track-meta" hidden />
+          <p className="modal-sub" id="drm-body">{t.drmWarnBody}</p>
+          <div className="drm-suggestion" id="drm-suggestion" hidden>
+            <p className="drm-suggest-eyebrow">{t.drmSuggestEyebrow}</p>
+            <div className="drm-suggest-row">
+              <img className="drm-suggest-thumb" id="drm-suggest-thumb" alt="" />
+              <div className="drm-suggest-copy">
+                <p className="drm-suggest-title" id="drm-suggest-title" />
+                <p className="drm-suggest-meta" id="drm-suggest-meta" />
+              </div>
+            </div>
+            <button className="button is-primary" id="drm-use-youtube" type="button">
+              {t.drmUseYoutube}
+            </button>
+          </div>
+          <p className="drm-tip" id="drm-tip">{t.drmWarnTip}</p>
+          <div className="modal-actions">
+            <button className="button" id="drm-cancel" type="button">
+              {t.drmWarnCancel}
+            </button>
+            <button className="button is-primary" id="drm-confirm" type="button">
+              {t.drmWarnAddAnyway}
+            </button>
+          </div>
         </div>
       </div>
 

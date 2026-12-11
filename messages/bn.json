@@ -427,6 +427,14 @@
     },
     "playlistVoteAllQueued": "প্লেলিস্ট অনুমোদিত হয়েছে, তবে {title}-এর সব ট্র্যাক আগে থেকেই কিউতে আছে।",
     "playlistVoteRejected": "প্লেলিস্ট বাতিল হয়েছে: {title} যোগ করা হয়নি।",
-    "playlistVoteExpired": "প্লেলিস্ট ভোটের সময় শেষ: {title} যোগ করা হয়নি।"
+    "playlistVoteExpired": "প্লেলিস্ট ভোটের সময় শেষ: {title} যোগ করা হয়নি।",
+    "drmWarnTitle": "স্ক্রিন বন্ধ থাকলে এটি থেমে যেতে পারে",
+    "drmWarnBody": "SoundCloud এই ট্র্যাকটি DRM দিয়ে সুরক্ষিত রাখে, তাই ফোনে এটি ব্যাকগ্রাউন্ডে আগে থেকে লোড করা যায় না। এর পালা এলে আপনাকে স্ক্রিন চালু রাখতে বা আবার প্লে চাপতে হতে পারে।",
+    "drmWarnTip": "এর বদলে পুরো SoundCloud অ্যালবাম বা প্লেলিস্টের লিংক যোগ করলে স্ক্রিন বন্ধ থাকলেও গান বদলাতে পারে।",
+    "drmWarnCancel": "বাতিল",
+    "drmWarnAddAnyway": "তবুও যোগ করুন",
+    "drmSuggestEyebrow": "YouTube মিল · স্ক্রিন বন্ধ থাকলেও চলে",
+    "drmUseYoutube": "YouTube সংস্করণ নিন",
+    "drmWarnAddSoundCloud": "তবুও SoundCloud যোগ করুন"
   }
 }

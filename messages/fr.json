@@ -427,6 +427,14 @@
     },
     "playlistVoteAllQueued": "Playlist approuvée, mais tous les titres de {title} sont déjà dans la file.",
     "playlistVoteRejected": "Playlist refusée : {title} n'a pas été ajoutée.",
-    "playlistVoteExpired": "Vote expiré : {title} n'a pas été ajoutée."
+    "playlistVoteExpired": "Vote expiré : {title} n'a pas été ajoutée.",
+    "drmWarnTitle": "Peut se mettre en pause écran éteint",
+    "drmWarnBody": "SoundCloud protège ce titre avec un DRM, il ne peut donc pas être préchargé en arrière-plan sur téléphone. Quand il arrive, il faudra peut-être garder l'écran allumé ou rappuyer sur lecture.",
+    "drmWarnTip": "Ajouter le lien complet d'un album ou d'une playlist SoundCloud permet d'enchaîner les titres écran éteint.",
+    "drmWarnCancel": "Annuler",
+    "drmWarnAddAnyway": "Ajouter quand même",
+    "drmSuggestEyebrow": "Correspondance YouTube · lecture écran éteint",
+    "drmUseYoutube": "Utiliser la version YouTube",
+    "drmWarnAddSoundCloud": "Ajouter SoundCloud quand même"
   }
 }

@@ -427,6 +427,14 @@
     },
     "playlistVoteAllQueued": "Playlist disetujui, tetapi semua lagu dari {title} sudah ada di antrean.",
     "playlistVoteRejected": "Playlist ditolak: {title} tidak ditambahkan.",
-    "playlistVoteExpired": "Waktu voting habis: {title} tidak ditambahkan."
+    "playlistVoteExpired": "Waktu voting habis: {title} tidak ditambahkan.",
+    "drmWarnTitle": "Mungkin terjeda saat layar mati",
+    "drmWarnBody": "SoundCloud melindungi trek ini dengan DRM, sehingga tidak bisa dimuat sebelumnya di latar belakang ponsel. Saat gilirannya tiba, kamu mungkin perlu menjaga layar tetap menyala atau menekan putar lagi.",
+    "drmWarnTip": "Menambahkan tautan album atau playlist SoundCloud lengkap memungkinkan lagu berpindah saat layar mati.",
+    "drmWarnCancel": "Batal",
+    "drmWarnAddAnyway": "Tetap tambahkan",
+    "drmSuggestEyebrow": "Cocok di YouTube · tetap jalan saat layar mati",
+    "drmUseYoutube": "Pakai versi YouTube",
+    "drmWarnAddSoundCloud": "Tetap tambahkan SoundCloud"
   }
 }
