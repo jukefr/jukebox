@@ -1,6 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {
+  StatsTracker,
+  initRoomContributors,
+  makeContributorSalt,
+  recordRoomContributor,
+} from './stats.js';
 
 export const MAX_QUEUE = Infinity;
 export const ROOM_TTL_MS = 48 * 60 * 60 * 1000;
@@ -158,6 +164,8 @@ export function reviveRoom(raw) {
         at: Number.isFinite(raw.playback.at) ? raw.playback.at : timestamp,
       }
     : playbackAt();
+  const items = [...(nowPlaying ? [nowPlaying] : []), ...queue];
+  const { contributorSalt, contributorDigests } = initRoomContributors(raw, items);
   return {
     code,
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.slice(0, 60) : 'Watch party',
@@ -172,6 +180,8 @@ export function reviveRoom(raw) {
     shuffleBackup: Array.isArray(raw.shuffleBackup)
       ? raw.shuffleBackup.filter((id) => typeof id === 'string')
       : [],
+    contributorSalt,
+    contributorDigests,
     // resumeOnHostReconnect stays false: a revived room has no host tab to
     // reconnect, so playback is whatever the anchor says.
     resumeOnHostReconnect: false,
@@ -182,6 +192,7 @@ export class RoomStore {
   constructor(file) {
     this.file = file;
     this.rooms = new Map();
+    this.stats = new StatsTracker();
     this.saveTimer = null;
     this.saving = null;
     this.lastPlaybackSave = new Map();
@@ -189,8 +200,10 @@ export class RoomStore {
 
   async load() {
     let migrated = false;
+    let rawStats = null;
     try {
       const raw = JSON.parse(await fs.readFile(this.file, 'utf8'));
+      rawStats = raw?.stats ?? null;
       if (Array.isArray(raw?.rooms)) {
         for (const entry of raw.rooms) {
           const room = reviveRoom(entry);
@@ -219,7 +232,8 @@ export class RoomStore {
       }
     }
     const removed = this.prune();
-    if (migrated && removed === 0) {
+    const seededStats = this.stats.load(rawStats, this.rooms);
+    if ((migrated || seededStats) && removed === 0) {
       this.scheduleSave();
     }
   }
@@ -245,8 +259,11 @@ export class RoomStore {
       queue: [],
       shuffle: false,
       shuffleBackup: [],
+      contributorSalt: makeContributorSalt(),
+      contributorDigests: [],
     };
     this.rooms.set(code, room);
+    this.stats.recordRoomCreated(this.rooms.size, timestamp);
     this.scheduleSave();
     return room;
   }
@@ -307,6 +324,16 @@ export class RoomStore {
       room.queue.push(item);
       if (room.shuffle) room.shuffleBackup.push(item.id);
     }
+
+    const isNewContributor = recordRoomContributor(room, addedBy);
+    this.stats.recordTracksAdded(
+      {
+        youtube: provider === 'soundcloud' ? 0 : 1,
+        soundcloud: provider === 'soundcloud' ? 1 : 0,
+        newContributors: isNewContributor ? 1 : 0,
+      },
+      item.addedAt,
+    );
 
     this.touch(room);
     return { ok: true, item };
@@ -398,6 +425,15 @@ export class RoomStore {
     }
 
     if (added.length > 0) {
+      let youtube = 0;
+      let soundcloud = 0;
+      let newContributors = 0;
+      for (const item of added) {
+        if (item.provider === 'soundcloud') soundcloud += 1;
+        else youtube += 1;
+        if (recordRoomContributor(room, item.addedBy)) newContributors += 1;
+      }
+      this.stats.recordTracksAdded({ youtube, soundcloud, newContributors }, baseTime);
       this.touch(room);
     }
 
@@ -568,6 +604,31 @@ export class RoomStore {
     return applied;
   }
 
+  recordPlaylistVotePassed() {
+    this.stats.recordPlaylistVotePassed();
+    this.scheduleSave();
+  }
+
+  recordYoutubeSearch() {
+    this.stats.recordYoutubeSearch();
+    this.scheduleSave();
+  }
+
+  recordListenersSnapshot(listenersNow) {
+    if (this.stats.recordListenersSnapshot(listenersNow, this.rooms.size)) {
+      this.scheduleSave();
+    }
+  }
+
+  statsSnapshot({ presence, isEntryActive, now } = {}) {
+    return this.stats.snapshot({
+      rooms: this.rooms,
+      presence,
+      isEntryActive,
+      now,
+    });
+  }
+
   prune() {
     const cutoff = Date.now() - ROOM_TTL_MS;
     let removed = 0;
@@ -604,7 +665,11 @@ export class RoomStore {
       }
     }
 
-    const payload = JSON.stringify({ version: 1, rooms: [...this.rooms.values()] });
+    const payload = JSON.stringify({
+      version: 1,
+      rooms: [...this.rooms.values()],
+      stats: this.stats.toJSON(),
+    });
     const dir = path.dirname(this.file);
     const tmp = `${this.file}.tmp`;
 

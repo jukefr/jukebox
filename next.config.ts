@@ -25,6 +25,7 @@ const nextConfig: NextConfig = {
       { source: '/api/rooms/:path*', destination: `${roomOrigin}/api/rooms/:path*` },
       { source: '/api/media', destination: `${roomOrigin}/api/media` },
       { source: '/api/media/:path*', destination: `${roomOrigin}/api/media/:path*` },
+      { source: '/api/stats', destination: `${roomOrigin}/api/stats` },
       { source: '/healthz', destination: `${roomOrigin}/healthz` },
       { source: '/socket.io', destination: `${roomOrigin}/socket.io` },
       { source: '/socket.io/:path*', destination: `${roomOrigin}/socket.io/:path*` },

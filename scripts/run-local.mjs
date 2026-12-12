@@ -118,6 +118,8 @@ function isRoomPath(url = '') {
     || url === '/api/media'
     || url.startsWith('/api/media?')
     || url.startsWith('/api/media/')
+    || url === '/api/stats'
+    || url.startsWith('/api/stats?')
     || url === '/healthz'
     || url.startsWith('/healthz?')
     || url === '/socket.io'

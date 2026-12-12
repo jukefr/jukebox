@@ -300,6 +300,30 @@ async function roomContract() {
   assert('SoundCloud keeps an API source id', /^https:\/\/api\.soundcloud\.com\/tracks\/\d+$/.test(soundcloud.item?.sourceId || ''), soundcloud.item?.sourceId);
   assert('SoundCloud keeps embed artwork', /sndcdn\.com/.test(soundcloud.item?.thumbnail || ''), soundcloud.item?.thumbnail);
 
+  // Verify privacy-safe aggregate stats endpoint reflects live activity without leaking PII.
+  const statsRaw = await fetch(`${BASE}/api/stats`).then((r) => r.text());
+  const stats = JSON.parse(statsRaw);
+  assert(
+    'stats api reports live listeners, rooms, and providers',
+    stats?.privacy?.aggregateOnly === true
+      && stats?.live?.listenersNow === 2
+      && stats?.live?.activeRooms >= 1
+      && stats?.live?.queuedTracksNow >= 3
+      && stats?.live?.activeContributors >= 2
+      && stats?.live?.providersNow?.youtube >= 2
+      && stats?.live?.providersNow?.soundcloud >= 1,
+    JSON.stringify(stats?.live),
+  );
+  assert(
+    'stats api leaks no room code, user id, or track title',
+    !statsRaw.includes(code)
+      && !statsRaw.includes(hostId)
+      && !statsRaw.includes(guestId)
+      && !statsRaw.includes(VIDEO_A_TITLE)
+      && !statsRaw.includes(VIDEO_B_TITLE),
+    'sensitive string found in /api/stats',
+  );
+
   // Verify rapid adds past the old 15/minute limit succeed.
   let rapidOk = true;
   for (let i = 0; i < 18; i += 1) {

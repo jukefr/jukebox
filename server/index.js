@@ -60,6 +60,11 @@ app.get('/healthz', (req, res) => {
   res.json({ ok: true, rooms: store.rooms.size });
 });
 
+app.get('/api/stats', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(store.statsSnapshot({ presence, isEntryActive }));
+});
+
 app.post('/api/rooms', (req, res) => {
   const name = cleanName(req.body?.name);
   const userId = cleanUserId(req.body?.userId);
@@ -189,6 +194,18 @@ function isEntryActive(entry) {
   return Boolean(entry && (entry.sockets.size > 0 || (entry.heldUntil && entry.heldUntil > Date.now())));
 }
 
+function countLiveListeners() {
+  let total = 0;
+  for (const room of store.rooms.values()) {
+    const map = presence.get(room.code);
+    if (!map) continue;
+    for (const entry of map.values()) {
+      if (isEntryActive(entry)) total += 1;
+    }
+  }
+  return total;
+}
+
 function isUserOnline(code, userId) {
   const entry = presence.get(code)?.get(userId);
   return Boolean(entry && entry.sockets.size > 0);
@@ -277,6 +294,9 @@ function commitApprovedPlaylist(room, vote) {
     addedByName: vote.proposedByName,
   }));
   const result = store.addItems(room, enriched);
+  if (result.added.length > 0) {
+    store.recordPlaylistVotePassed();
+  }
   if (wasEmpty && result.added.length > 0 && !isUserOnline(room.code, room.hostId)) {
     if (hadResumeIntent) room.resumeOnHostReconnect = true;
     store.setPlayback(room, {
@@ -505,6 +525,7 @@ function attachSocket(socket, room, { userId, name }) {
     scheduleHostTransfer(room.code);
   }
   const notices = reconcilePlaylistVotes(room);
+  store.recordListenersSnapshot(countLiveListeners());
   store.touch(room);
   return notices;
 }
@@ -635,6 +656,9 @@ io.on('connection', (socket) => {
       const activeCtx = socketContext(socket);
       if (!activeCtx || activeCtx.room.code !== initialRoom.code) {
         return respond({ ok: false, error: 'You left the room.' });
+      }
+      if (result?.ok) {
+        store.recordYoutubeSearch();
       }
       return respond(result);
     } catch (error) {

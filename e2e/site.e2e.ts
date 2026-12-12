@@ -522,3 +522,89 @@ test.describe('dark mode', () => {
     }
   });
 });
+
+test.describe('live stats dashboard', () => {
+  test('renders privacy-safe aggregate counts, updates live when rooms are active, and leaks zero PII', async ({
+    browser,
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+
+    await page.goto('/');
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Stats' }).click();
+    await expect(page).toHaveURL(/\/stats$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(en.stats.title);
+
+    // Chart tabs switch cleanly and hourly data table opens.
+    await page.getByRole('tab', { name: en.stats.timeline.listenersTab }).click();
+    await expect(page.getByRole('tab', { name: en.stats.timeline.listenersTab })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await page.getByRole('tab', { name: en.stats.timeline.roomsTab }).click();
+    await expect(page.getByRole('tab', { name: en.stats.timeline.roomsTab })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await page.getByRole('tab', { name: en.stats.timeline.tracksTab }).click();
+    await page.getByText(en.stats.timeline.tableToggle).click();
+    await expect(page.locator('.stats-hourly-table tbody tr')).toHaveCount(24);
+
+    // Open a room in a second context with a distinctive display name and add a track.
+    const roomContext = await browser.newContext();
+    const roomPage = await roomContext.newPage();
+    await roomPage.goto('/');
+    await roomPage.getByLabel('Your name').fill('PrivateStatHost');
+    await roomPage.getByRole('button', { name: 'Start a room' }).click();
+    await expect(roomPage).toHaveURL(/\/r\/[A-Z0-9]{6}$/);
+    await expect(roomPage.locator('#conn')).toContainText('Live');
+    const code = roomPage.url().match(/\/r\/([A-Z0-9]{6})$/)![1];
+
+    await roomPage.locator('#add-input').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+    await roomPage.locator('#add-btn').click();
+    await expect(roomPage.locator('#now-title')).toHaveText('Big Buck Bunny');
+
+    // Refresh /stats and confirm counts reflect the live room with zero private info in DOM.
+    await page.getByRole('button', { name: en.stats.refresh }).click();
+    await expect(async () => {
+      const listeners = Number((await page.locator('[data-stat="listeners-now"]').textContent())?.replace(/,/g, '') ?? 0);
+      const activeRooms = Number((await page.locator('[data-stat="active-rooms"]').textContent())?.replace(/,/g, '') ?? 0);
+      const queued = Number((await page.locator('[data-stat="queued-tracks"]').textContent())?.replace(/,/g, '') ?? 0);
+      expect(listeners).toBeGreaterThanOrEqual(1);
+      expect(activeRooms).toBeGreaterThanOrEqual(1);
+      expect(queued).toBeGreaterThanOrEqual(1);
+    }).toPass({ timeout: 5000 });
+
+    const bodyText = await page.locator('main').innerText();
+    expect(bodyText).not.toContain(code);
+    expect(bodyText).not.toContain('PrivateStatHost');
+    expect(bodyText).not.toContain('Big Buck Bunny');
+
+    // Localized & RTL routes render cleanly with zero console/page errors.
+    await page.goto('/ar/stats', { waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const arOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(arOverflow).toBeLessThanOrEqual(0);
+
+    await roomContext.close();
+    expect(errors).toEqual([]);
+
+    // Error state shows an inline alert and recovers cleanly on Retry.
+    await page.goto('/stats', { waitUntil: 'networkidle' });
+    await page.route('**/api/stats', (route) =>
+      route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }),
+    );
+    await page.getByRole('button', { name: en.stats.refresh }).click();
+    await expect(page.locator('.stats-alert')).toBeVisible();
+    await page.unroute('**/api/stats');
+    await page.locator('.stats-alert__retry').click();
+    await expect(page.locator('.stats-alert')).toHaveCount(0);
+  });
+});

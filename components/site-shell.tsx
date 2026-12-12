@@ -40,7 +40,8 @@ export function SiteShell({
   const items: HeaderItem[] = [
     { href: localePath(locale, '/'), label: t.common.nav.home, exact: true },
     { href: localePath(locale, '/guides'), label: t.common.nav.guides },
-    { href: localePath(locale, '/faq'), label: t.common.nav.faq },
+    { href: localePath(locale, '/stats'), label: t.common.nav.stats },
+    { href: localePath(locale, '/faq'), label: t.common.nav.faq, optional: true },
     { href: localePath(locale, '/about'), label: t.common.nav.about, optional: true },
   ];
 

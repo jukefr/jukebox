@@ -22,6 +22,7 @@ export const site = {
   nav: [
     { href: '/', label: 'Home' },
     { href: '/guides', label: 'Guides' },
+    { href: '/stats', label: 'Stats' },
     { href: '/faq', label: 'FAQ' },
     { href: '/about', label: 'About' },
   ],
@@ -29,6 +30,7 @@ export const site = {
   footer: {
     product: [
       { href: '/', label: 'Home' },
+      { href: '/stats', label: 'Stats' },
       { href: '/guides', label: 'Guides' },
       { href: '/faq', label: 'FAQ' },
       { href: '/styleguide', label: 'Style guide' },

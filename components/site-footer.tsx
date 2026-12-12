@@ -19,6 +19,7 @@ export function SiteFooter({
 
   const product = [
     { href: '/', label: t.common.nav.home },
+    { href: '/stats', label: t.common.nav.stats },
     { href: '/guides', label: t.common.nav.guides },
     { href: '/faq', label: t.common.nav.faq },
     ...(locale === 'en' ? [{ href: '/styleguide', label: t.common.nav.styleguide }] : []),

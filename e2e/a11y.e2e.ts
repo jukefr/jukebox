@@ -538,4 +538,29 @@ test.describe('accessibility', () => {
       await mobileCtx.close();
     }
   });
+
+  test('no axe violations on /stats in light, dark, mobile, and Arabic RTL', async ({ page }) => {
+    expect(await audit(page, '/stats')).toEqual([]);
+
+    // Switch to Peak listeners line chart, open hourly table, and check dark mode.
+    await page.getByRole('tab', { name: 'Peak listeners' }).click();
+    await page.locator('.stats-hourly-details > summary').click();
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.addScriptTag({ path: path.join(process.cwd(), 'node_modules/axe-core/axe.min.js') });
+    const darkViolations = await page.evaluate(async () => {
+      const axe = (window as unknown as { axe: { run: (doc: Document) => Promise<unknown> } }).axe;
+      const result = (await axe.run(document)) as {
+        violations: Array<{ id: string; impact?: string; nodes: Array<{ target: string[] }> }>;
+      };
+      return result.violations.map(
+        (v) => `${v.id} (${v.impact}) on ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      );
+    });
+    expect(darkViolations).toEqual([]);
+
+    // Mobile 390px and Arabic RTL.
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await audit(page, '/stats')).toEqual([]);
+    expect(await audit(page, '/ar/stats')).toEqual([]);
+  });
 });
