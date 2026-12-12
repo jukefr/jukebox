@@ -1,5 +1,7 @@
-import { intlLocale } from '@/lib/i18n/format';
+import { formatNumber, intlLocale } from '@/lib/i18n/format';
 import type { Locale } from '@/lib/i18n/locales';
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type StatsBucket = {
   hour: string;
@@ -56,14 +58,33 @@ function isNonNegNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
+function isValidIsoDate(value: unknown): value is string {
+  return typeof value === 'string' && !Number.isNaN(Date.parse(value));
+}
+
+function isValidDayString(value: unknown): value is string {
+  if (typeof value !== 'string' || !DAY_RE.test(value)) return false;
+  return !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+}
+
 export function isStatsSnapshot(value: unknown): value is StatsSnapshot {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Record<string, unknown>;
-  if (typeof candidate.generatedAt !== 'string') return false;
+  if (!isValidIsoDate(candidate.generatedAt)) return false;
 
+  const privacy = candidate.privacy as Record<string, unknown> | undefined;
   const live = candidate.live as Record<string, unknown> | undefined;
   const totals = candidate.totals as Record<string, unknown> | undefined;
   const last24h = candidate.last24h as Record<string, unknown> | undefined;
+  if (!privacy || typeof privacy !== 'object') return false;
+  if (
+    privacy.aggregateOnly !== true
+    || !isNonNegNumber(privacy.retentionHours)
+    || privacy.cookies !== false
+    || privacy.personalData !== false
+  ) {
+    return false;
+  }
   if (!live || typeof live !== 'object') return false;
   if (!totals || typeof totals !== 'object') return false;
   if (!last24h || typeof last24h !== 'object') return false;
@@ -88,7 +109,7 @@ export function isStatsSnapshot(value: unknown): value is StatsSnapshot {
   }
 
   if (
-    typeof totals.since !== 'string'
+    !isValidDayString(totals.since)
     || !isNonNegNumber(totals.roomsCreated)
     || !isNonNegNumber(totals.tracksAdded)
     || !isNonNegNumber(totals.songContributors)
@@ -174,4 +195,56 @@ export function formatUtcHour(locale: Locale, iso: string): string {
 export function sharePercent(part: number, total: number): number {
   if (!Number.isFinite(part) || !Number.isFinite(total) || total <= 0) return 0;
   return Math.round((part / total) * 100);
+}
+
+/**
+ * Distribute integer percentages across parts using largest-remainder rounding
+ * so positive totals always sum to exactly 100 and zero parts always stay 0.
+ */
+export function sharePercents(parts: number[]): number[] {
+  const safe = parts.map((v) => (Number.isFinite(v) && v > 0 ? v : 0));
+  const total = safe.reduce((sum, v) => sum + v, 0);
+  if (total <= 0) return safe.map(() => 0);
+
+  const exact = safe.map((v) => (v / total) * 100);
+  const floors = exact.map((v) => Math.floor(v));
+  let remainder = 100 - floors.reduce((sum, v) => sum + v, 0);
+
+  const order = exact
+    .map((v, index) => ({ index, frac: v - floors[index], weight: safe[index] }))
+    .filter((entry) => entry.weight > 0)
+    .sort((a, b) => b.frac - a.frac || b.weight - a.weight || a.index - b.index);
+
+  for (let i = 0; i < remainder && i < order.length; i += 1) {
+    floors[order[i].index] += 1;
+  }
+  return floors;
+}
+
+/** Format chart axis / peak numbers compactly above 10,000 so wide counts stay legible. */
+export function formatAxisTick(locale: Locale, value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  if (value >= 10_000) {
+    return new Intl.NumberFormat(intlLocale(locale), {
+      notation: 'compact',
+      maximumFractionDigits: 1,
+    }).format(value);
+  }
+  return formatNumber(locale, Math.round(value));
+}
+
+export type PluralForms = {
+  one: string;
+  other: string;
+};
+
+/** Pick the grammatical plural form (`one` / `other`) for a localized count. */
+export function selectPlural(locale: Locale, forms: PluralForms, count: number): string {
+  try {
+    const rule = new Intl.PluralRules(intlLocale(locale)).select(count);
+    if (rule === 'one') return forms.one;
+  } catch {
+    if (count === 1) return forms.one;
+  }
+  return forms.other;
 }

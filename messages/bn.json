@@ -471,12 +471,12 @@
       "listenersNow": "এখন শুনছেন",
       "activeRooms": "সক্রিয় রুম",
       "playingCount": "{count}টি চলছে",
-      "withListeners": "{count}টিতে শ্রোতা আছেন",
-      "activeContributors": "যারা গান যোগ করেছেন",
-      "inActiveRooms": "বর্তমান রুমগুলোতে",
       "quietNote": "এই মুহূর্তে কোনো রুমে কেউ যুক্ত নেই। একটি রুম খুলুন, হিসাবগুলো সঙ্গে সঙ্গে আপডেট হবে।",
       "queuedNow": "এখন কিউয়ে",
-      "contributorsCount": "{count} জন গান যোগ করেছেন"
+      "contributorsCount": {
+        "one": "{count} জন গান যোগ করেছেন",
+        "other": "{count} জন গান যোগ করেছেন"
+      }
     },
     "strip": {
       "regionLabel": "প্রধান মোট হিসাব",
@@ -496,16 +496,34 @@
       "listenersTab": "সর্বোচ্চ শ্রোতা",
       "roomsTab": "তৈরি হওয়া রুম",
       "seriesLabel": "২৪ ঘণ্টার কার্যকলাপ",
-      "tracksSummary": "২৪ ঘণ্টায় {count}টি গান যোগ হয়েছে",
-      "listenersSummary": "২৪ ঘণ্টায় সর্বোচ্চ {count} জন শ্রোতা",
-      "roomsSummary": "২৪ ঘণ্টায় {count}টি রুম তৈরি হয়েছে",
+      "tracksSummary": {
+        "one": "২৪ ঘণ্টায় {count}টি গান যোগ হয়েছে",
+        "other": "২৪ ঘণ্টায় {count}টি গান যোগ হয়েছে"
+      },
+      "listenersSummary": {
+        "one": "২৪ ঘণ্টায় সর্বোচ্চ {count} জন শ্রোতা",
+        "other": "২৪ ঘণ্টায় সর্বোচ্চ {count} জন শ্রোতা"
+      },
+      "roomsSummary": {
+        "one": "২৪ ঘণ্টায় {count}টি রুম তৈরি হয়েছে",
+        "other": "২৪ ঘণ্টায় {count}টি রুম তৈরি হয়েছে"
+      },
       "chartAriaTracks": "গত ২৪ ঘণ্টায় প্রতি UTC ঘণ্টায় যোগ হওয়া গানের বার চার্ট। মোট: {total}। সর্বোচ্চ ঘণ্টা: {peak}।",
       "chartAriaListeners": "গত ২৪ ঘণ্টায় প্রতি UTC ঘণ্টায় সর্বোচ্চ শ্রোতার লাইন চার্ট। সর্বোচ্চ: {peak}।",
       "chartAriaRooms": "গত ২৪ ঘণ্টায় প্রতি UTC ঘণ্টায় তৈরি রুমের বার চার্ট। মোট: {total}। সর্বোচ্চ ঘণ্টা: {peak}।",
       "selectedHour": "{hour} UTC",
-      "selectedTracks": "{count}টি গান যোগ হয়েছে",
-      "selectedListeners": "সর্বোচ্চ {count} জন শ্রোতা",
-      "selectedRooms": "{count}টি রুম তৈরি হয়েছে",
+      "selectedTracks": {
+        "one": "{count}টি গান যোগ হয়েছে",
+        "other": "{count}টি গান যোগ হয়েছে"
+      },
+      "selectedListeners": {
+        "one": "সর্বোচ্চ {count} জন শ্রোতা",
+        "other": "সর্বোচ্চ {count} জন শ্রোতা"
+      },
+      "selectedRooms": {
+        "one": "{count}টি রুম তৈরি হয়েছে",
+        "other": "{count}টি রুম তৈরি হয়েছে"
+      },
       "quietChart": "গত ২৪ ঘণ্টায় কোনো কার্যকলাপ ছিল না। রুম গান যোগ করলেই বারগুলো ভরে উঠবে।",
       "tableToggle": "ঘণ্টাভিত্তিক সারণি দেখান",
       "colHour": "ঘণ্টা (UTC)",

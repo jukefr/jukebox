@@ -12,12 +12,17 @@ import {
   STATS_HOUR_MS,
   StatsTracker,
   floorUtcHour,
+  makeContributorSalt,
+  recordRoomContributor,
 } from '../server/stats.js';
 import {
+  formatAxisTick,
   formatUtcHour,
   formatUtcTime,
   isStatsSnapshot,
+  selectPlural,
   sharePercent,
+  sharePercents,
 } from './stats';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -89,6 +94,33 @@ describe('lib/stats helpers', () => {
     expect(sharePercent(10, 10)).toBe(100);
   });
 
+  test('sharePercents distributes largest remainders so positive totals always sum to 100', () => {
+    expect(sharePercents([0, 0, 0])).toEqual([0, 0, 0]);
+    expect(sharePercents([99, 101, 0])).toEqual([49, 51, 0]);
+    expect(sharePercents([1, 1, 1])).toEqual([34, 33, 33]);
+    expect(sharePercents([995, 5, 0])).toEqual([100, 0, 0]);
+    for (const parts of [[99, 101, 0], [505, 495, 0], [1, 1, 1], [5, 2, 7]]) {
+      const pcts = sharePercents(parts);
+      expect(pcts.reduce((a, b) => a + b, 0)).toBe(100);
+      parts.forEach((p, idx) => {
+        if (p === 0) expect(pcts[idx]).toBe(0);
+      });
+    }
+  });
+
+  test('formatAxisTick and selectPlural format localized ticks and singular/plural forms', () => {
+    expect(formatAxisTick('en', 1200)).toBe('1,200');
+    expect(formatAxisTick('en', 1_600_000)).toBe('1.6m');
+    expect(formatAxisTick('bn', 68)).toBe('৬৮');
+    const forms = { one: '{count} track', other: '{count} tracks' };
+    expect(selectPlural('en', forms, 0)).toBe('{count} tracks');
+    expect(selectPlural('en', forms, 1)).toBe('{count} track');
+    expect(selectPlural('en', forms, 2)).toBe('{count} tracks');
+    expect(selectPlural('fr', { one: '{count} salon', other: '{count} salons' }, 0)).toBe('{count} salon');
+    expect(selectPlural('fr', { one: '{count} salon', other: '{count} salons' }, 1)).toBe('{count} salon');
+    expect(selectPlural('fr', { one: '{count} salon', other: '{count} salons' }, 2)).toBe('{count} salons');
+  });
+
   test('formatUtcTime and formatUtcHour format deterministically in UTC', () => {
     expect(formatUtcTime('en', '2026-12-12T07:05:33.000Z')).toBe('07:05');
     expect(formatUtcHour('en', '2026-12-12T19:00:00.000Z')).toBe('19:00');
@@ -101,6 +133,10 @@ describe('lib/stats helpers', () => {
     expect(isStatsSnapshot(snap)).toBe(true);
     expect(isStatsSnapshot(null)).toBe(false);
     expect(isStatsSnapshot({})).toBe(false);
+    expect(isStatsSnapshot({ ...snap, generatedAt: 'not-a-date' })).toBe(false);
+    expect(isStatsSnapshot({ ...snap, privacy: undefined })).toBe(false);
+    expect(isStatsSnapshot({ ...snap, privacy: { ...snap.privacy, cookies: true } })).toBe(false);
+    expect(isStatsSnapshot({ ...snap, totals: { ...snap.totals, since: 'not-a-day' } })).toBe(false);
     expect(isStatsSnapshot({ ...snap, live: { ...snap.live, listenersNow: -1 } })).toBe(false);
     expect(isStatsSnapshot({ ...snap, last24h: { ...snap.last24h, buckets: [{ hour: 'x', tracks: -2, rooms: 0, peakListeners: 0 }] } })).toBe(false);
   });
@@ -109,8 +145,8 @@ describe('lib/stats helpers', () => {
 describe('StatsTracker and RoomStore privacy-preserving accounting', () => {
   test('counts rooms, tracks, providers, and deduplicates per-room contributors with isolated salts', async () => {
     const file = path.join(os.tmpdir(), `jukebox-stats-unit-${process.pid}-${Date.now()}.json`);
+    const store = new RoomStore(file);
     try {
-      const store = new RoomStore(file);
       const roomA = store.create({ hostId: 'user-alice-1234', hostName: 'SecretAlice' });
       const roomB = store.create({ hostId: 'user-alice-1234', hostName: 'SecretAlice' });
 
@@ -222,6 +258,11 @@ describe('StatsTracker and RoomStore privacy-preserving accounting', () => {
       expect(afterPrune.totals.tracksAdded).toBe(4);
       expect(afterPrune.totals.songContributors).toBe(3);
     } finally {
+      if (store.saveTimer) {
+        clearTimeout(store.saveTimer);
+        store.saveTimer = null;
+      }
+      if (store.saving) await store.saving.catch(() => {});
       await rm(file, { force: true });
     }
   });
@@ -229,6 +270,7 @@ describe('StatsTracker and RoomStore privacy-preserving accounting', () => {
   test('seeds honest baseline stats when loading a legacy rooms.json without a stats block', async () => {
     const file = path.join(os.tmpdir(), `jukebox-stats-legacy-${process.pid}-${Date.now()}.json`);
     const now = Date.now();
+    const store = new RoomStore(file);
     try {
       await writeFile(
         file,
@@ -278,7 +320,6 @@ describe('StatsTracker and RoomStore privacy-preserving accounting', () => {
         }),
       );
 
-      const store = new RoomStore(file);
       await store.load();
       const snap = store.statsSnapshot({ now });
       expect(snap.live.activeRooms).toBe(1);
@@ -291,8 +332,46 @@ describe('StatsTracker and RoomStore privacy-preserving accounting', () => {
       expect(snap.last24h.tracksAdded).toBe(2);
       expect(snap.last24h.roomsCreated).toBe(1);
     } finally {
+      if (store.saveTimer) {
+        clearTimeout(store.saveTimer);
+        store.saveTimer = null;
+      }
+      if (store.saving) await store.saving.catch(() => {});
       await rm(file, { force: true });
     }
+  });
+
+  test('recordRoomContributor stops incrementing once the per-room digest cap is reached', () => {
+    const digests = Array.from({ length: 10_000 }, (_, i) => i.toString(16).padStart(16, '0'));
+    const room = { contributorSalt: makeContributorSalt(), contributorDigests: digests };
+    expect(recordRoomContributor(room, 'brand-new-user-12345')).toBe(false);
+    expect(room.contributorDigests).toHaveLength(10_000);
+  });
+
+  test('recordListenersSnapshot preserves hourly peaks across UTC hour rollovers after listeners leave', () => {
+    const hour14 = Date.UTC(2026, 11, 12, 14, 50, 0);
+    const hour15Mid = Date.UTC(2026, 11, 12, 15, 10, 0);
+    const hour15Late = Date.UTC(2026, 11, 12, 15, 55, 0);
+    const tracker = new StatsTracker(hour14);
+
+    expect(tracker.recordListenersSnapshot(10, 3, hour14)).toBe(true);
+    // Steady-state sample within same hour should not trigger unnecessary saves.
+    expect(tracker.recordListenersSnapshot(10, 3, hour14 + 60_000)).toBe(false);
+    // Sample after UTC hour rollover records the ongoing peak into hour 15.
+    expect(tracker.recordListenersSnapshot(10, 3, hour15Mid)).toBe(true);
+
+    // Even after everyone disconnects before 15:55, both hour 14 and hour 15 retain peak 10.
+    const snap = tracker.snapshot({
+      rooms: new Map(),
+      presence: new Map(),
+      isEntryActive: () => false,
+      now: hour15Late,
+    });
+    const b14 = snap.last24h.buckets.find((b) => b.hour === '2026-12-12T14:00:00.000Z');
+    const b15 = snap.last24h.buckets.find((b) => b.hour === '2026-12-12T15:00:00.000Z');
+    expect(b14?.peakListeners).toBe(10);
+    expect(b15?.peakListeners).toBe(10);
+    expect(snap.last24h.peakListeners).toBe(10);
   });
 
   test('prunes hourly buckets older than 24 hours and clamps invalid persisted fields', () => {

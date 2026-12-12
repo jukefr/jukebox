@@ -471,12 +471,12 @@
       "listenersNow": "يستمعون الآن",
       "activeRooms": "الغرف النشطة",
       "playingCount": "{count} قيد التشغيل",
-      "withListeners": "{count} بها مستمعون",
-      "activeContributors": "أشخاص أضافوا مقاطع",
-      "inActiveRooms": "في الغرف الحالية",
       "quietNote": "لا يوجد أحد متصلا بغرفة الآن. ابدأ غرفة وستتحدث هذه الأرقام مباشرة.",
       "queuedNow": "في الانتظار الآن",
-      "contributorsCount": "{count} أشخاص أضافوا مقاطع"
+      "contributorsCount": {
+        "one": "شخص واحد ({count}) أضاف مقاطع",
+        "other": "{count} أشخاص أضافوا مقاطع"
+      }
     },
     "strip": {
       "regionLabel": "الأرقام الرئيسية",
@@ -496,16 +496,34 @@
       "listenersTab": "ذروة المستمعين",
       "roomsTab": "الغرف المنشأة",
       "seriesLabel": "مؤشر نشاط 24 ساعة",
-      "tracksSummary": "تمت إضافة {count} مقطعا خلال 24 ساعة",
-      "listenersSummary": "ذروة {count} مستمعا خلال 24 ساعة",
-      "roomsSummary": "تم إنشاء {count} غرفة خلال 24 ساعة",
+      "tracksSummary": {
+        "one": "تمت إضافة {count} مقطع خلال 24 ساعة",
+        "other": "تمت إضافة {count} مقطعا خلال 24 ساعة"
+      },
+      "listenersSummary": {
+        "one": "ذروة {count} مستمع خلال 24 ساعة",
+        "other": "ذروة {count} مستمعا خلال 24 ساعة"
+      },
+      "roomsSummary": {
+        "one": "تم إنشاء {count} غرفة خلال 24 ساعة",
+        "other": "تم إنشاء {count} غرف خلال 24 ساعة"
+      },
       "chartAriaTracks": "مخطط أعمدة للمقاطع المضافة في كل ساعة UTC خلال آخر 24 ساعة. الإجمالي: {total}. أعلى ساعة: {peak}.",
       "chartAriaListeners": "مخطط خطي لذروة المستمعين المتزامنين لكل ساعة UTC خلال آخر 24 ساعة. الذروة: {peak}.",
       "chartAriaRooms": "مخطط أعمدة للغرف المنشأة في كل ساعة UTC خلال آخر 24 ساعة. الإجمالي: {total}. أعلى ساعة: {peak}.",
       "selectedHour": "{hour} UTC",
-      "selectedTracks": "{count} مقاطع مضافة",
-      "selectedListeners": "{count} مستمعا في الذروة",
-      "selectedRooms": "{count} غرف منشأة",
+      "selectedTracks": {
+        "one": "{count} مقطع مضاف",
+        "other": "{count} مقاطع مضافة"
+      },
+      "selectedListeners": {
+        "one": "{count} مستمع في الذروة",
+        "other": "{count} مستمعا في الذروة"
+      },
+      "selectedRooms": {
+        "one": "{count} غرفة منشأة",
+        "other": "{count} غرف منشأة"
+      },
       "quietChart": "هدوء خلال آخر 24 ساعة. تمتلئ الأعمدة مع إنشاء الغرف وإضافة المقاطع.",
       "tableToggle": "عرض الجدول الساعي",
       "colHour": "الساعة (UTC)",

@@ -456,6 +456,10 @@ function expireHeldPresence(code, userId) {
   const map = presence.get(code);
   const entry = map?.get(userId);
   if (!entry) return;
+  const liveBeforeExpire = countLiveListeners();
+  if (liveBeforeExpire > 0) {
+    store.recordListenersSnapshot(liveBeforeExpire);
+  }
   clearEntryHold(entry);
   if (entry.sockets.size > 0) return;
 
@@ -534,6 +538,10 @@ function detachSocket(socket) {
   const { code, userId, holdOnDisconnect } = socket.data || {};
   socket.data = {};
   if (!code || !userId) return;
+  const liveBeforeDetach = countLiveListeners();
+  if (liveBeforeDetach > 0) {
+    store.recordListenersSnapshot(liveBeforeDetach);
+  }
   socket.leave(channel(code));
 
   const map = presence.get(code);
@@ -1090,6 +1098,14 @@ const cleanup = setInterval(() => {
 }, 30 * 60_000);
 cleanup.unref?.();
 
+const listenerPeakSample = setInterval(() => {
+  const live = countLiveListeners();
+  if (live > 0) {
+    store.recordListenersSnapshot(live);
+  }
+}, 60_000);
+listenerPeakSample.unref?.();
+
 let shuttingDown = false;
 server.listen(PORT, HOST, () => {
   console.log(`Jukebox room service listening on http://${HOST}:${PORT}`);
@@ -1101,6 +1117,11 @@ async function shutdown(signal) {
   shuttingDown = true;
   console.log(`\n${signal} received, saving rooms...`);
   clearInterval(cleanup);
+  clearInterval(listenerPeakSample);
+  const liveAtShutdown = countLiveListeners();
+  if (liveAtShutdown > 0) {
+    store.recordListenersSnapshot(liveAtShutdown);
+  }
   for (const code of [...hostFreezeTimers.keys()]) clearHostFreezeTimer(code);
   for (const code of [...hostTimers.keys()]) clearHostTimer(code);
   for (const code of [...presence.keys()]) clearRoomHolds(code);

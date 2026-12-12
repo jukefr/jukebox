@@ -1,22 +1,26 @@
 'use client';
 
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 
 import { fill } from '@/lib/i18n/messages';
 import type { Messages } from '@/lib/i18n/messages';
 import { formatDate, formatNumber } from '@/lib/i18n/format';
-import { localePath, type Locale } from '@/lib/i18n/locales';
+import { localeInfo, localePath, type Locale } from '@/lib/i18n/locales';
 import {
+  formatAxisTick,
   formatUtcHour,
   formatUtcTime,
   isStatsSnapshot,
-  sharePercent,
+  selectPlural,
+  sharePercents,
   type StatsBucket,
   type StatsSnapshot,
 } from '@/lib/stats';
 
 type SeriesKey = 'tracks' | 'listeners' | 'rooms';
+const SERIES_ORDER: readonly SeriesKey[] = ['tracks', 'listeners', 'rooms'];
+const FETCH_TIMEOUT_MS = 8_000;
 
 type StatsDashboardProps = {
   locale: Locale;
@@ -58,22 +62,46 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
   const [error, setError] = useState(initialStats === null);
   const [series, setSeries] = useState<SeriesKey>('tracks');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [pinnedIndex, setPinnedIndex] = useState<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
+  const tabRefs = useRef<Record<SeriesKey, HTMLButtonElement | null>>({
+    tracks: null,
+    listeners: null,
+    rooms: null,
+  });
   const gradId = useId();
   const panelId = useId();
+  const isRtl = localeInfo(locale).dir === 'rtl';
 
   const fetchLatest = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+    const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
     setRefreshing(true);
     try {
-      const response = await fetch('/api/stats', { cache: 'no-store' });
+      const response = await fetch('/api/stats', {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const payload: unknown = await response.json();
       if (!isStatsSnapshot(payload)) throw new Error('Invalid stats payload');
+      if (requestIdRef.current !== requestId) return;
       setStats(payload);
       setError(false);
     } catch {
+      if (requestIdRef.current !== requestId) return;
       setError(true);
     } finally {
-      setRefreshing(false);
+      window.clearTimeout(timeoutId);
+      if (requestIdRef.current === requestId) {
+        setRefreshing(false);
+      }
     }
   }, []);
 
@@ -95,10 +123,37 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
+      requestIdRef.current += 1;
+      abortRef.current?.abort();
     };
   }, [fetchLatest, initialStats]);
 
   const fmt = (n: number) => formatNumber(locale, n);
+
+  const selectSeries = (next: SeriesKey) => {
+    setSeries(next);
+    setHoveredIndex(null);
+    setPinnedIndex(null);
+  };
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, current: SeriesKey) => {
+    const idx = SERIES_ORDER.indexOf(current);
+    let nextIdx = -1;
+    if (event.key === 'ArrowRight') {
+      nextIdx = (idx + (isRtl ? -1 : 1) + SERIES_ORDER.length) % SERIES_ORDER.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIdx = (idx + (isRtl ? 1 : -1) + SERIES_ORDER.length) % SERIES_ORDER.length;
+    } else if (event.key === 'Home') {
+      nextIdx = 0;
+    } else if (event.key === 'End') {
+      nextIdx = SERIES_ORDER.length - 1;
+    }
+    if (nextIdx === -1) return;
+    event.preventDefault();
+    const nextKey = SERIES_ORDER[nextIdx];
+    selectSeries(nextKey);
+    tabRefs.current[nextKey]?.focus();
+  };
 
   const buckets = stats?.last24h.buckets ?? [];
   const values = buckets.map((bucket) => bucketValue(bucket, series));
@@ -106,20 +161,29 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
   const peakIndex = seriesMax > 0 ? values.lastIndexOf(seriesMax) : -1;
   const seriesTotal = values.reduce((sum, value) => sum + value, 0);
   const { ceiling: yCeiling, ticks: yTicks } = niceAxis(seriesMax);
+  const yTickLabels = yTicks.map((tick) => formatAxisTick(locale, Math.round(tick)));
+  const maxTickChars = yTickLabels.reduce((best, label) => Math.max(best, label.length), 1);
 
-  const activeBucket = hoveredIndex !== null && buckets[hoveredIndex]
-    ? buckets[hoveredIndex]
+  const activeIndex = hoveredIndex ?? pinnedIndex;
+  const activeBucket = activeIndex !== null && buckets[activeIndex]
+    ? buckets[activeIndex]
     : null;
 
   const seriesSummary = (() => {
     if (!stats) return '';
     if (series === 'listeners') {
-      return fill(copy.timeline.listenersSummary, { count: fmt(stats.last24h.peakListeners) });
+      return fill(selectPlural(locale, copy.timeline.listenersSummary, stats.last24h.peakListeners), {
+        count: fmt(stats.last24h.peakListeners),
+      });
     }
     if (series === 'rooms') {
-      return fill(copy.timeline.roomsSummary, { count: fmt(stats.last24h.roomsCreated) });
+      return fill(selectPlural(locale, copy.timeline.roomsSummary, stats.last24h.roomsCreated), {
+        count: fmt(stats.last24h.roomsCreated),
+      });
     }
-    return fill(copy.timeline.tracksSummary, { count: fmt(stats.last24h.tracksAdded) });
+    return fill(selectPlural(locale, copy.timeline.tracksSummary, stats.last24h.tracksAdded), {
+      count: fmt(stats.last24h.tracksAdded),
+    });
   })();
 
   const chartAriaLabel = (() => {
@@ -132,20 +196,42 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
     return fill(copy.timeline.chartAriaTracks, { total: fmt(seriesTotal), peak: fmt(seriesMax) });
   })();
 
-  // SVG plot dimensions (viewBox coordinates)
+  // SVG plot dimensions (viewBox coordinates) — padLeft adapts to tick width so
+  // large numbers and mobile 17px labels never clip outside the viewBox.
   const chartW = 680;
-  const chartH = 256;
-  const padLeft = 46;
-  const padRight = 16;
-  const padTop = 26;
-  const padBottom = 36;
+  const chartH = 264;
+  const padLeft = Math.min(136, Math.max(54, Math.ceil(maxTickChars * 11.5 + 18)));
+  const padRight = 28;
+  const padTop = 32;
+  const padBottom = 38;
   const plotW = chartW - padLeft - padRight;
   const plotH = chartH - padTop - padBottom;
   const stepX = buckets.length > 0 ? plotW / buckets.length : plotW;
-  const barW = Math.min(20, Math.max(8, stepX - 6));
+  const barW = Math.min(20, Math.max(7, stepX - 6));
 
   const yFor = (val: number) => padTop + plotH - (val / yCeiling) * plotH;
   const xCenterFor = (index: number) => padLeft + index * stepX + stepX / 2;
+
+  const labelAnchorFor = (index: number): { x: number; anchor: 'start' | 'middle' | 'end' } => {
+    const cx = xCenterFor(index);
+    if (index <= 1) {
+      return { x: Math.max(padLeft, cx - barW / 2), anchor: 'start' };
+    }
+    if (index >= buckets.length - 2) {
+      return { x: Math.min(chartW - 6, cx + barW / 2), anchor: 'end' };
+    }
+    return { x: cx, anchor: 'middle' };
+  };
+
+  const togglePinned = (index: number) => {
+    setPinnedIndex((prev) => {
+      if (prev === index) {
+        setHoveredIndex(null);
+        return null;
+      }
+      return index;
+    });
+  };
 
   const linePoints = buckets
     .map((bucket, index) => `${xCenterFor(index).toFixed(1)},${yFor(bucketValue(bucket, series)).toFixed(1)}`)
@@ -162,25 +248,27 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
   const liveProvidersTotal = stats
     ? stats.live.providersNow.youtube + stats.live.providersNow.soundcloud
     : 0;
-  const liveYtPct = stats ? sharePercent(stats.live.providersNow.youtube, liveProvidersTotal) : 0;
-  const liveScPct = liveProvidersTotal > 0 ? 100 - liveYtPct : 0;
+  const [liveYtPct, liveScPct] = stats
+    ? sharePercents([stats.live.providersNow.youtube, stats.live.providersNow.soundcloud])
+    : [0, 0];
 
   const totalProvidersSum = stats
     ? stats.totals.providers.youtube + stats.totals.providers.soundcloud
     : 0;
-  const totalYtPct = stats ? sharePercent(stats.totals.providers.youtube, totalProvidersSum) : 0;
-  const totalScPct = totalProvidersSum > 0 ? 100 - totalYtPct : 0;
+  const [totalYtPct, totalScPct] = stats
+    ? sharePercents([stats.totals.providers.youtube, stats.totals.providers.soundcloud])
+    : [0, 0];
 
   const activeRoomsCount = stats?.live.activeRooms ?? 0;
-  const playingPct = stats ? sharePercent(stats.live.playingRooms, activeRoomsCount) : 0;
-  const openIdlePct = stats ? sharePercent(stats.live.openIdleRooms, activeRoomsCount) : 0;
-  const standbyPct = activeRoomsCount > 0
-    ? Math.max(0, 100 - playingPct - openIdlePct)
-    : 0;
+  const [playingPct, openIdlePct, standbyPct] = stats
+    ? sharePercents([stats.live.playingRooms, stats.live.openIdleRooms, stats.live.standbyRooms])
+    : [0, 0, 0];
 
   const updatedLabel = stats
     ? fill(copy.updatedAt, { time: formatUtcTime(locale, stats.generatedAt) })
-    : copy.loading;
+    : refreshing
+      ? copy.loading
+      : '';
 
   const privacyRows = [
     { label: copy.privacy.rows.counts, counted: true },
@@ -225,9 +313,11 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
               >
                 {refreshing ? copy.refreshing : copy.refresh}
               </button>
-              <span className="stats-updated num" aria-live="polite">
-                {updatedLabel}
-              </span>
+              {updatedLabel ? (
+                <span className="stats-updated num">
+                  {updatedLabel}
+                </span>
+              ) : null}
             </div>
 
             {error ? (
@@ -259,9 +349,9 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                 <>
                   <div className="pulse-plate__primary">
                     <span className="pulse-plate__label">{copy.pulse.listenersNow}</span>
-                    <output className="pulse-plate__hero-num num" data-stat="listeners-now">
+                    <strong className="pulse-plate__hero-num num" data-stat="listeners-now">
                       {fmt(stats.live.listenersNow)}
-                    </output>
+                    </strong>
                   </div>
 
                   <div className="pulse-plate__foot">
@@ -281,7 +371,10 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                         {fmt(stats.live.queuedTracksNow)}
                       </strong>
                       <span className="pulse-plate__meta num" data-stat="active-contributors">
-                        {fill(copy.pulse.contributorsCount, { count: fmt(stats.live.activeContributors) })}
+                        {fill(
+                          selectPlural(locale, copy.pulse.contributorsCount, stats.live.activeContributors),
+                          { count: fmt(stats.live.activeContributors) },
+                        )}
                       </span>
                     </div>
                   </div>
@@ -291,7 +384,7 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                   ) : null}
                 </>
               ) : (
-                <div className="pulse-plate__skeleton" aria-busy="true">
+                <div className="pulse-plate__skeleton" aria-busy={refreshing ? 'true' : undefined}>
                   <span className="stats-skel stats-skel--label" />
                   <span className="stats-skel stats-skel--hero" />
                   <div className="pulse-plate__foot">
@@ -350,7 +443,7 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
               </>
             ) : (
               Array.from({ length: 4 }).map((_, idx) => (
-                <div className="stats-tile" key={idx} aria-busy="true">
+                <div className="stats-tile" key={idx} aria-busy={refreshing ? 'true' : undefined}>
                   <span className="stats-skel stats-skel--label" />
                   <span className="stats-skel stats-skel--num" />
                 </div>
@@ -375,16 +468,18 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                 ).map((tab) => (
                   <button
                     key={tab.key}
+                    ref={(node) => {
+                      tabRefs.current[tab.key] = node;
+                    }}
                     type="button"
                     role="tab"
                     id={`${panelId}-tab-${tab.key}`}
+                    tabIndex={series === tab.key ? 0 : -1}
                     aria-selected={series === tab.key}
                     aria-controls={panelId}
                     className={`stats-tab${series === tab.key ? ' is-active' : ''}`}
-                    onClick={() => {
-                      setSeries(tab.key);
-                      setHoveredIndex(null);
-                    }}
+                    onClick={() => selectSeries(tab.key)}
+                    onKeyDown={(event) => handleTabKeyDown(event, tab.key)}
                   >
                     {tab.label}
                   </button>
@@ -416,10 +511,16 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                     </span>
                     <span>
                       {series === 'listeners'
-                        ? fill(copy.timeline.selectedListeners, { count: fmt(activeBucket.peakListeners) })
+                        ? fill(selectPlural(locale, copy.timeline.selectedListeners, activeBucket.peakListeners), {
+                            count: fmt(activeBucket.peakListeners),
+                          })
                         : series === 'rooms'
-                          ? fill(copy.timeline.selectedRooms, { count: fmt(activeBucket.rooms) })
-                          : fill(copy.timeline.selectedTracks, { count: fmt(activeBucket.tracks) })}
+                          ? fill(selectPlural(locale, copy.timeline.selectedRooms, activeBucket.rooms), {
+                              count: fmt(activeBucket.rooms),
+                            })
+                          : fill(selectPlural(locale, copy.timeline.selectedTracks, activeBucket.tracks), {
+                              count: fmt(activeBucket.tracks),
+                            })}
                     </span>
                   </div>
                 ) : null}
@@ -446,7 +547,7 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                     ) : null}
 
                     {/* Solid 1px horizontal gridlines + integer y-axis ticks */}
-                    {yTicks.map((tick) => {
+                    {yTicks.map((tick, idx) => {
                       const y = yFor(tick);
                       return (
                         <g key={tick}>
@@ -464,7 +565,7 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                             textAnchor="end"
                             className="stats-axis-text"
                           >
-                            {fmt(Math.round(tick))}
+                            {yTickLabels[idx]}
                           </text>
                         </g>
                       );
@@ -488,13 +589,14 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                           const val = bucket.peakListeners;
                           const cx = xCenterFor(index);
                           const cy = yFor(val);
-                          const isSelected = hoveredIndex === index;
+                          const isSelected = activeIndex === index;
                           const isPeak = seriesMax > 0 && val === seriesMax;
+                          const labelPos = labelAnchorFor(index);
                           return (
                             <g
                               key={bucket.hour}
                               onMouseEnter={() => setHoveredIndex(index)}
-                              onClick={() => setHoveredIndex(index)}
+                              onClick={() => togglePinned(index)}
                             >
                               {isSelected ? (
                                 <line
@@ -518,14 +620,14 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                                     stroke="var(--color-band)"
                                     strokeWidth="1.5"
                                   />
-                                  {(isSelected || (hoveredIndex === null && index === peakIndex)) ? (
+                                  {(isSelected || (activeIndex === null && index === peakIndex)) ? (
                                     <text
-                                      x={cx}
+                                      x={labelPos.x}
                                       y={cy - 10}
-                                      textAnchor="middle"
+                                      textAnchor={labelPos.anchor}
                                       className="stats-peak-text"
                                     >
-                                      {fmt(val)}
+                                      {formatAxisTick(locale, val)}
                                     </text>
                                   ) : null}
                                 </>
@@ -548,9 +650,10 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                         const x = xCenterFor(index) - barW / 2;
                         const y = yFor(val);
                         const h = Math.max(val > 0 ? 3 : 0, padTop + plotH - y);
-                        const isSelected = hoveredIndex === index;
+                        const isSelected = activeIndex === index;
                         const isPeak = index === peakIndex && val > 0;
                         const barTop = padTop + plotH - h;
+                        const labelPos = labelAnchorFor(index);
                         const barFill = isSelected
                           ? 'var(--color-accent-2)'
                           : series === 'rooms'
@@ -560,7 +663,7 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                           <g
                             key={bucket.hour}
                             onMouseEnter={() => setHoveredIndex(index)}
-                            onClick={() => setHoveredIndex(index)}
+                            onClick={() => togglePinned(index)}
                           >
                             {isSelected ? (
                               <rect
@@ -590,14 +693,14 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                                     fill="var(--color-accent-2)"
                                   />
                                 ) : null}
-                                {(isSelected || (hoveredIndex === null && isPeak)) ? (
+                                {(isSelected || (activeIndex === null && isPeak)) ? (
                                   <text
-                                    x={xCenterFor(index)}
-                                    y={barTop - 7}
-                                    textAnchor="middle"
+                                    x={labelPos.x}
+                                    y={barTop - 8}
+                                    textAnchor={labelPos.anchor}
                                     className="stats-peak-text"
                                   >
-                                    {fmt(val)}
+                                    {formatAxisTick(locale, val)}
                                   </text>
                                 ) : null}
                               </>
@@ -647,7 +750,7 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                   ) : null}
                 </div>
               ) : (
-                <div className="stats-chart-skeleton" aria-busy="true" />
+                <div className="stats-chart-skeleton" aria-busy={refreshing ? 'true' : undefined} />
               )}
 
               {stats && buckets.length > 0 ? (
@@ -700,27 +803,34 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
             <div className="stats-bar-block">
               <div className="stats-bar-block__head">
                 <h3>{copy.sources.activeNow}</h3>
-                <span className="stats-bar-block__total num">{fmt(liveProvidersTotal)}</span>
+                {stats ? (
+                  <span className="stats-bar-block__total num">{fmt(liveProvidersTotal)}</span>
+                ) : null}
               </div>
 
-              {liveProvidersTotal > 0 ? (
+              {!stats ? (
+                <div className="stats-bar-skeleton" aria-busy={refreshing ? 'true' : undefined}>
+                  <span className="stats-skel stats-skel--bar" />
+                  <span className="stats-skel stats-skel--row" />
+                </div>
+              ) : liveProvidersTotal > 0 ? (
                 <>
                   <div
                     className="stats-stacked-bar"
                     role="img"
                     aria-label={fill(copy.sources.barAria, {
                       label: copy.sources.activeNow,
-                      ytPercent: liveYtPct,
-                      scPercent: liveScPct,
+                      ytPercent: fmt(liveYtPct),
+                      scPercent: fmt(liveScPct),
                     })}
                   >
-                    {stats && stats.live.providersNow.youtube > 0 ? (
+                    {stats.live.providersNow.youtube > 0 ? (
                       <span
                         className="stats-stacked-bar__seg stats-stacked-bar__seg--pass1"
                         style={{ flexGrow: stats.live.providersNow.youtube }}
                       />
                     ) : null}
-                    {stats && stats.live.providersNow.soundcloud > 0 ? (
+                    {stats.live.providersNow.soundcloud > 0 ? (
                       <span
                         className="stats-stacked-bar__seg stats-stacked-bar__seg--pass2"
                         style={{ flexGrow: stats.live.providersNow.soundcloud }}
@@ -735,8 +845,8 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                       </dt>
                       <dd className="num">
                         {fill(copy.sources.share, {
-                          count: fmt(stats?.live.providersNow.youtube ?? 0),
-                          percent: liveYtPct,
+                          count: fmt(stats.live.providersNow.youtube),
+                          percent: fmt(liveYtPct),
                         })}
                       </dd>
                     </div>
@@ -747,8 +857,8 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                       </dt>
                       <dd className="num">
                         {fill(copy.sources.share, {
-                          count: fmt(stats?.live.providersNow.soundcloud ?? 0),
-                          percent: liveScPct,
+                          count: fmt(stats.live.providersNow.soundcloud),
+                          percent: fmt(liveScPct),
                         })}
                       </dd>
                     </div>
@@ -765,27 +875,34 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
             <div className="stats-bar-block">
               <div className="stats-bar-block__head">
                 <h3>{copy.sources.allTime}</h3>
-                <span className="stats-bar-block__total num">{fmt(totalProvidersSum)}</span>
+                {stats ? (
+                  <span className="stats-bar-block__total num">{fmt(totalProvidersSum)}</span>
+                ) : null}
               </div>
 
-              {totalProvidersSum > 0 ? (
+              {!stats ? (
+                <div className="stats-bar-skeleton" aria-busy={refreshing ? 'true' : undefined}>
+                  <span className="stats-skel stats-skel--bar" />
+                  <span className="stats-skel stats-skel--row" />
+                </div>
+              ) : totalProvidersSum > 0 ? (
                 <>
                   <div
                     className="stats-stacked-bar"
                     role="img"
                     aria-label={fill(copy.sources.barAria, {
                       label: copy.sources.allTime,
-                      ytPercent: totalYtPct,
-                      scPercent: totalScPct,
+                      ytPercent: fmt(totalYtPct),
+                      scPercent: fmt(totalScPct),
                     })}
                   >
-                    {stats && stats.totals.providers.youtube > 0 ? (
+                    {stats.totals.providers.youtube > 0 ? (
                       <span
                         className="stats-stacked-bar__seg stats-stacked-bar__seg--pass1"
                         style={{ flexGrow: stats.totals.providers.youtube }}
                       />
                     ) : null}
-                    {stats && stats.totals.providers.soundcloud > 0 ? (
+                    {stats.totals.providers.soundcloud > 0 ? (
                       <span
                         className="stats-stacked-bar__seg stats-stacked-bar__seg--pass2"
                         style={{ flexGrow: stats.totals.providers.soundcloud }}
@@ -800,8 +917,8 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                       </dt>
                       <dd className="num">
                         {fill(copy.sources.share, {
-                          count: fmt(stats?.totals.providers.youtube ?? 0),
-                          percent: totalYtPct,
+                          count: fmt(stats.totals.providers.youtube),
+                          percent: fmt(totalYtPct),
                         })}
                       </dd>
                     </div>
@@ -812,8 +929,8 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                       </dt>
                       <dd className="num">
                         {fill(copy.sources.share, {
-                          count: fmt(stats?.totals.providers.soundcloud ?? 0),
-                          percent: totalScPct,
+                          count: fmt(stats.totals.providers.soundcloud),
+                          percent: fmt(totalScPct),
                         })}
                       </dd>
                     </div>
@@ -831,14 +948,14 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
               <div className="stats-share-pair" aria-label={copy.sources.allTimeShareLabel}>
                 <div className="stats-share-block stats-share-block--pass1">
                   <span className="stats-share-block__label">{copy.sources.youtube}</span>
-                  <strong className="stats-share-block__pct num">{`${totalYtPct}%`}</strong>
+                  <strong className="stats-share-block__pct num">{`${fmt(totalYtPct)}%`}</strong>
                   <span className="stats-share-block__count num">
                     {fmt(stats.totals.providers.youtube)}
                   </span>
                 </div>
                 <div className="stats-share-block stats-share-block--pass2">
                   <span className="stats-share-block__label">{copy.sources.soundcloud}</span>
-                  <strong className="stats-share-block__pct num">{`${totalScPct}%`}</strong>
+                  <strong className="stats-share-block__pct num">{`${fmt(totalScPct)}%`}</strong>
                   <span className="stats-share-block__count num">
                     {fmt(stats.totals.providers.soundcloud)}
                   </span>
@@ -856,10 +973,17 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
             <div className="stats-bar-block">
               <div className="stats-bar-block__head">
                 <h3>{copy.rooms.stateHeading}</h3>
-                <span className="stats-bar-block__total num">{fmt(activeRoomsCount)}</span>
+                {stats ? (
+                  <span className="stats-bar-block__total num">{fmt(activeRoomsCount)}</span>
+                ) : null}
               </div>
 
-              {activeRoomsCount > 0 && stats ? (
+              {!stats ? (
+                <div className="stats-bar-skeleton" aria-busy={refreshing ? 'true' : undefined}>
+                  <span className="stats-skel stats-skel--bar" />
+                  <span className="stats-skel stats-skel--row" />
+                </div>
+              ) : activeRoomsCount > 0 ? (
                 <>
                   <div
                     className="stats-stacked-bar"
@@ -898,7 +1022,7 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                       <dd className="num">
                         {fill(copy.sources.share, {
                           count: fmt(stats.live.playingRooms),
-                          percent: playingPct,
+                          percent: fmt(playingPct),
                         })}
                       </dd>
                     </div>
@@ -910,7 +1034,7 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                       <dd className="num">
                         {fill(copy.sources.share, {
                           count: fmt(stats.live.openIdleRooms),
-                          percent: openIdlePct,
+                          percent: fmt(openIdlePct),
                         })}
                       </dd>
                     </div>
@@ -922,7 +1046,7 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                       <dd className="num">
                         {fill(copy.sources.share, {
                           count: fmt(stats.live.standbyRooms),
-                          percent: standbyPct,
+                          percent: fmt(standbyPct),
                         })}
                       </dd>
                     </div>
@@ -948,7 +1072,7 @@ export function StatsDashboard({ locale, copy, initialStats }: StatsDashboardPro
                   ))}
                 </dl>
               ) : (
-                <div className="stats-chart-skeleton" aria-busy="true" />
+                <div className="stats-chart-skeleton" aria-busy={refreshing ? 'true' : undefined} />
               )}
             </div>
           </div>

@@ -83,9 +83,8 @@ export function recordRoomContributor(room, userId) {
   const digest = hashRoomContributor(room.contributorSalt, userId);
   if (!digest) return false;
   if (room.contributorDigests.includes(digest)) return false;
-  if (room.contributorDigests.length < MAX_ROOM_CONTRIBUTORS) {
-    room.contributorDigests.push(digest);
-  }
+  if (room.contributorDigests.length >= MAX_ROOM_CONTRIBUTORS) return false;
+  room.contributorDigests.push(digest);
   return true;
 }
 

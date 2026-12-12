@@ -471,12 +471,12 @@
       "listenersNow": "अभी सुन रहे हैं",
       "activeRooms": "सक्रिय कमरे",
       "playingCount": "{count} चल रहे हैं",
-      "withListeners": "{count} में श्रोता हैं",
-      "activeContributors": "गाने जोड़ने वाले लोग",
-      "inActiveRooms": "मौजूदा कमरों में",
       "quietNote": "अभी किसी भी कमरे में कोई जुड़ा नहीं है। एक कमरा शुरू करें और ये संख्याएं लाइव बदलेंगी।",
       "queuedNow": "अभी कतार में",
-      "contributorsCount": "{count} लोगों ने गाने जोड़े"
+      "contributorsCount": {
+        "one": "{count} व्यक्ति ने गाने जोड़े",
+        "other": "{count} लोगों ने गाने जोड़े"
+      }
     },
     "strip": {
       "regionLabel": "मुख्य कुल आंकड़े",
@@ -496,16 +496,34 @@
       "listenersTab": "अधिकतम श्रोता",
       "roomsTab": "शुरू हुए कमरे",
       "seriesLabel": "24-घंटे की गतिविधि",
-      "tracksSummary": "24 घंटे में {count} ट्रैक जोड़े गए",
-      "listenersSummary": "24 घंटे में अधिकतम {count} श्रोता",
-      "roomsSummary": "24 घंटे में {count} कमरे शुरू हुए",
+      "tracksSummary": {
+        "one": "24 घंटे में {count} ट्रैक जोड़ा गया",
+        "other": "24 घंटे में {count} ट्रैक जोड़े गए"
+      },
+      "listenersSummary": {
+        "one": "24 घंटे में अधिकतम {count} श्रोता",
+        "other": "24 घंटे में अधिकतम {count} श्रोता"
+      },
+      "roomsSummary": {
+        "one": "24 घंटे में {count} कमरा शुरू हुआ",
+        "other": "24 घंटे में {count} कमरे शुरू हुए"
+      },
       "chartAriaTracks": "पिछले 24 घंटों में प्रति UTC घंटे जोड़े गए ट्रैक का बार चार्ट। कुल: {total}। सबसे अधिक घंटा: {peak}।",
       "chartAriaListeners": "पिछले 24 घंटों में प्रति UTC घंटे अधिकतम श्रोताओं का लाइन चार्ट। शिखर: {peak}।",
       "chartAriaRooms": "पिछले 24 घंटों में प्रति UTC घंटे बनाए गए कमरों का बार चार्ट। कुल: {total}। सबसे अधिक घंटा: {peak}।",
       "selectedHour": "{hour} UTC",
-      "selectedTracks": "{count} ट्रैक जोड़े गए",
-      "selectedListeners": "{count} अधिकतम श्रोता",
-      "selectedRooms": "{count} कमरे शुरू हुए",
+      "selectedTracks": {
+        "one": "{count} ट्रैक जोड़ा गया",
+        "other": "{count} ट्रैक जोड़े गए"
+      },
+      "selectedListeners": {
+        "one": "{count} अधिकतम श्रोता",
+        "other": "{count} अधिकतम श्रोता"
+      },
+      "selectedRooms": {
+        "one": "{count} कमरा शुरू हुआ",
+        "other": "{count} कमरे शुरू हुए"
+      },
       "quietChart": "पिछले 24 घंटों में कोई हलचल नहीं रही। कमरे ट्रैक जोड़ने पर बार भर जाएंगे।",
       "tableToggle": "प्रति घंटे की तालिका दिखाएं",
       "colHour": "घंटा (UTC)",

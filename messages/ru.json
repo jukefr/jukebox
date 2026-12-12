@@ -471,12 +471,12 @@
       "listenersNow": "Слушают сейчас",
       "activeRooms": "Активные комнаты",
       "playingCount": "{count} играют",
-      "withListeners": "{count} со слушателями",
-      "activeContributors": "Людей, добавивших треки",
-      "inActiveRooms": "В текущих комнатах",
       "quietNote": "Сейчас никто не подключён к комнатам. Создайте комнату, и счётчики обновятся в реальном времени.",
       "queuedNow": "В очереди сейчас",
-      "contributorsCount": "{count} добавили треки"
+      "contributorsCount": {
+        "one": "{count} добавил треки",
+        "other": "{count} добавили треки"
+      }
     },
     "strip": {
       "regionLabel": "Основные итоги",
@@ -496,16 +496,34 @@
       "listenersTab": "Пик слушателей",
       "roomsTab": "Создано комнат",
       "seriesLabel": "Показатель за 24 часа",
-      "tracksSummary": "{count} треков добавлено за 24 часа",
-      "listenersSummary": "Пик {count} слушателей за 24 часа",
-      "roomsSummary": "{count} комнат создано за 24 часа",
+      "tracksSummary": {
+        "one": "{count} трек добавлен за 24 часа",
+        "other": "{count} треков добавлено за 24 часа"
+      },
+      "listenersSummary": {
+        "one": "Пик {count} слушатель за 24 часа",
+        "other": "Пик {count} слушателей за 24 часа"
+      },
+      "roomsSummary": {
+        "one": "{count} комната создана за 24 часа",
+        "other": "{count} комнат создано за 24 часа"
+      },
       "chartAriaTracks": "Столбчатая диаграмма добавленных треков по часам UTC за последние 24 часа. Всего: {total}. Пиковый час: {peak}.",
       "chartAriaListeners": "Линейный график пика одновременных слушателей по часам UTC за последние 24 часа. Пик: {peak}.",
       "chartAriaRooms": "Столбчатая диаграмма созданных комнат по часам UTC за последние 24 часа. Всего: {total}. Пиковый час: {peak}.",
       "selectedHour": "{hour} UTC",
-      "selectedTracks": "{count} треков добавлено",
-      "selectedListeners": "{count} слушателей на пике",
-      "selectedRooms": "{count} комнат создано",
+      "selectedTracks": {
+        "one": "{count} трек добавлен",
+        "other": "{count} треков добавлено"
+      },
+      "selectedListeners": {
+        "one": "{count} слушатель на пике",
+        "other": "{count} слушателей на пике"
+      },
+      "selectedRooms": {
+        "one": "{count} комната создана",
+        "other": "{count} комнат создано"
+      },
       "quietChart": "За последние 24 часа было тихо. График заполнится, когда комнаты начнут добавлять треки.",
       "tableToggle": "Показать таблицу по часам",
       "colHour": "Час (UTC)",

@@ -471,12 +471,12 @@
       "listenersNow": "Mendengarkan sekarang",
       "activeRooms": "Ruang aktif",
       "playingCount": "{count} diputar",
-      "withListeners": "{count} ada pendengar",
-      "activeContributors": "Orang yang menambah lagu",
-      "inActiveRooms": "Di ruang saat ini",
       "quietNote": "Belum ada yang terhubung ke ruang saat ini. Buka ruang baru dan angka ini langsung terbarui.",
       "queuedNow": "Di antrean sekarang",
-      "contributorsCount": "{count} orang menambah lagu"
+      "contributorsCount": {
+        "one": "{count} orang menambah lagu",
+        "other": "{count} orang menambah lagu"
+      }
     },
     "strip": {
       "regionLabel": "Total utama",
@@ -496,16 +496,34 @@
       "listenersTab": "Puncak pendengar",
       "roomsTab": "Ruang dibuat",
       "seriesLabel": "Metrik aktivitas 24 jam",
-      "tracksSummary": "{count} lagu ditambahkan dalam 24 jam",
-      "listenersSummary": "Puncak {count} pendengar dalam 24 jam",
-      "roomsSummary": "{count} ruang dibuat dalam 24 jam",
+      "tracksSummary": {
+        "one": "{count} lagu ditambahkan dalam 24 jam",
+        "other": "{count} lagu ditambahkan dalam 24 jam"
+      },
+      "listenersSummary": {
+        "one": "Puncak {count} pendengar dalam 24 jam",
+        "other": "Puncak {count} pendengar dalam 24 jam"
+      },
+      "roomsSummary": {
+        "one": "{count} ruang dibuat dalam 24 jam",
+        "other": "{count} ruang dibuat dalam 24 jam"
+      },
       "chartAriaTracks": "Diagram batang lagu yang ditambahkan per jam UTC dalam 24 jam terakhir. Total: {total}. Jam puncak: {peak}.",
       "chartAriaListeners": "Diagram garis puncak pendengar bersamaan per jam UTC dalam 24 jam terakhir. Puncak: {peak}.",
       "chartAriaRooms": "Diagram batang ruang yang dibuat per jam UTC dalam 24 jam terakhir. Total: {total}. Jam puncak: {peak}.",
       "selectedHour": "{hour} UTC",
-      "selectedTracks": "{count} lagu ditambahkan",
-      "selectedListeners": "{count} puncak pendengar",
-      "selectedRooms": "{count} ruang dibuat",
+      "selectedTracks": {
+        "one": "{count} lagu ditambahkan",
+        "other": "{count} lagu ditambahkan"
+      },
+      "selectedListeners": {
+        "one": "{count} puncak pendengar",
+        "other": "{count} puncak pendengar"
+      },
+      "selectedRooms": {
+        "one": "{count} ruang dibuat",
+        "other": "{count} ruang dibuat"
+      },
       "quietChart": "Sepi dalam 24 jam terakhir. Batang akan terisi saat ruang mulai menambahkan lagu.",
       "tableToggle": "Tampilkan tabel per jam",
       "colHour": "Jam (UTC)",

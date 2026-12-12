@@ -607,4 +607,86 @@ test.describe('live stats dashboard', () => {
     await page.locator('.stats-alert__retry').click();
     await expect(page.locator('.stats-alert')).toHaveCount(0);
   });
+
+  test('supports keyboard tabs, bar click pinning, singular copy, localized percents, and zero SVG clipping at scale', async ({
+    page,
+  }) => {
+    await page.goto('/stats', { waitUntil: 'networkidle' });
+
+    // WAI-ARIA arrow keys cycle tabs cleanly.
+    const tracksTab = page.getByRole('tab', { name: en.stats.timeline.tracksTab });
+    const listenersTab = page.getByRole('tab', { name: en.stats.timeline.listenersTab });
+    const roomsTab = page.getByRole('tab', { name: en.stats.timeline.roomsTab });
+    await tracksTab.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(listenersTab).toHaveAttribute('aria-selected', 'true');
+    await expect(listenersTab).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(roomsTab).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Home');
+    await expect(tracksTab).toHaveAttribute('aria-selected', 'true');
+
+    // Click a chart bar to pin readout, move pointer away, then click again to unpin.
+    const firstHit = page.locator('.stats-svg .stats-hit').first();
+    await firstHit.click();
+    await expect(page.locator('.stats-chart-readout__selected')).toBeVisible();
+    await page.mouse.move(10, 10);
+    await expect(page.locator('.stats-chart-readout__selected')).toBeVisible();
+    await firstHit.click();
+    await expect(page.locator('.stats-chart-readout__selected')).toHaveCount(0);
+
+    // Large numbers must never clip outside the SVG viewBox, and room states must sum to 100%.
+    await page.route('**/api/stats', async (route) => {
+      const real = await route.fetch();
+      const data = await real.json();
+      data.live.activeRooms = 200;
+      data.live.liveRooms = 200;
+      data.live.playingRooms = 99;
+      data.live.openIdleRooms = 101;
+      data.live.standbyRooms = 0;
+      data.last24h.buckets = data.last24h.buckets.map((b: Record<string, unknown>, i: number) => ({
+        ...b,
+        tracks: i === 23 ? 1_250_000 : 120_000 + i * 20_000,
+      }));
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    await page.getByRole('button', { name: en.stats.refresh }).click();
+    await expect(page.locator('.stats-panel').nth(1).locator('.stats-legend__row dd').first()).toContainText('99 (49%)');
+    await expect(page.locator('.stats-panel').nth(1).locator('.stats-legend__row dd').nth(1)).toContainText('101 (51%)');
+
+    const clipped = await page.evaluate(() => {
+      const svg = document.querySelector('.stats-svg');
+      if (!svg) return ['missing svg'];
+      const sr = svg.getBoundingClientRect();
+      const out: string[] = [];
+      for (const el of svg.querySelectorAll('text')) {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0) continue;
+        if (r.left < sr.left - 1 || r.right > sr.right + 1 || r.top < sr.top - 1 || r.bottom > sr.bottom + 1) {
+          out.push(el.textContent || '');
+        }
+      }
+      return out;
+    });
+    expect(clipped).toEqual([]);
+
+    // Singular grammar renders cleanly when counts equal 1.
+    await page.unroute('**/api/stats');
+    await page.route('**/api/stats', async (route) => {
+      const real = await route.fetch();
+      const data = await real.json();
+      data.live.activeContributors = 1;
+      data.last24h.tracksAdded = 1;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    await page.getByRole('button', { name: en.stats.refresh }).click();
+    await expect(page.locator('[data-stat="active-contributors"]')).toHaveText('1 person added songs');
+    await expect(page.locator('.stats-chart-readout__legend')).toContainText('1 track queued in 24 hours');
+    await page.unroute('**/api/stats');
+
+    // Bengali locale renders localized Bengali digits for percentages (no ASCII 0-9).
+    await page.goto('/bn/stats', { waitUntil: 'networkidle' });
+    const bnSharePct = (await page.locator('.stats-share-block__pct').first().textContent())?.trim() ?? '';
+    expect(bnSharePct).not.toMatch(/[0-9]/);
+  });
 });

@@ -471,12 +471,12 @@
       "listenersNow": "Hören gerade zu",
       "activeRooms": "Aktive Räume",
       "playingCount": "{count} laufen",
-      "withListeners": "{count} mit Hörern",
-      "activeContributors": "Personen mit Songbeiträgen",
-      "inActiveRooms": "In aktuellen Räumen",
       "quietNote": "Gerade ist niemand mit einem Raum verbunden. Starte einen Raum und die Zähler laufen live mit.",
       "queuedNow": "Aktuell eingereiht",
-      "contributorsCount": "{count} Song-Beitragende"
+      "contributorsCount": {
+        "one": "{count} Person fügte Songs hinzu",
+        "other": "{count} Song-Beitragende"
+      }
     },
     "strip": {
       "regionLabel": "Wichtigste Summen",
@@ -496,16 +496,34 @@
       "listenersTab": "Hörer-Spitze",
       "roomsTab": "Gestartete Räume",
       "seriesLabel": "24-Stunden-Kennzahl",
-      "tracksSummary": "{count} Titel in 24 Stunden eingereiht",
-      "listenersSummary": "Spitze von {count} Hörern in 24 Stunden",
-      "roomsSummary": "{count} Räume in 24 Stunden gestartet",
+      "tracksSummary": {
+        "one": "{count} Titel in 24 Stunden eingereiht",
+        "other": "{count} Titel in 24 Stunden eingereiht"
+      },
+      "listenersSummary": {
+        "one": "Spitze von {count} Hörer in 24 Stunden",
+        "other": "Spitze von {count} Hörern in 24 Stunden"
+      },
+      "roomsSummary": {
+        "one": "{count} Raum in 24 Stunden gestartet",
+        "other": "{count} Räume in 24 Stunden gestartet"
+      },
       "chartAriaTracks": "Balkendiagramm der eingereihten Titel je UTC-Stunde in den letzten 24 Stunden. Gesamt: {total}. Spitzenstunde: {peak}.",
       "chartAriaListeners": "Liniendiagramm der gleichzeitigen Hörer-Spitze je UTC-Stunde in den letzten 24 Stunden. Spitze: {peak}.",
       "chartAriaRooms": "Balkendiagramm der gestarteten Räume je UTC-Stunde in den letzten 24 Stunden. Gesamt: {total}. Spitzenstunde: {peak}.",
       "selectedHour": "{hour} UTC",
-      "selectedTracks": "{count} Titel eingereiht",
-      "selectedListeners": "{count} Hörer in der Spitze",
-      "selectedRooms": "{count} Räume gestartet",
+      "selectedTracks": {
+        "one": "{count} Titel eingereiht",
+        "other": "{count} Titel eingereiht"
+      },
+      "selectedListeners": {
+        "one": "{count} Hörer in der Spitze",
+        "other": "{count} Hörer in der Spitze"
+      },
+      "selectedRooms": {
+        "one": "{count} Raum gestartet",
+        "other": "{count} Räume gestartet"
+      },
       "quietChart": "Ruhig in den letzten 24 Stunden. Sobald Räume Titel einreihen, füllen sich die Balken.",
       "tableToggle": "Stundentabelle anzeigen",
       "colHour": "Stunde (UTC)",

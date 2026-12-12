@@ -471,12 +471,12 @@
       "listenersNow": "Ouvindo agora",
       "activeRooms": "Salas ativas",
       "playingCount": "{count} tocando",
-      "withListeners": "{count} com ouvintes",
-      "activeContributors": "Pessoas que adicionaram músicas",
-      "inActiveRooms": "Nas salas atuais",
       "quietNote": "Ninguém está conectado a uma sala agora. Abra uma e estas contagens se atualizam ao vivo.",
       "queuedNow": "Na fila agora",
-      "contributorsCount": "{count} pessoas adicionaram faixas"
+      "contributorsCount": {
+        "one": "{count} pessoa adicionou faixas",
+        "other": "{count} pessoas adicionaram faixas"
+      }
     },
     "strip": {
       "regionLabel": "Principais totais",
@@ -496,16 +496,34 @@
       "listenersTab": "Pico de ouvintes",
       "roomsTab": "Salas criadas",
       "seriesLabel": "Métrica de 24 horas",
-      "tracksSummary": "{count} faixas adicionadas em 24 horas",
-      "listenersSummary": "Pico de {count} ouvintes em 24 horas",
-      "roomsSummary": "{count} salas criadas em 24 horas",
+      "tracksSummary": {
+        "one": "{count} faixa adicionada em 24 horas",
+        "other": "{count} faixas adicionadas em 24 horas"
+      },
+      "listenersSummary": {
+        "one": "Pico de {count} ouvinte em 24 horas",
+        "other": "Pico de {count} ouvintes em 24 horas"
+      },
+      "roomsSummary": {
+        "one": "{count} sala criada em 24 horas",
+        "other": "{count} salas criadas em 24 horas"
+      },
       "chartAriaTracks": "Gráfico de barras de faixas adicionadas por hora UTC nas últimas 24 horas. Total: {total}. Hora de pico: {peak}.",
       "chartAriaListeners": "Gráfico de linha do pico de ouvintes simultâneos por hora UTC nas últimas 24 horas. Pico: {peak}.",
       "chartAriaRooms": "Gráfico de barras de salas criadas por hora UTC nas últimas 24 horas. Total: {total}. Hora de pico: {peak}.",
       "selectedHour": "{hour} UTC",
-      "selectedTracks": "{count} faixas adicionadas",
-      "selectedListeners": "{count} ouvintes no pico",
-      "selectedRooms": "{count} salas criadas",
+      "selectedTracks": {
+        "one": "{count} faixa adicionada",
+        "other": "{count} faixas adicionadas"
+      },
+      "selectedListeners": {
+        "one": "{count} ouvinte no pico",
+        "other": "{count} ouvintes no pico"
+      },
+      "selectedRooms": {
+        "one": "{count} sala criada",
+        "other": "{count} salas criadas"
+      },
       "quietChart": "Sem movimento nas últimas 24 horas. As barras aparecem conforme as salas adicionam faixas.",
       "tableToggle": "Mostrar tabela por hora",
       "colHour": "Hora (UTC)",

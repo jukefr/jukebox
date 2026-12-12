@@ -471,12 +471,12 @@
       "listenersNow": "Listening right now",
       "activeRooms": "Active rooms",
       "playingCount": "{count} playing",
-      "withListeners": "{count} with listeners",
-      "activeContributors": "People who added songs",
-      "inActiveRooms": "In current rooms",
       "quietNote": "No one is connected to a room right now. Start one and these counts update live.",
       "queuedNow": "Queued now",
-      "contributorsCount": "{count} people added songs"
+      "contributorsCount": {
+        "one": "{count} person added songs",
+        "other": "{count} people added songs"
+      }
     },
     "strip": {
       "regionLabel": "Key totals",
@@ -496,16 +496,34 @@
       "listenersTab": "Peak listeners",
       "roomsTab": "Rooms started",
       "seriesLabel": "24-hour activity metric",
-      "tracksSummary": "{count} tracks queued in 24 hours",
-      "listenersSummary": "Peak {count} listeners in 24 hours",
-      "roomsSummary": "{count} rooms started in 24 hours",
+      "tracksSummary": {
+        "one": "{count} track queued in 24 hours",
+        "other": "{count} tracks queued in 24 hours"
+      },
+      "listenersSummary": {
+        "one": "Peak {count} listener in 24 hours",
+        "other": "Peak {count} listeners in 24 hours"
+      },
+      "roomsSummary": {
+        "one": "{count} room started in 24 hours",
+        "other": "{count} rooms started in 24 hours"
+      },
       "chartAriaTracks": "Bar chart of tracks queued per UTC hour over the last 24 hours. Total: {total}. Peak hour: {peak}.",
       "chartAriaListeners": "Line chart of peak concurrent listeners per UTC hour over the last 24 hours. Peak: {peak}.",
       "chartAriaRooms": "Bar chart of rooms created per UTC hour over the last 24 hours. Total: {total}. Peak hour: {peak}.",
       "selectedHour": "{hour} UTC",
-      "selectedTracks": "{count} tracks queued",
-      "selectedListeners": "{count} peak listeners",
-      "selectedRooms": "{count} rooms started",
+      "selectedTracks": {
+        "one": "{count} track queued",
+        "other": "{count} tracks queued"
+      },
+      "selectedListeners": {
+        "one": "{count} peak listener",
+        "other": "{count} peak listeners"
+      },
+      "selectedRooms": {
+        "one": "{count} room started",
+        "other": "{count} rooms started"
+      },
       "quietChart": "Quiet over the last 24 hours. Bars fill in as rooms start and queue tracks.",
       "tableToggle": "Show hourly table",
       "colHour": "Hour (UTC)",

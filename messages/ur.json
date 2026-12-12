@@ -471,12 +471,12 @@
       "listenersNow": "ابھی سن رہے ہیں",
       "activeRooms": "فعال کمرے",
       "playingCount": "{count} چل رہے ہیں",
-      "withListeners": "{count} میں سامعین ہیں",
-      "activeContributors": "گانے شامل کرنے والے افراد",
-      "inActiveRooms": "موجودہ کمروں میں",
       "quietNote": "اس وقت کوئی بھی کمرے سے منسلک نہیں ہے۔ ایک کمرہ شروع کریں اور یہ اعدادوشمار لائیو اپڈیٹ ہوں گے۔",
       "queuedNow": "ابھی قطار میں",
-      "contributorsCount": "{count} افراد نے گانے شامل کیے"
+      "contributorsCount": {
+        "one": "{count} فرد نے گانے شامل کیے",
+        "other": "{count} افراد نے گانے شامل کیے"
+      }
     },
     "strip": {
       "regionLabel": "اہم اعدادوشمار",
@@ -496,16 +496,34 @@
       "listenersTab": "زیادہ سے زیادہ سامعین",
       "roomsTab": "شروع کیے گئے کمرے",
       "seriesLabel": "24 گھنٹے کی سرگرمی",
-      "tracksSummary": "24 گھنٹوں میں {count} ٹریکس شامل ہوئے",
-      "listenersSummary": "24 گھنٹوں میں زیادہ سے زیادہ {count} سامعین",
-      "roomsSummary": "24 گھنٹوں میں {count} کمرے شروع ہوئے",
+      "tracksSummary": {
+        "one": "24 گھنٹوں میں {count} ٹریک شامل ہوا",
+        "other": "24 گھنٹوں میں {count} ٹریکس شامل ہوئے"
+      },
+      "listenersSummary": {
+        "one": "24 گھنٹوں میں زیادہ سے زیادہ {count} سامع",
+        "other": "24 گھنٹوں میں زیادہ سے زیادہ {count} سامعین"
+      },
+      "roomsSummary": {
+        "one": "24 گھنٹوں میں {count} کمرہ شروع ہوا",
+        "other": "24 گھنٹوں میں {count} کمرے شروع ہوئے"
+      },
       "chartAriaTracks": "پچھلے 24 گھنٹوں میں فی UTC گھنٹہ شامل کیے گئے ٹریکس کا بار چارٹ۔ کل: {total}۔ سب سے زیادہ گھنٹہ: {peak}۔",
       "chartAriaListeners": "پچھلے 24 گھنٹوں میں فی UTC گھنٹہ زیادہ سے زیادہ سامعین کا لائن چارٹ۔ چوٹی: {peak}۔",
       "chartAriaRooms": "پچھلے 24 گھنٹوں میں فی UTC گھنٹہ بنائے گئے کمروں کا بار چارٹ۔ کل: {total}۔ سب سے زیادہ گھنٹہ: {peak}۔",
       "selectedHour": "{hour} UTC",
-      "selectedTracks": "{count} ٹریکس شامل ہوئے",
-      "selectedListeners": "زیادہ سے زیادہ {count} سامعین",
-      "selectedRooms": "{count} کمرے شروع ہوئے",
+      "selectedTracks": {
+        "one": "{count} ٹریک شامل ہوا",
+        "other": "{count} ٹریکس شامل ہوئے"
+      },
+      "selectedListeners": {
+        "one": "زیادہ سے زیادہ {count} سامع",
+        "other": "زیادہ سے زیادہ {count} سامعین"
+      },
+      "selectedRooms": {
+        "one": "{count} کمرہ شروع ہوا",
+        "other": "{count} کمرے شروع ہوئے"
+      },
       "quietChart": "پچھلے 24 گھنٹوں میں خاموشی رہی۔ کمروں کے گانے شامل کرتے ہی بار بھر جائیں گے۔",
       "tableToggle": "گھنٹہ وار جدول دکھائیں",
       "colHour": "گھنٹہ (UTC)",

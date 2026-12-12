@@ -471,12 +471,12 @@
       "listenersNow": "正在收听",
       "activeRooms": "活跃房间",
       "playingCount": "{count} 个播放中",
-      "withListeners": "{count} 个有人在线",
-      "activeContributors": "添加过歌曲的人数",
-      "inActiveRooms": "当前活跃房间内",
       "quietNote": "当前没有人在房间内连接。创建一个房间后，这些计数会实时更新。",
       "queuedNow": "当前排队曲目",
-      "contributorsCount": "{count} 位点歌贡献者"
+      "contributorsCount": {
+        "one": "{count} 位点歌贡献者",
+        "other": "{count} 位点歌贡献者"
+      }
     },
     "strip": {
       "regionLabel": "核心汇总",
@@ -496,16 +496,34 @@
       "listenersTab": "在线峰值",
       "roomsTab": "新建房间",
       "seriesLabel": "24 小时活跃指标",
-      "tracksSummary": "24 小时内共加入 {count} 首曲目",
-      "listenersSummary": "24 小时内最高 {count} 人同时在线",
-      "roomsSummary": "24 小时内共创建 {count} 个房间",
+      "tracksSummary": {
+        "one": "24 小时内共加入 {count} 首曲目",
+        "other": "24 小时内共加入 {count} 首曲目"
+      },
+      "listenersSummary": {
+        "one": "24 小时内最高 {count} 人同时在线",
+        "other": "24 小时内最高 {count} 人同时在线"
+      },
+      "roomsSummary": {
+        "one": "24 小时内共创建 {count} 个房间",
+        "other": "24 小时内共创建 {count} 个房间"
+      },
       "chartAriaTracks": "过去 24 小时每 UTC 小时新增曲目柱状图。总计：{total}。峰值小时：{peak}。",
       "chartAriaListeners": "过去 24 小时每 UTC 小时在线峰值折线图。峰值：{peak}。",
       "chartAriaRooms": "过去 24 小时每 UTC 小时新建房间柱状图。总计：{total}。峰值小时：{peak}。",
       "selectedHour": "{hour} UTC",
-      "selectedTracks": "新增 {count} 首曲目",
-      "selectedListeners": "峰值 {count} 位听众",
-      "selectedRooms": "新建 {count} 个房间",
+      "selectedTracks": {
+        "one": "新增 {count} 首曲目",
+        "other": "新增 {count} 首曲目"
+      },
+      "selectedListeners": {
+        "one": "峰值 {count} 位听众",
+        "other": "峰值 {count} 位听众"
+      },
+      "selectedRooms": {
+        "one": "新建 {count} 个房间",
+        "other": "新建 {count} 个房间"
+      },
       "quietChart": "过去 24 小时暂无活动。房间开始添加曲目后，柱形会自动填充。",
       "tableToggle": "显示每小时数据表",
       "colHour": "小时 (UTC)",

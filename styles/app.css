@@ -2123,6 +2123,7 @@
   width: 100%;
   height: auto;
   display: block;
+  direction: ltr;
 }
 
 .stats-axis-text {
@@ -2535,4 +2536,23 @@
   width: 100%;
   height: 220px;
   background: var(--color-band-rule);
+}
+
+.stats-panel .stats-chart-skeleton {
+  background: var(--color-paper-3);
+}
+
+.stats-bar-skeleton {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.stats-skel--bar {
+  width: 100%;
+  height: 24px;
+}
+
+.stats-skel--row {
+  width: 60%;
+  height: 18px;
 }
